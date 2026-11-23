@@ -1,0 +1,268 @@
+[
+ {
+  "name": "same-room.svg",
+  "viewBox": [
+   600,
+   629
+  ],
+  "worldWidth_m": 1.8,
+  "worldHeight_m": 1.89,
+  "kind": "wall-large",
+  "tier": "core",
+  "note": "Hero repetition wall: 22 lines of IT IS THE SAME ROOM, tilting and collapsing into scrawl; the one red line is the moment of clarity and the margin count restarts at 0 after it. Big open wall, top ~2.5 m."
+ },
+ {
+  "name": "note-came-back.svg",
+  "viewBox": [
+   560,
+   280
+  ],
+  "worldWidth_m": 1.68,
+  "worldHeight_m": 0.84,
+  "kind": "wall-small",
+  "tier": "core",
+  "note": "Note addressed to the visitor: IF YOU CAN READ THIS / YOU ALREADY CAME BACK, signed \"for me\". Eye level (centre ~1.6 m) on a wall the visitor faces when entering a room for the second time, or near the loop seam."
+ },
+ {
+  "name": "figure-tall.svg",
+  "viewBox": [
+   400,
+   580
+  ],
+  "worldWidth_m": 1.2,
+  "worldHeight_m": 1.74,
+  "kind": "wall-small",
+  "tier": "core",
+  "note": "Corridor with the faceless too-tall figure (neck folded under the ceiling, arms to the floor), smaller studies creeping up on it. Dim stretch near a dead or flickering lamp, centre ~1.5 m."
+ },
+ {
+  "name": "eyes-lamp.svg",
+  "viewBox": [
+   440,
+   330
+  ],
+  "worldWidth_m": 1.32,
+  "worldHeight_m": 0.99,
+  "kind": "near-dead-lamp",
+  "tier": "core",
+  "note": "A cluster of eyes (some scratched shut, reopened beside), all looking down at whoever stands under the lamp; THE HUM STOPS / WHEN IT LISTENS. Directly under a dead or flickering ceiling lamp, top ~2.55 m."
+ },
+ {
+  "name": "measure.svg",
+  "viewBox": [
+   720,
+   450
+  ],
+  "worldWidth_m": 2.16,
+  "worldHeight_m": 1.35,
+  "kind": "wall-large",
+  "tier": "extra",
+  "note": "The same corridor elevation drawn six times, each a little longer; dimensions that never agree (35.8 / 36 / 36.2 / infinity), I MEASURED IT TWICE -> 9 TIMES. Long corridor wall, centre ~1.6 m."
+ },
+ {
+  "name": "spiral.svg",
+  "viewBox": [
+   440,
+   440
+  ],
+  "worldWidth_m": 1.32,
+  "worldHeight_m": 1.32,
+  "kind": "wall-small",
+  "tier": "extra",
+  "note": "Writing spiralling inward, getting smaller (THE DOOR WAS LEFT OPEN ... AND HERE AND HERE) into a red HERE. Read close up; wall at eye level (centre ~1.5 m), ideally in a dead-end or a corner."
+ },
+ {
+  "name": "tally-wall.svg",
+  "viewBox": [
+   560,
+   400
+  ],
+  "worldWidth_m": 1.68,
+  "worldHeight_m": 1.2,
+  "kind": "wall-large",
+  "tier": "extra",
+  "note": "A wall of tallies getting messier, groups miscounted, a scratched patch, totals that do not agree; the circled answer is 4. Low on a long wall (top ~1.6 m) where someone would sit and count."
+ },
+ {
+  "name": "calendar.svg",
+  "viewBox": [
+   440,
+   340
+  ],
+  "worldWidth_m": 1.32,
+  "worldHeight_m": 1.02,
+  "kind": "wall-small",
+  "tier": "extra",
+  "note": "A hand-ruled calendar where every day is the 14th, crossed off one by one; a 13 corrected to 14; the last day circled in red. Eye level (centre ~1.5 m), near a desk/plaque or in a side room."
+ },
+ {
+  "name": "plans-moving.svg",
+  "viewBox": [
+   620,
+   320
+  ],
+  "worldWidth_m": 1.86,
+  "worldHeight_m": 0.96,
+  "kind": "wall-small",
+  "tier": "extra",
+  "note": "The same floor plan redrawn three times with the rooms in different places, all dated MON; WHY DOES IT MOVE in red. Generic about the building only. Eye level (centre ~1.6 m), near the real map or an exit."
+ },
+ {
+  "name": "deep-fin.svg",
+  "viewBox": [
+   480,
+   160
+  ],
+  "worldWidth_m": 1.44,
+  "worldHeight_m": 0.48,
+  "kind": "deep-procedural",
+  "tier": "core",
+  "note": "Deep in the endless area: HELP ME FIN- with the pen dragging off the wall. Random wall, ~1.4-2 m."
+ },
+ {
+  "name": "deep-exit.svg",
+  "viewBox": [
+   480,
+   250
+  ],
+  "worldWidth_m": 1.44,
+  "worldHeight_m": 0.75,
+  "kind": "deep-procedural",
+  "tier": "extra",
+  "note": "Deep area: THE EXIT IS ... with every answer struck out and a blank line left to fill. ~1.4-2 m."
+ },
+ {
+  "name": "deep-where.svg",
+  "viewBox": [
+   440,
+   280
+  ],
+  "worldWidth_m": 1.32,
+  "worldHeight_m": 0.84,
+  "kind": "deep-procedural",
+  "tier": "core",
+  "note": "Deep area: WHERE IS (something scratched out) written over and over until it falls apart. ~1.3-2.2 m."
+ },
+ {
+  "name": "loop-came-back.svg",
+  "viewBox": [
+   420,
+   300
+  ],
+  "worldWidth_m": 1.26,
+  "worldHeight_m": 0.9,
+  "kind": "loop-variant",
+  "replaces": "wall-wasnt.svg",
+  "tier": "core",
+  "note": "Swap for wall-wasnt.svg (same 420x300 viewBox) once the visitor has walked the loop back to Room 0: THIS WALL WASN'T HERE struck out, YOU CAME BACK / I TOLD YOU."
+ },
+ {
+  "name": "map-again.svg",
+  "viewBox": [
+   640,
+   430
+  ],
+  "worldWidth_m": 1.92,
+  "worldHeight_m": 1.29,
+  "kind": "loop-variant",
+  "replaces": "map.svg",
+  "tier": "core",
+  "note": "Swap for map.svg after the loop. Identical floor-plan geometry (copied from map.svg); only annotations change: the old X rubbed to a pencil ghost, a new red X in Room 0 marked 2, YOU WERE HERE."
+ },
+ {
+  "name": "string-1m.svg",
+  "viewBox": [
+   340,
+   44
+  ],
+  "worldWidth_m": 1.02,
+  "worldHeight_m": 0.13,
+  "kind": "string",
+  "tier": "core",
+  "note": "Red string, 1 m, a pin at each end; rotate and scale along its length to join papers like an evidence board. Generic, never about the portfolio content."
+ },
+ {
+  "name": "tag-q.svg",
+  "viewBox": [
+   80,
+   110
+  ],
+  "worldWidth_m": 0.24,
+  "worldHeight_m": 0.33,
+  "kind": "string",
+  "tier": "core",
+  "note": "Pinned scrap with a red ? (end of a string, or alone on a blank stretch of wall)."
+ },
+ {
+  "name": "tag-see.svg",
+  "viewBox": [
+   170,
+   110
+  ],
+  "worldWidth_m": 0.51,
+  "worldHeight_m": 0.33,
+  "kind": "string",
+  "tier": "core",
+  "note": "Circled SEE with a red arrow down; hang at a string end pointing at the next piece of the evidence wall."
+ },
+ {
+  "name": "margin-circle.svg",
+  "viewBox": [
+   240,
+   150
+  ],
+  "worldWidth_m": 0.72,
+  "worldHeight_m": 0.45,
+  "kind": "margin",
+  "tier": "core",
+  "note": "Red circle gone round and round; place around a wall feature (vent, lamp, socket, door frame)."
+ },
+ {
+  "name": "margin-underline.svg",
+  "viewBox": [
+   320,
+   40
+  ],
+  "worldWidth_m": 0.96,
+  "worldHeight_m": 0.12,
+  "kind": "margin",
+  "tier": "core",
+  "note": "Frantic red underline, back and forth; under a sign or a wall label."
+ },
+ {
+  "name": "margin-again.svg",
+  "viewBox": [
+   220,
+   90
+  ],
+  "worldWidth_m": 0.66,
+  "worldHeight_m": 0.27,
+  "kind": "margin",
+  "tier": "extra",
+  "note": "SAME scratched out, AGAIN written under it; beside a repeated door or corner."
+ },
+ {
+  "name": "margin-before.svg",
+  "viewBox": [
+   380,
+   70
+  ],
+  "worldWidth_m": 1.14,
+  "worldHeight_m": 0.21,
+  "kind": "margin",
+  "tier": "extra",
+  "note": "THIS WAS HERE BEFORE, the last word pressed over and over; next to a fixed building feature (pillar, vent, doorway)."
+ },
+ {
+  "name": "margin-q.svg",
+  "viewBox": [
+   160,
+   120
+  ],
+  "worldWidth_m": 0.48,
+  "worldHeight_m": 0.36,
+  "kind": "margin",
+  "tier": "core",
+  "note": "A cluster of question marks; scatter near a corner or a dead lamp."
+ }
+]

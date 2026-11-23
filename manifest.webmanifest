@@ -1,0 +1,39 @@
+{
+  "name": "Şeref Çimen · Portfolio",
+  "short_name": "Şeref Çimen",
+  "description": "Portfolio and CV of Şeref Çimen, Computer Engineering student looking for a summer 2027 software internship.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#d4bf74",
+  "theme_color": "#dcd6c1",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "page/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "page/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "page/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "page/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

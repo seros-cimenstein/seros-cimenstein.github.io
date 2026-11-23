@@ -1,0 +1,584 @@
+{
+ "about": "Pixel and light goldens of render.js, written by `node tools/golden.js --write`; see its header.",
+ "format": 1,
+ "deep": {
+  "renderJs": "6f6bf0124f271bf8543ff0d8e0112da3bcc8f2d3ad0dd341d425b7e3b1464d66",
+  "posesJson": "03a3cbede264d1eea87c30f00982a75e4b3468d85891919ef86272d6a626c2cb",
+  "sizes": {
+   "desktop": {
+    "w": 693,
+    "h": 433,
+    "kf": 0.5245605241815443,
+    "viewport": "1440x900"
+   },
+   "phone": {
+    "w": 304,
+    "h": 658,
+    "kf": 0.9761004562404453,
+    "viewport": "390x844"
+   }
+  },
+  "poses": [
+   {
+    "id": "seed20261109-d2",
+    "label": "d = 2, chunk -2,0, cell 7,7",
+    "seed": 20261109,
+    "x": -24.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 2,
+    "images": {
+     "desktop": {
+      "render": "7e7d7ec8108b2468cfc796fb21cc5d704bb9c3d4d969b20287f4e57ba72ceecf",
+      "renderPixels": "7e7d7ec8108b2468cfc796fb21cc5d704bb9c3d4d969b20287f4e57ba72ceecf",
+      "pitched": "c2d119f5f6d08d6c4b139d2bea937dd9110046fee3e7586712ca390b4ab9ce6c",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "0b580b00b426d00e9fd7ea23ff7799012cc345b90be15aa5c34a36ab9a20444a",
+      "renderPixels": "0b580b00b426d00e9fd7ea23ff7799012cc345b90be15aa5c34a36ab9a20444a",
+      "pitched": "fa1d910973232d3078296082e1f4fb6b39f912503f09cda3d48801a4c5444c0b",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-3,-1": {
+      "light": "bcdce447fda41d28e2af94369dca9cc63cb4c82f783a35d23dc2df4d2e1427f5",
+      "floor": "b9036769c767f510083693a2134859187e85672a0a20fe329a2ebeb6efb64742"
+     },
+     "-2,-1": {
+      "light": "285000cd2277b629d982c8d4f1046e9eea6368950c0b7d29d5a440ba6734908b",
+      "floor": "896dbe7cb67a2d1143d54a4a385834c9daf337a16cf60b745379d9e7d24a3b49"
+     },
+     "-1,-1": {
+      "light": "51914185c8eaec6bdb68db247cf7ebe9ac15fd67540f117b0458612f9ed64b24",
+      "floor": "24342ca49aff8f599c79cbed9198701944dbfdcd05049c5a07b1cb28d941c855"
+     },
+     "-3,0": {
+      "light": "c0c08ecde2e24b8ba046bc1d1ceb11a1d9d4afc87dea5dec927642a18a6b012f",
+      "floor": "6acf40ab19f4f405a65583e1fb3c9ad0185ebaed2e362e5f0bce97b366ddfab8"
+     },
+     "-2,0": {
+      "light": "0f37b3040857aad1a02512e6307fabe38c85b4a39288370a1caf132a799a506d",
+      "floor": "27fd3d4a269414513de6c342763c61b397dfa5c3823cae8d7936fc64935538c9"
+     },
+     "-1,0": {
+      "light": "914e92ad8de408f9b2821465c686fc1e4b3e95f2c1417cbe60364494af082248",
+      "floor": "da93cd4a7d524d899416380bde566a710443c0b7dd1a6c7a0aad54b9bcec73be"
+     },
+     "0,0": {
+      "light": "f1b0806b744665547a070b993362aaf47e3a7ce6ed8389c26567db1576d45dbe",
+      "floor": "6f20fe1668c25819aae34a1bed25769231ccf44397e45a27a371d89f30b94f47"
+     },
+     "-3,1": {
+      "light": "8092b43a53df3a6ee74959c511dee560f6ced62d0c6a0163ddbfbbda193a504a",
+      "floor": "d17cc7d8387e4681df67956d79cf220b3376ba0f077c5eb98c82efa74fc81cd7"
+     },
+     "-2,1": {
+      "light": "bf8963da310858a806d7b5d7d495ac8776020b34ae30b036de290177fc058826",
+      "floor": "7d97a120ca08a0fdc9e2b88adb5baaf3618f6fd58ebaf74b5e9cc8c1527d878b"
+     },
+     "-1,1": {
+      "light": "27de05fd6c013b006e6398813a11a526e12090de18cbe0f7f5997f0e6e9aea6a",
+      "floor": "deded32cdc1d0192deff0b8f209aaf8654367cfc4db93f8f8a2f4b62f092f2f5"
+     },
+     "0,1": {
+      "light": "5951f2b154837b1f208b9e9e67f3059aaae84962bcef3791724b2af181e1798b",
+      "floor": "ea3f1ffda5c0d60a58554f123c784f1e249ccf91bda6efd77eb7f7a9732b875d"
+     }
+    },
+    "geometry": "0d22161b555d5f906a7b9f73873e81184182993041696b034426f7f66f6af4fa"
+   },
+   {
+    "id": "seed20261109-d3",
+    "label": "d = 3, chunk -3,0, cell 7,7",
+    "seed": 20261109,
+    "x": -40.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 180,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 3,
+    "images": {
+     "desktop": {
+      "render": "1c0315ff1654563565ba5cc43a4e90bf9d043560178c17d6e0807d5d5b5a67fa",
+      "renderPixels": "1c0315ff1654563565ba5cc43a4e90bf9d043560178c17d6e0807d5d5b5a67fa",
+      "pitched": "02f26b5ca05d8c866b4ea057c4c28731fdce718565239ea17c08764b6f575ac6",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "eaa23f9b15df7b6c08f19aa97f39a16aa730905749b791499c20d1bec453321f",
+      "renderPixels": "eaa23f9b15df7b6c08f19aa97f39a16aa730905749b791499c20d1bec453321f",
+      "pitched": "cf447ca327eff8e5775ed89b7f8e7e7c68a5b60b61498b472bc7e1e155f29e4e",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-4,-1": {
+      "light": "ba71e16a7d1ff5e396b9dbf8c24e5c0aaa191bcd050c53d9754f431ef05f059b",
+      "floor": "761109948815db09572dca02a69ac2e15d3052ee21398e1db9b4bdf2ad40293f"
+     },
+     "-3,-1": {
+      "light": "70211d2333113d9da291a5ca5c64b65ac42e77a49778593c326cb8c4d5561bb0",
+      "floor": "e53310d25abcdbbde6b52a87f646411cd5f5baa690ddad2a26b8490708903275"
+     },
+     "-2,-1": {
+      "light": "285000cd2277b629d982c8d4f1046e9eea6368950c0b7d29d5a440ba6734908b",
+      "floor": "896dbe7cb67a2d1143d54a4a385834c9daf337a16cf60b745379d9e7d24a3b49"
+     },
+     "-4,0": {
+      "light": "1051b61e605a1f30f02c4c46841c87617fabad0a519dae3441fb30b58480db57",
+      "floor": "834ecf46138c7c910174c867ddc9dc1589148fa17e0c16b49e82579344516b4d"
+     },
+     "-3,0": {
+      "light": "c0c08ecde2e24b8ba046bc1d1ceb11a1d9d4afc87dea5dec927642a18a6b012f",
+      "floor": "6acf40ab19f4f405a65583e1fb3c9ad0185ebaed2e362e5f0bce97b366ddfab8"
+     },
+     "-2,0": {
+      "light": "0f37b3040857aad1a02512e6307fabe38c85b4a39288370a1caf132a799a506d",
+      "floor": "27fd3d4a269414513de6c342763c61b397dfa5c3823cae8d7936fc64935538c9"
+     },
+     "-4,1": {
+      "light": "f8056b166a706303be344db6c6b1cb29026fa65c2e416209d4724a76c8806803",
+      "floor": "c455c1fec878a406ffc1d444c724c201e5e4884f241c1872f51ccc81ebebb69a"
+     },
+     "-3,1": {
+      "light": "8092b43a53df3a6ee74959c511dee560f6ced62d0c6a0163ddbfbbda193a504a",
+      "floor": "d17cc7d8387e4681df67956d79cf220b3376ba0f077c5eb98c82efa74fc81cd7"
+     },
+     "-2,1": {
+      "light": "bf8963da310858a806d7b5d7d495ac8776020b34ae30b036de290177fc058826",
+      "floor": "7d97a120ca08a0fdc9e2b88adb5baaf3618f6fd58ebaf74b5e9cc8c1527d878b"
+     }
+    },
+    "geometry": "7a9282cfc833f3ed8d0bcfe78cf876d35ac1b431b4cf79a9b85f1794e417c813"
+   },
+   {
+    "id": "seed20261109-d4",
+    "label": "d = 4, chunk -4,0, cell 7,7",
+    "seed": 20261109,
+    "x": -56.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 4,
+    "images": {
+     "desktop": {
+      "render": "9b226410a4f3909effb06b102e9905866a373f26a3b2d6971cd353982879c4a0",
+      "renderPixels": "9b226410a4f3909effb06b102e9905866a373f26a3b2d6971cd353982879c4a0",
+      "pitched": "32cf88df13384a2a3a267a2cffb963fd3d9f0fb516f70d10e0f66113b6a6323b",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "1acc09abf972cd6e53edff3e8bea82d2180b47b48f174d9d5138602aba82de55",
+      "renderPixels": "1acc09abf972cd6e53edff3e8bea82d2180b47b48f174d9d5138602aba82de55",
+      "pitched": "d87426cbb334d94812c7b2b014de71fe3fc6813827d11d50f327335281259f79",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-5,-1": {
+      "light": "413eab3014818eb2ed2e547d829a433431c379bf7e23799586e4eb62ef2ee0f8",
+      "floor": "12de9acd1babb124b016cc92a13fa64dacced47b0769fee174579a545ef56ce3"
+     },
+     "-4,-1": {
+      "light": "ba71e16a7d1ff5e396b9dbf8c24e5c0aaa191bcd050c53d9754f431ef05f059b",
+      "floor": "761109948815db09572dca02a69ac2e15d3052ee21398e1db9b4bdf2ad40293f"
+     },
+     "-3,-1": {
+      "light": "70211d2333113d9da291a5ca5c64b65ac42e77a49778593c326cb8c4d5561bb0",
+      "floor": "e53310d25abcdbbde6b52a87f646411cd5f5baa690ddad2a26b8490708903275"
+     },
+     "-5,0": {
+      "light": "eef976b7e9bb90d4ef85cc4e1b54fbce299d07be598c88c9837aaf5d79b87e37",
+      "floor": "b8bca4c01125c69540bba4ee9300b3477e552e4846cd2582965e950358230a8c"
+     },
+     "-4,0": {
+      "light": "1051b61e605a1f30f02c4c46841c87617fabad0a519dae3441fb30b58480db57",
+      "floor": "834ecf46138c7c910174c867ddc9dc1589148fa17e0c16b49e82579344516b4d"
+     },
+     "-3,0": {
+      "light": "c0c08ecde2e24b8ba046bc1d1ceb11a1d9d4afc87dea5dec927642a18a6b012f",
+      "floor": "6acf40ab19f4f405a65583e1fb3c9ad0185ebaed2e362e5f0bce97b366ddfab8"
+     },
+     "-5,1": {
+      "light": "598858eba69ac80d1b50ce73e28b408a8ac53345c0a5faab6611c3d1ed816035",
+      "floor": "751b71ca5d908010868b1c78f5d11a6d2922aaa2cd3f6422fc224f616a0748ec"
+     },
+     "-4,1": {
+      "light": "f8056b166a706303be344db6c6b1cb29026fa65c2e416209d4724a76c8806803",
+      "floor": "c455c1fec878a406ffc1d444c724c201e5e4884f241c1872f51ccc81ebebb69a"
+     },
+     "-3,1": {
+      "light": "8092b43a53df3a6ee74959c511dee560f6ced62d0c6a0163ddbfbbda193a504a",
+      "floor": "d17cc7d8387e4681df67956d79cf220b3376ba0f077c5eb98c82efa74fc81cd7"
+     }
+    },
+    "geometry": "620f60bb52b1ae2ee9780f127398464dda0e346ddb24b9bfcc3ad6fdd9f6162b"
+   },
+   {
+    "id": "seed20261109-d6",
+    "label": "d = 6, chunk -6,0, cell 7,7",
+    "seed": 20261109,
+    "x": -88.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 6,
+    "images": {
+     "desktop": {
+      "render": "dadaf4cc15c348076bbc5038e861d18c814fb862af514858d16065532cb8b297",
+      "renderPixels": "dadaf4cc15c348076bbc5038e861d18c814fb862af514858d16065532cb8b297",
+      "pitched": "7eea898119fad9ca8386fa79a46bcfd83f24823406493d1f6d76b94c9760694d",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "7801230ddcd4139c23e25b010a5c9f9676b3f14990e40148d7c6d23864532206",
+      "renderPixels": "7801230ddcd4139c23e25b010a5c9f9676b3f14990e40148d7c6d23864532206",
+      "pitched": "67d6e94eb9c708bd61655eb44cc7498af79eec6b386669877a5d6c4894283c7c",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-7,-1": {
+      "light": "dc0c677c564f050675a1c827791e7f6a0d7a73f3446dd96e36d8bff7c393f222",
+      "floor": "b04051d46398e456914762d5287f995bd0b1f44c9c1075f78ee2c5517aa8f859"
+     },
+     "-6,-1": {
+      "light": "34343825cc17eb5e0ea0a33280a946a45f4d3f1de8c018c04ae4b1bc7fbc13d9",
+      "floor": "62faf96f73ca62247ae3122344152dfccd3d7a85cf7abf3f2a7f74f8b6d1f606"
+     },
+     "-5,-1": {
+      "light": "413eab3014818eb2ed2e547d829a433431c379bf7e23799586e4eb62ef2ee0f8",
+      "floor": "12de9acd1babb124b016cc92a13fa64dacced47b0769fee174579a545ef56ce3"
+     },
+     "-7,0": {
+      "light": "17c1d042518771e2a2542c1cda9eb8a1c69a165ff8d1074e327434e6c396c74f",
+      "floor": "ff9f8915a7f8539c733234cd946acc5f94442f93e18289a47b2f40e26a9d52df"
+     },
+     "-6,0": {
+      "light": "7a1f26a92182ba8bd243bb4bf96e704dbcf31cc7fd2501ccab65555c949702e7",
+      "floor": "5f8241b228fc413c54870b206840f6249d50974cfc007aa271ba83b75229d459"
+     },
+     "-5,0": {
+      "light": "eef976b7e9bb90d4ef85cc4e1b54fbce299d07be598c88c9837aaf5d79b87e37",
+      "floor": "b8bca4c01125c69540bba4ee9300b3477e552e4846cd2582965e950358230a8c"
+     },
+     "-7,1": {
+      "light": "5ce52198078a2457ad5b6495c5187364179c72259d8feb89ae0bbed69122573a",
+      "floor": "5a1fe671a2b29ac84cba1335ced8f12182683c1e2ad870205bcd151ec41b1eff"
+     },
+     "-6,1": {
+      "light": "c96d2a017cb15fc119e3d96f8e859e2db23eb20d1cbceb8cf6b23236ac1b4493",
+      "floor": "80596daa9bf84d8a4bd48d90bf62ef276c5773a79f5d5d1def1ceafc6f8f2680"
+     },
+     "-5,1": {
+      "light": "598858eba69ac80d1b50ce73e28b408a8ac53345c0a5faab6611c3d1ed816035",
+      "floor": "751b71ca5d908010868b1c78f5d11a6d2922aaa2cd3f6422fc224f616a0748ec"
+     }
+    },
+    "geometry": "1dd02af81b830e468854ba4cd7dad09d4e6dc1b558f54e66aead6289c7f1cf6e"
+   },
+   {
+    "id": "seed20261109-d8",
+    "label": "d = 8, chunk -8,0, cell 7,7",
+    "seed": 20261109,
+    "x": -120.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 8,
+    "images": {
+     "desktop": {
+      "render": "a1d43492721c15a50aeb95fe44b5feb18f4c192b07b46d7e3fe822e17cf404a8",
+      "renderPixels": "a1d43492721c15a50aeb95fe44b5feb18f4c192b07b46d7e3fe822e17cf404a8",
+      "pitched": "a3b0a4b757b8527dcc658f1fdbcc0f4f561329cc94b95536fe6a7adbff5371b4",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "3195806edceb46f3a5c2df7e8922cead5cf5ef0b7523f28e341f5bc83a6011cd",
+      "renderPixels": "3195806edceb46f3a5c2df7e8922cead5cf5ef0b7523f28e341f5bc83a6011cd",
+      "pitched": "58fea34ce9843d3280de6a19cb93c0f9205828ce6bf786ed6d6339da5ef20878",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-9,-1": {
+      "light": "35700612741ef588c51af70e81608743435c97b3f2387bb3fde20d2f6a0f246c",
+      "floor": "12fc42ce13fa758d0ee120f6cfa30da414e94081b1b30a7b8feb1d86cd67658c"
+     },
+     "-8,-1": {
+      "light": "92bd988e263d2aff6fc01f9e1a42094b5e70e42b40afebb7ca88237423a1108f",
+      "floor": "9fff21d410822cdac595bc03fb7587d2b10aa1f21b60766782bb18b877c809a1"
+     },
+     "-7,-1": {
+      "light": "dc0c677c564f050675a1c827791e7f6a0d7a73f3446dd96e36d8bff7c393f222",
+      "floor": "b04051d46398e456914762d5287f995bd0b1f44c9c1075f78ee2c5517aa8f859"
+     },
+     "-9,0": {
+      "light": "1051fb16519bd42f528bc63e6bd4e2876b0226608c6b194f1e83165dfdf9f8d6",
+      "floor": "ea77438c0b86f58421044f03ff94bd15939fed5232eabb9cc0861022549fc002"
+     },
+     "-8,0": {
+      "light": "92709c26922d50b92a8cb403e32c64c9e18577bdc77c3d40575fda50dceebbf6",
+      "floor": "4096470bad82b95edc7a64b72bbbff64e41b1d854aaa168f94813dca34ec3cb4"
+     },
+     "-7,0": {
+      "light": "17c1d042518771e2a2542c1cda9eb8a1c69a165ff8d1074e327434e6c396c74f",
+      "floor": "ff9f8915a7f8539c733234cd946acc5f94442f93e18289a47b2f40e26a9d52df"
+     },
+     "-9,1": {
+      "light": "175250ee2aaf7ab477ca7ffe854768da88b0ca07b1effb52e30d1ae3189575bd",
+      "floor": "45b96bac97e28604058e1ff97b56935ff71e9a1a4ecafaf5fef0b2d4771b64df"
+     },
+     "-8,1": {
+      "light": "7ee036b8c8f4c030db1e314c00951f248f014eac2314c4408267aa37404442ad",
+      "floor": "879f0019f6748afb5d99b764bbaa960e2ad09b5841a8d0c9c9976079e437bd2c"
+     },
+     "-7,1": {
+      "light": "5ce52198078a2457ad5b6495c5187364179c72259d8feb89ae0bbed69122573a",
+      "floor": "5a1fe671a2b29ac84cba1335ced8f12182683c1e2ad870205bcd151ec41b1eff"
+     }
+    },
+    "geometry": "e6aa710e8a9943985ca8ad814eea46a2cbab55b596d1d1050f601f231b9eda29"
+   },
+   {
+    "id": "seed20261109-d10",
+    "label": "d = 10, chunk -10,0, cell 7,7",
+    "seed": 20261109,
+    "x": -152.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 10,
+    "images": {
+     "desktop": {
+      "render": "ccf76c770230f262c0de84adc553193f835915953a556e94587e8cf9b3a76902",
+      "renderPixels": "ccf76c770230f262c0de84adc553193f835915953a556e94587e8cf9b3a76902",
+      "pitched": "92e3ab0a2928e08bc90ea4445fafb1a9e990a3855ba9ee81ef514ff09df1f7bd",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "2a249bf863271ffc4d4a80a093395ae41df278137719b05014dcd22b14dd7714",
+      "renderPixels": "2a249bf863271ffc4d4a80a093395ae41df278137719b05014dcd22b14dd7714",
+      "pitched": "71ec99daccf383a8ad5db7a9bcd055d946b56a71769b2053e0509ed11d00d4db",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-11,-1": {
+      "light": "c27093c9130df8dd94e196358b249d19fa9f555831b1b8dbda68d5fbd24f29c9",
+      "floor": "5c59858e05f2f5564d7a662a9e0da47e5691afe092a8fbdbee36e83bf082bbf3"
+     },
+     "-10,-1": {
+      "light": "79377bdc2767def725300b5c525c618d1935ccee892433e9d6f6fde2ae2dffe4",
+      "floor": "60fe53de662e9d71242d3efc410896bc60b763051ac5c76b16e98e193f59128f"
+     },
+     "-9,-1": {
+      "light": "35700612741ef588c51af70e81608743435c97b3f2387bb3fde20d2f6a0f246c",
+      "floor": "12fc42ce13fa758d0ee120f6cfa30da414e94081b1b30a7b8feb1d86cd67658c"
+     },
+     "-11,0": {
+      "light": "07c9bd49e762fb5e2ba0f2c320cb0608c08f285754d06f82ea4cfc08ee85c7d0",
+      "floor": "152d20683bea73550bb42504ddf390337807f24ac32999c7220589a8e1ccc2a8"
+     },
+     "-10,0": {
+      "light": "76acf3e9b153d93d6b7fd6d57acd31209d55c25a3169eeae3afc1c94c392ed73",
+      "floor": "2d6d79a042605b951efd856d74118481f59ef8a6bd0ffe0a00b1795b52aaf75c"
+     },
+     "-9,0": {
+      "light": "d7a00b1b1caa639fdf8d63a0c4f3f88c1300081661660000450acdfbeb1b7e34",
+      "floor": "145996779cdbc721fe50688fa0be8a13b8d5e1016d99b94a4ee2678df134bdaa"
+     },
+     "-11,1": {
+      "light": "2a1e80c67ca8b058e35e00b6a5f751a3b61cb606413af1915e20ae8bd4129a0c",
+      "floor": "918008ae6aeab79a1d1ab4c4187ac12a5350e02ba5bb77c7c3975b0433ecab68"
+     },
+     "-10,1": {
+      "light": "49f367cfef0cda1e189ec0a2f4daff3d57673ec3ad5fa57c05b87857f7c82316",
+      "floor": "d8ea3e99a71e3a46e6745ab70762f2381dc4e8a046e88c373d33d40380f72530"
+     },
+     "-9,1": {
+      "light": "175250ee2aaf7ab477ca7ffe854768da88b0ca07b1effb52e30d1ae3189575bd",
+      "floor": "45b96bac97e28604058e1ff97b56935ff71e9a1a4ecafaf5fef0b2d4771b64df"
+     }
+    },
+    "geometry": "875e668ffe37574e1cb85b17daa16db029e9101e97ab42961424b7a0ab47c4c5"
+   },
+   {
+    "id": "seed296128405-d4",
+    "label": "d = 4, chunk -4,0, cell 9,11",
+    "seed": 296128405,
+    "x": -54.5,
+    "z": 11.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 4,
+    "images": {
+     "desktop": {
+      "render": "e642fc0646777a41fcd121083a31e9393007dde78b857981dbb4ce5c6c2d2a9d",
+      "renderPixels": "e642fc0646777a41fcd121083a31e9393007dde78b857981dbb4ce5c6c2d2a9d",
+      "pitched": "3b71b3738c3b91bc03fc883c891eec71a9c55633f43f14ba6fffeadce2bc3576",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "9ee197cee7ae21b3c3e0867f6679bd5be9be2bb4c343cf8c077c9918ee5eed51",
+      "renderPixels": "9ee197cee7ae21b3c3e0867f6679bd5be9be2bb4c343cf8c077c9918ee5eed51",
+      "pitched": "9027202cd13c1e96ed8da71798e4e9424239bb8d26e2c3a59b98ddfe4f4dd507",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-5,-1": {
+      "light": "27a780f2296536fb5204b2536a4d0d01a84ee26eea739ce028765f5a9a67e375",
+      "floor": "3b470624229072116369c716ec4c57b79dc5a87d7b854beb49b5d05d7af739fc"
+     },
+     "-4,-1": {
+      "light": "61e5bd2077538d28a80400da03fa4342f223ac7566e00cbb2b7df81371cbaf45",
+      "floor": "e25ed86242bb0ed523dc6ad2d4fb2dfefc650cfa3b03e13c3256c4ef913ecb00"
+     },
+     "-3,-1": {
+      "light": "7e0112327ed3431274e048ff87557243379a316bdc237515bd6ea99b1ec95912",
+      "floor": "168f00a89cb26588ed15a0c8d53b92136a98816f97008bdae308df607ade5346"
+     },
+     "-5,0": {
+      "light": "2dff0f52c442c12fd55e5299f42616479cb6aaff4fa052ea7e57b23f441683e1",
+      "floor": "392495798d5ea8bb321d68bcff969678bfaa8d3d72452ea3f7d02a3c7e21296f"
+     },
+     "-4,0": {
+      "light": "f07c7c64304cd870a821a4915a6752d0a667bbb933cc38bdafb4a191dd23433b",
+      "floor": "1a14009d60a1cef4de5fb7f27cf25fdf9413a4db8a51fa91c43b2a0a1d6dddb3"
+     },
+     "-3,0": {
+      "light": "d4d9a33f90e48884f530fb9c82ca99e9abbf97c46d770a9be8c61da8c1dd6d28",
+      "floor": "99fe620e36b60a38f6c8887c15d6b136148130db8bd819e3e1910f1fc5074df9"
+     },
+     "-5,1": {
+      "light": "9637a677f45dda52d189bea550191472bcb35185fb64615a15fbea513cd181f0",
+      "floor": "0f36ebbdadde95ad393564f54c61ebb6a64539a27f26910a42c0997f9a820005"
+     },
+     "-4,1": {
+      "light": "3119be8c1ac1cca00ddccc191668b999fd25af2fc2e639b68e9868c7fe55f289",
+      "floor": "4051d9c52e2efda3111cd9b0a43eb24ff96eaabf05d93fe2380df5877047cd1c"
+     },
+     "-3,1": {
+      "light": "2802076de25245b514bdc1de0d53723c52b79d804db985b39190bf185fa9c7de",
+      "floor": "f42f0867f0ce9fbad5a882803f02e0ceabd3f19dca1e992e024972f42e1d570d"
+     }
+    },
+    "geometry": "632522be02a044086f50a53b8e05d7b8dcea8b7df3fc003a9b1a0b023e5b56db"
+   },
+   {
+    "id": "seed296128405-d8",
+    "label": "d = 8, chunk -8,0, cell 7,7",
+    "seed": 296128405,
+    "x": -120.5,
+    "z": 7.5,
+    "ey": 1.6,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "sizes": [
+     "desktop",
+     "phone"
+    ],
+    "d": 8,
+    "images": {
+     "desktop": {
+      "render": "c18fb0640204e727ef8cbc480a60acd87c586497317c5b1557153dea7a2a387a",
+      "renderPixels": "c18fb0640204e727ef8cbc480a60acd87c586497317c5b1557153dea7a2a387a",
+      "pitched": "fabd9ce0413706b5e240cc5be7ba850e55e7232c8c40a803c3c20e8bb236e7d9",
+      "fastVsPixels": 0
+     },
+     "phone": {
+      "render": "fd69cb028e5b1de227855f30cf2007d15ae1c1ff056e06f8cbc6d2e85272201e",
+      "renderPixels": "fd69cb028e5b1de227855f30cf2007d15ae1c1ff056e06f8cbc6d2e85272201e",
+      "pitched": "bc3c2846248723b1ca13fd98c56e0bbaf1e2779c28914b77fb19cd0655a7fa36",
+      "fastVsPixels": 0
+     }
+    },
+    "light": {
+     "-9,-1": {
+      "light": "66e23b58d7c56aa029a4fadccb477872b6ba9ed8b3ce6b54492a96e4eecbeedc",
+      "floor": "bf3ea17e81cf12cd91d930fdcf5a76422738cc1bc5a0686bcc853ff10c336b64"
+     },
+     "-8,-1": {
+      "light": "324539fd3247621792ca2bac333d4fb0333105d66216944f679ab88035d1f61a",
+      "floor": "bbb31b3f61a8edd31375df36b13fbd0af81dc65cdae9320a63520d854306dcb8"
+     },
+     "-7,-1": {
+      "light": "e9471058fcc39a1ed55bc4a804583079b4c1735e3018bd284a98dab7b1f1fa1b",
+      "floor": "f0f90270d5ef471abc5e622072c2344d8fd13310b3ce44fed84d9a525da71db7"
+     },
+     "-9,0": {
+      "light": "588e919fd904543767f51c020cf270789d4296c0cb00de6c8499ca9e09e5fe4e",
+      "floor": "e209a5a6b02a7e2f96a6e93f14bb6fffe24824e245182bfd06c7311c871c89cd"
+     },
+     "-8,0": {
+      "light": "7ac447d926c3e90db3130a83e72703cff9288df0cbf99a855135f60278f105d9",
+      "floor": "74b212f25320be621a53b70ae96ca5ea6e5e1c2f6ab10271303d711bfc95a1bf"
+     },
+     "-7,0": {
+      "light": "c6db0602e132350ded5a3ba3f4f04a2fd2a5fff972141577533d96b5e8615442",
+      "floor": "c866260e5c2ba38bfa9931720bfb151c7f44b4d342d442551761b9b13825f71d"
+     },
+     "-9,1": {
+      "light": "534c20158e663a477ff9b9ca5342e4187ad198a6ddbd23b7d18c9b239bdebdd9",
+      "floor": "6834f31d0b0bfbe1481c4e21f348660030237280e07702e42f6d33f91bca0eb8"
+     },
+     "-8,1": {
+      "light": "b47d2ae28787dffd56d1e6c57d813654a34b2ea8c1e636fe6fd3f382f9d13ffb",
+      "floor": "aef3b02713e4ea2b02dbff31b138ddaa69802e0b03691629af3cde030794ca2a"
+     },
+     "-7,1": {
+      "light": "767f2f9724169085b14a6ef43687179c90a25747394bc0527a2edbb43e32745f",
+      "floor": "8e8666fb5ab5c15f7d7d02b9d931322985d29075d273c0764de94b4b836eff4c"
+     }
+    },
+    "geometry": "0bef60de681ffdd017ca6c35fd2c8efea32d643fb0f5ce8338cf3a722dbaafbf"
+   }
+  ]
+ }
+}
