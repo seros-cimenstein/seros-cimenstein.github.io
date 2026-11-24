@@ -11,6 +11,7 @@
 - "revert back to 3d cv page get the plain removed": the site opens straight into the 3D Level 0 walk at `/`. No plain recruiter page, no "Plain page" switch, no `?level0` opt-in. Opening the link means entering the building.
 - "i am ok with anomalies but we should keep some level of correctness as it is also the case with the original backrooms": the strangeness is in the layout, never in broken geometry. Wall corners close, wall tops run straight, nothing pokes through or floats. A rendering glitch is a bug, not an anomaly.
 - "a no beams": doorways in the deep maze run up to the ceiling, with no header beam over them.
+- "a" (asked: lean like the real 2002 photo, like now, or a mix): the deep maze leans towards the original Oshkosh photo. Big open floors with free-standing partition walls that stop short, so you see past them into more space and can't judge its size. Wide openings, not doors. Square corners, normal building. Not a maze of closed rooms and corridors.
 
 ## Words
 
