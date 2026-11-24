@@ -43,12 +43,12 @@
         fl: G.fl, flGx: G.flGx, flGz: G.flGz, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood,
         skeleton: r.skeleton, macro: r.macro, recallTier: G.recallTier, recallLoss: r.recallLoss,
-        segs: G.segs, planSegs: G.planSegs, doors: G.doors,
+        segs: G.segs, planSegs: G.planSegs,
         rooms: G.rooms, openCount: NC,
-        doorCount: G.doors.length, wallFrac: 0, interiorWalls: G.wallCells,
+        wallFrac: 0, interiorWalls: G.wallCells,
         wallLen: G.wallLen, faceLen: G.faceLen, maxFaces: G.maxFaces,
         wallCells: G.wallCells, seam,
-        wallCuts: G.cuts, wallRepairs: G.repairs, pockets: G.pockets, wideGaps: G.wideGaps,
+        wallRepairs: G.repairs, pockets: G.pockets,
         bodyCarve,
       };
       layout.hash = layoutHash(layout);
@@ -78,8 +78,6 @@
       mix(L.k);
       mix(L.mode.m);
       mix(L.mode.n);
-      mix(L.doors.length);
-      for (const d of L.doors) { mix(d.lx); mix(d.lz); }
       mix(L.bodyCarve ? 1 : 0);
       return h >>> 0;
     }

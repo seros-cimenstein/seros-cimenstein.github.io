@@ -18,7 +18,7 @@
 │   │   ├── 01-contract.js — constants, chunk seams, box modes, grammar selection and recall order
 │   │   ├── 02-finishes.js — yellow office finish and depth-based fog tint
 │   │   ├── 04-walls.js — layout geometry pipeline, wall helpers and face budgets
-│   │   ├── 05-skeleton.js — spines, wings, room bays and square pillars
+│   │   ├── 05-skeleton.js — open floors of free-standing partitions, their crowding field, and pillared halls
 │   │   ├── 07-faces-lights.js — faces clipped to metre cells and lamp plans
 │   │   ├── 08-reach.js — room extraction, walkable flood and reachability repair
 │   │   ├── 09-linalg.js — eigensolver, unitary evolution and matrix products

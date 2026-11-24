@@ -32,7 +32,7 @@
 const { ROOT, loadRenderer: compileRenderer, requireQuantum, requireArch } = require('../lib/engine.js');
 const Q = requireQuantum();
 const Arch = requireArch();
-const { checkReachability, index: reachIndex } = require('./reachability.js');
+const { checkReachability } = require('./reachability.js');
 
 const QUICK = process.argv.includes('--quick');
 const seedArg = process.argv.indexOf('--seed');
@@ -122,78 +122,39 @@ section('EDGE  chunk-edge contract');
   ok('every quantum/quantum edge keeps at least one gap', emptyEdges === 0, emptyEdges + ' empty edges');
   ok('quantum.js\'s contract matches render.js\'s own edge grammar', mism === 0,
     cells + ' cells, ' + mism + ' differ (' + seamSkipped + ' depth-2 seams checked by the integration test)');
-  // The cluster's corridor spine crosses every same-cluster, same-Area seam on its row at one
-  // lane: two wall cells, the opening, two wall cells, identical from both chunks and both files.
+  // A building is one open floor: every seam inside it (one cluster) stands no wall past its
+  // corner cell, identical from both chunks and both files.
   const counts = [];
-  let portalBad = 0;
+  let innerBad = 0;
   for (const seed of SEEDS) {
     L.setSeed(seed);
     const sys = Q.create({ seed });
-    let portals = 0;
+    let inner = 0;
     for (let cz = -4; cz <= 10; cz++) for (let cx = -4; cx <= 12; cx++) {
       for (const side of ['W', 'N']) {
         const bx = cx - (side === 'W' ? 1 : 0), bz = cz - (side === 'N' ? 1 : 0);
         if (Arch.level0.depthAt(cx, cz) < 3 || Arch.level0.depthAt(bx, bz) < 3) continue;
-        const ra = sys.prepare(cx, cz, 0), rb = sys.prepare(bx, bz, 0);
-        if (!ra.macro || !rb.macro) continue;
-        const a = Arch.clusterOf(cx, cz, seed), b = Arch.clusterOf(bx, bz, seed);
-        if (a.id !== b.id) continue;
-        const spine = Arch.spineOf(a, seed);
-        if (spine.alongX !== (side === 'W') || !Arch.onSpine(cx, cz, spine) || !Arch.onSpine(bx, bz, spine)) continue;
-        const want = new Uint8Array(16), lo = spine.lane, hi = lo + spine.width;
-        want.fill(1, lo, hi);
-        const back = side === 'W' ? 'E' : 'S';
-        for (const got of [sys.edge(cx, cz, side), sys.edge(bx, bz, back), L.edgeFor(cx, cz, side), L.edgeFor(bx, bz, back)]) {
-          for (let k = lo - 2; k < hi + 2; k++) if (got[k] !== want[k]) { portalBad++; break; }
-        }
-        portals++;
-      }
-    }
-    counts.push(portals);
-  }
-  ok('same-cluster spine seams carry the corridor portal in both files', portalBad === 0 && counts.every((n) => n > 0),
-    counts.map((n, i) => SEEDS[i] + ': ' + n).join(', ') + ' portals, ' + portalBad + ' mismatched edges');
-  // A finger runs through the wings perpendicular to the spine: every shared seam it crosses
-  // carries its portal at the cluster's finger lane, one wall cell either side (where the corridor
-  // walls cross), and the whole seam is byte-identical from both chunks and both files.
-  const fingerCounts = [];
-  let fingerBad = 0;
-  for (const seed of SEEDS) {
-    L.setSeed(seed);
-    const sys = Q.create({ seed });
-    let portals = 0;
-    for (let cz = -4; cz <= 10; cz++) for (let cx = -4; cx <= 12; cx++) {
-      for (const side of ['W', 'N']) {
-        const bx = cx - (side === 'W' ? 1 : 0), bz = cz - (side === 'N' ? 1 : 0);
-        if (Arch.level0.depthAt(cx, cz) < 3 || Arch.level0.depthAt(bx, bz) < 3) continue;
-        const ra = sys.prepare(cx, cz, 0), rb = sys.prepare(bx, bz, 0);
-        if (!ra.macro || !rb.macro) continue;
-        const a = Arch.clusterOf(cx, cz, seed), b = Arch.clusterOf(bx, bz, seed);
-        if (a.id !== b.id || (side === 'N') !== Arch.spineOf(a, seed).alongX) continue;
-        const lane = Arch.fingerOf(a, seed).lane, want = new Uint8Array(16);
-        if (ra.macro.finger.lane !== lane || rb.macro.finger.lane !== lane) fingerBad++;
-        want.fill(1, lane, lane + 2);
+        if (Arch.clusterOf(cx, cz, seed).id !== Arch.clusterOf(bx, bz, seed).id) continue;
+        sys.prepare(cx, cz, 0); sys.prepare(bx, bz, 0);
         const back = side === 'W' ? 'E' : 'S';
         const masks = [sys.edge(cx, cz, side), sys.edge(bx, bz, back), L.edgeFor(cx, cz, side), L.edgeFor(bx, bz, back)];
         for (const got of masks) {
-          if (got.some((v, k) => v !== masks[0][k])) { fingerBad++; break; }
-          for (let k = lane - 1; k < lane + 3; k++) if (got[k] !== want[k]) { fingerBad++; break; }
+          if (got.some((v, k) => v !== masks[0][k] || k > 0 && !v)) { innerBad++; break; }
         }
-        portals++;
+        inner++;
       }
     }
-    fingerCounts.push(portals);
+    counts.push(inner);
   }
-  ok('shared seams across the finger carry its portal, flanked by wall, in both files',
-    fingerBad === 0 && fingerCounts.every((n) => n > 0),
-    fingerCounts.map((n, i) => SEEDS[i] + ': ' + n).join(', ') + ' portals, ' + fingerBad + ' mismatched edges');
+  ok('seams inside a building stand no wall, in both files', innerBad === 0 && counts.every((n) => n > 0),
+    counts.map((n, i) => SEEDS[i] + ': ' + n).join(', ') + ' inner seams, ' + innerBad + ' with a wall');
 }
 
 /* ---------- LAYOUT ---------- */
 section('LAYOUT  definite, connected, deterministic plans');
 {
   let layouts = 0, badBorder = 0, badComps = 0, badNeed = 0, badBreach = 0, badOpen = 0;
-  let minOpen = 256, maxOpen = 0, doors = 0, breachedCells = 0, minRooms = 99, maxRooms = 0;
+  let minOpen = 256, maxOpen = 0, breachedCells = 0, minRooms = 99, maxRooms = 0;
   let contourLayouts = 0;
   const t0 = now();
   for (const seed of SEEDS) {
@@ -211,7 +172,6 @@ section('LAYOUT  definite, connected, deterministic plans');
           if (v.components !== 1) badComps++;
           if (v.open < 120) badOpen++;
           minOpen = Math.min(minOpen, v.open); maxOpen = Math.max(maxOpen, v.open);
-          doors += v.doors;
           minRooms = Math.min(minRooms, L.rooms.length); maxRooms = Math.max(maxRooms, L.rooms.length);
           contourLayouts++;
           breachedCells += v.breached.length;
@@ -254,24 +214,21 @@ section('LAYOUT  definite, connected, deterministic plans');
   ok('no open border cell is isolated', badNeed === 0, badNeed + ' isolated openings');
   ok('forced corner repairs stay on the border next to a corner', badBreach === 0, breachedCells + ' breached cells');
   ok('contour plans have fully open cells; their walls are thin pieces', minOpen === 256 && maxOpen === 256, minOpen + '-' + maxOpen + ' of 256 cell slots');
-  ok('rooms exist in every contour layout', minRooms >= 1, minRooms + '-' + maxRooms + ' antinode rooms, ' + (doors / contourLayouts).toFixed(1) + ' doors/layout');
+  ok('rooms exist in every contour layout', minRooms >= 1, minRooms + '-' + maxRooms + ' antinode rooms');
   ok('generation is deterministic across instances', true, layouts + ' layouts in ' + ms(now() - t0));
 }
 
 /* ---------- QUALITY ---------- */
 section('QUALITY  plain office plans on orthogonal canonical grammars');
 {
-  const expectedGrammars = ['slab-field', 'bsp-suite', 'axial-gallery', 'pillar-nave', 'spine-corridor'];
+  const expectedGrammars = ['open-floor', 'pillar-nave'];
   const recallTiers = ['clear', 'shifted-plan', 'shifted-light'];
   const grammars = new Set();
   const hashes = new Set();
   let plans = 0, wallLength = 0, axisLength = 0, maxFaces = 0, budgetBad = 0;
-  let planeBad = 0, doorBad = 0, tintBad = 0;
+  let planeBad = 0, tintBad = 0;
   let roomBad = 0, ampBad = 0, ampSum = 0, memoryBad = 0, pocketNodes = 0;
-  let seamEnds = 0, seamEndBad = 0;
-  // A jamb point is the shared edge of an open and a solid span: accept either side (as SEAM does).
-  const solidAt = (mask, u) => !mask[Math.min(15, Math.max(0, Math.floor(u)))] ||
-    !mask[Math.min(15, Math.max(0, Math.floor(u - 1e-6)))];
+  let wallEnds = 0, nearSeam = 0;
   for (const seed of SEEDS) {
     const sys = Q.create({ seed }), clusters = new Map();
     for (let cz = -3; cz <= 9; cz++) for (let cx = -3; cx <= 9; cx++) {
@@ -288,14 +245,16 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         if (cx === 8 && cz === 8) hashes.add(L.hash);
         if (!L.rooms.length) roomBad++;
         pocketNodes += L.pockets;
-        // Rooms close against the seam: a room wall that reaches a chunk edge ends on solid seam.
+        // Partitions stand free on the open floor: every wall end keeps 1.2 m off a module edge
+        // that stands any seam wall (0.6 m off one open along its whole length), so no partition
+        // stops a hand's width short of a seam wall.
+        const clearOf = (side) => L.seam[side].every(Boolean) ? 0.6 : 1.2;
+        const clear = { W: clearOf('W'), E: clearOf('E'), N: clearOf('N'), S: clearOf('S') };
         for (const s of L.planSegs) {
           if (s.seam) continue;
           for (const [x, z] of [[s.ax, s.az], [s.bx, s.bz]]) {
-            const side = x < 0.2 ? 'W' : x > 15.8 ? 'E' : z < 0.2 ? 'N' : z > 15.8 ? 'S' : null;
-            if (!side) continue;
-            seamEnds++;
-            if (!solidAt(L.seam[side], side === 'W' || side === 'E' ? z : x)) seamEndBad++;
+            wallEnds++;
+            if (x < clear.W - 1e-6 || 16 - x < clear.E - 1e-6 || z < clear.N - 1e-6 || 16 - z < clear.S - 1e-6) nearSeam++;
           }
         }
 
@@ -309,13 +268,9 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         const peak = Math.max(...faces);
         maxFaces = Math.max(maxFaces, peak);
         if (peak !== L.maxFaces || peak > 24) budgetBad++;
-        // Level 0 is flat: floor 0 and ceiling 2.6 m everywhere, doorways included (no headers).
+        // Level 0 is flat: floor 0 and ceiling 2.6 m everywhere, openings included (no headers).
         for (let i = 0; i < 256; i++) {
           if (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] || L.ceil[i] !== 2.6) planeBad++;
-        }
-        for (const { lx, lz } of L.doors) {
-          const i = lz * 16 + lx;
-          if (L.solid[i] || lx < 2 || lx > 13 || lz < 2 || lz > 13) doorBad++;
         }
         if (!L.amp || L.amp.length !== 256 || Math.max(...L.amp) < 0.99 ||
           L.amp.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) ampBad++;
@@ -327,16 +282,15 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
   const axis = axisLength / wallLength;
   ok('at least 95% of measured vertical wall length is axis-aligned', axis >= 0.95,
     `${(100 * axis).toFixed(1)}% over ${plans} layouts`);
-  ok('floors are flat and ceilings 2.6 m, doorways included', planeBad === 0 && doorBad === 0,
-    `${planeBad} off-plane cells, ${doorBad} invalid framed doors`);
+  ok('floors are flat and ceilings 2.6 m, openings included', planeBad === 0, `${planeBad} off-plane cells`);
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
-  ok('all five grammars occur, every plan has rooms, and only the deep fog tint is used',
+  ok('both grammars occur, every plan has rooms, and only the deep fog tint is used',
     roomBad === 0 && tintBad === 0 && expectedGrammars.every((a) => grammars.has(a)),
     `${grammars.size} grammars, ${roomBad} roomless plans, ${tintBad} plans with a wrong tint`);
   ok('each region remembers one grammar across its three tiers and six hashes', memoryBad === 0,
     `${memoryBad} inconsistent regions`);
-  ok('room walls end only on solid seam spans', seamEndBad === 0 && seamEnds > 0,
-    `${seamEnds} seam-side wall ends, ${seamEndBad} on open seam`);
+  ok('partitions stand free of the seam walls', nearSeam === 0 && wallEnds > 0,
+    `${wallEnds} wall ends, ${nearSeam} nearer a seam`);
   ok('the quarter-metre height-aware proof finds no unreachable nodes', pocketNodes === 0, `${pocketNodes} nodes`);
   ok('different seeds produce distinct sampled layouts', hashes.size === SEEDS.length * Q.DEFAULTS.K,
     `${hashes.size} hashes at 8,8 across ${SEEDS.length} seeds`);
@@ -523,7 +477,7 @@ section('REACH  the body fits every room, forward and back, on a 0.1 m grid');
   // body space from the coarser generator raster.
   REGIONS.push([8, 8], [9, 5], [10, 12], [11, 14], [14, 7], [16, 15]);
   let layouts = 0, traps = 0, bigTrap = 0, noStart = 0, returnRun = 0, worst = 0;
-  let doorBad = 0, doorN = 0, borderBad = 0, borderN = 0;
+  let borderBad = 0, borderN = 0;
   for (const seed of SEEDS) {
     const sys = Q.create({ seed });
     for (const [cx, cz] of REGIONS) {
@@ -539,19 +493,6 @@ section('REACH  the body fits every room, forward and back, on a 0.1 m grid');
         bigTrap += reach.traps > 0;
         worst = Math.max(worst, reach.worst);
         returnRun += reach.returnBad || 0;
-        // a plan door is a passable gap: its cell centre clears the body with margin
-        for (const d of L.doors) {
-          doorN++;
-          const cxp = d.lx + 0.5, czp = d.lz + 0.5;
-          let near = Infinity;
-          for (const s of L.segs) {
-            const ex = s.bx - s.ax, ez = s.bz - s.az, l2 = ex * ex + ez * ez;
-            let t = l2 > 1e-18 ? ((cxp - s.ax) * ex + (czp - s.az) * ez) / l2 : 0;
-            t = t < 0 ? 0 : t > 1 ? 1 : t;
-            near = Math.min(near, Math.hypot(cxp - (s.ax + ex * t), czp - (s.az + ez * t)));
-          }
-          if (near < 0.35 || !reach.seen[reachIndex(cxp, czp)]) doorBad++;
-        }
         // A contour never crosses the seam plane; only seam walls and their links touch cell
         // 0/15, and a non-seam piece does not sit inside a doorway cell.
         for (const s of L.segs) {
@@ -574,8 +515,6 @@ section('REACH  the body fits every room, forward and back, on a 0.1 m grid');
     traps + ' trapped regions over 0.75 m2 in ' + layouts + ' layouts, largest ' + worst.toFixed(2) + ' m2');
   ok('the return flood reaches exactly the same body space', returnRun === 0,
     returnRun + ' differing floods');
-  ok('every plan door is a real passable gap', doorBad === 0,
-    doorN + ' doors, ' + doorBad + ' with < 0.35 m clearance around the cell centre');
   ok('no wall piece stands in a border threshold', borderBad === 0, borderN + ' throat cells, ' + borderBad + ' blocked');
 }
 
@@ -610,7 +549,8 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
     invalid === 0 && faces > 0, `${faces} faces, ${invalid} invalid`);
   ok('faces fit their own cells and vertical faces avoid DDA grid planes',
     attribution === 0 && edgeAligned === 0, `${attribution} ownership errors, ${edgeAligned} grid-plane faces`);
-  ok('no plan is a stub', minWall >= 12, 'shortest plan ' + minWall.toFixed(1) + ' m at ' + minWallAt);
+  // The sparsest open floor still stands a wall or two far apart; none is bare carpet.
+  ok('no plan is bare', minWall >= 3, 'shortest plan ' + minWall.toFixed(1) + ' m at ' + minWallAt);
 }
 
 /* ---------- MATH ---------- */

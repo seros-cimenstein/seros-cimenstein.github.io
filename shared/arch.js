@@ -191,21 +191,12 @@
     }
     return lines;
   }
-  // A spine bay line this close to the finger band gives way to the branch's cross walls.
-  const nearFinger = (u, f) => u > f - 1.28 && u < f + 3.28;
-
-  // The deep seam contract: 1 = open, 0 = wall, identical from both modules. Inside one building
-  // (one cluster, across a zone change too) a seam continues the building instead of closing every
-  // module, so the 16 m module grid stops reading as a lattice of rooms:
-  //   - the spine seam carries the corridor portal, and its side rooms run on across it;
-  //   - a seam the finger crosses carries the finger portal (one wall cell either side, where the
-  //     corridor walls cross); its room bands stay open, so the wing's rooms straddle it, and next
-  //     to the spine row (spine rooms or the core hall) it stands posts where the spine rooms'
-  //     cross walls run on into the wing;
-  //   - a seam between two wings' backs stands posts where the bay partitions cross it, and most
-  //     bays run through; one in ten keeps a party wall with one door.
-  // Between buildings the seam is a wall with doors (see boundary below), and two spines meeting
-  // head on share a gate over their lanes' overlap.
+  // The deep seam contract: 1 = open, 0 = wall, identical from both modules. A building (one
+  // cluster, across a zone change too) is one open floor: a seam inside it stands nothing, so the
+  // 16 m module grid never reads as a lattice of rooms. Its low end cell is the corner where four
+  // modules meet, and it opens with the seam only inside the deep level, so a building's corners
+  // stand only where its walls do. Between buildings the seam is a wall with openings (see
+  // boundary below), and two spines meeting head on share a gate over their lanes' overlap.
   function deepEdgeOpenings(cx, cz, side, seed, m) {
     const bx = cx - (side === 'W' ? 1 : 0), bz = cz - (side === 'N' ? 1 : 0);
     if (depthAt(cx, cz) < 3 || depthAt(bx, bz) < 3) return false;
@@ -213,45 +204,18 @@
     const spineA = spineOf(a, seed), spineB = spineOf(b, seed), salt = side === 'W' ? 1 : 2;
     const across = (s) => s.alongX === (side === 'W');
     if (a.id === b.id) {
-      const bay = bayOf(a, seed), f = fingerOf(a, seed).lane;
-      const along = (spineAxis) => spineAxis === spineA.alongX ? cx : cz;
-      // The seam's low end cell is the corner where four modules meet: inside the deep level it
-      // opens with the seam, so a building's corners stand only where its walls do.
       const deep = (x, z) => depthAt(x, z) >= 3;
       m.fill(1, deep(cx - 1, cz - 1) && deep(cx - 1, cz) && deep(cx, cz - 1) ? 0 : 1, CS);
-      if (across(spineA) && onSpine(cx, cz, spineA)) {
-        const lo = spineA.lane, hi = lo + spineA.width;
-        m.fill(0, lo - 2, lo); m.fill(0, hi, hi + 2);
-      } else if (across(spineA)) {
-        const posts = new Set(bayLines(bay, along(false)).map(Math.floor));
-        let lo = 1;
-        for (let i = 1; i <= CS; i++) {
-          if (i < CS && !posts.has(i)) continue;
-          if (i - lo >= 2 && hash(cx, cz, 0xba0 + lo * 4 + salt, seed) % 10 === 0) {
-            m.fill(0, lo, i);
-            m[lo + hash(cx, cz, 0xbb0 + lo * 4 + salt, seed) % (i - lo)] = 1;
-          }
-          lo = i + 1;
-        }
-        for (const i of posts) m[i] = 0;
-      } else {
-        // Beside the spine row (spine rooms or the core hall) posts stand where its cross walls
-        // run on into the wing.
-        if ([[cx, cz], [bx, bz]].some(([x, z]) => macroOf(x, z, seed, a).role !== 'wing')) {
-          for (const u of bayLines(bay, along(true))) if (!nearFinger(u, f)) m[Math.floor(u)] = 0;
-        }
-        m[f - 1] = 0; m[f + 2] = 0;
-      }
       return true;
     }
-    // A boundary: a wall with one wide break (3-4 m) and one to three doors (1-2 m) at hashed
-    // places, and where a building's finger or spine ends on it, its corridor opens there at full
-    // width (the building's entrance). The boundary stays a wall, but consecutive boundary seams
-    // break at different places instead of stacking into one long line.
+    // A boundary: a wall with one wide break (3-4 m) and one to three openings (2-3 m) at hashed
+    // places, never narrow doors, and where a building's finger or spine ends on it, its lane opens
+    // there at full width (the building's entrance). The boundary stays a wall, but consecutive
+    // boundary seams break at different places instead of stacking into one long line.
     const rand = rng(hash(cx, cz, salt, seed));
-    const doors = 2 + (rand() < 0.5) + (rand() < 0.2);
-    for (let n = 0; n < doors; n++) {
-      const w = n ? 1 + (rand() < 0.4) : 3 + (rand() < 0.5), at = 1 + Math.floor(rand() * (CS - 1 - w));
+    const breaks = 2 + (rand() < 0.5) + (rand() < 0.2);
+    for (let n = 0; n < breaks; n++) {
+      const w = n ? 2 + (rand() < 0.4) : 3 + (rand() < 0.5), at = 1 + Math.floor(rand() * (CS - 1 - w));
       m.fill(1, at, at + w);
     }
     for (const [x, z, c, s] of [[cx, cz, a, spineA], [bx, bz, b, spineB]]) {
@@ -277,6 +241,6 @@
     ZONES, ZONE, CIRCULATION, PACE, pace, structuralChance,
     clusterOf, spineOf, onSpine, macroOf, sectionOf,
     fingerOf, quietOf, setPieceOf, THEMES, themeOf, zoneOf,
-    level0: { CS, depthAt, deepEdgeOpenings, bayOf, bayLines, nearFinger },
+    level0: { CS, depthAt, deepEdgeOpenings, bayOf, bayLines },
   };
 });

@@ -141,7 +141,7 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
   };
   let checked = 0, shell = 0, solid = 0, metadata = 0, nonClassic = 0;
   let segments = 0, bounded = 0, badSegments = 0, maxPerCell = 0;
-  let onWall = 0, inDoor = 0, lit = 0;
+  let onWall = 0, lit = 0;
   const mismatches = Object.fromEntries(Object.keys(grids).map((k) => [k, 0]));
   for (const seed of SEEDS) {
     const L = load();
@@ -166,7 +166,6 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
             mismatches[chunkKey]++;
           }
         }
-        const doors = new Set(plan.doors.map(({ lx, lz }) => lz * 16 + lx));
         const slots = new Uint8Array(256), boundedSlots = new Uint8Array(256);
         // Walk the order actually written into each cell; duplicate endpoints can carry distinct heights.
         for (const s of plan.segs) {
@@ -191,7 +190,6 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
           maxPerCell = Math.max(maxPerCell, ci.segN[i]);
           if (ci.segN[i] !== slots[i] || (ci.boundedN?.[i] ?? 0) !== boundedSlots[i]) badSegments++;
           if (lamp && ci.segN[i]) onWall++;
-          if (lamp && doors.has(i)) inDoor++;
         }
       }
     }
@@ -204,9 +202,9 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
   ok('every face and height reaches its exact Float32/byte renderer slot',
     segments > 0 && badSegments === 0 && maxPerCell <= 24,
     `${segments} copies, ${bounded} bounded, ${badSegments} mismatches, max ${maxPerCell}/cell`);
-  ok('fluorescent fixtures avoid walls and doorways',
-    lit > 0 && onWall === 0 && inDoor === 0,
-    `${lit} emitters, ${onWall} on walls, ${inDoor} in doorways`);
+  ok('fluorescent fixtures avoid walls',
+    lit > 0 && onWall === 0,
+    `${lit} emitters, ${onWall} on walls`);
 
   // A level view should use the column path without overflowing its event budget.
   {
@@ -249,7 +247,7 @@ section('PROTECT  depth <= 2 is byte-identical with and without the quantum laye
 section('SEAM  the thin seam matches the classical guard band, with no duplicate wall');
 {
   let seams = 0, maskBad = 0, wallMissing = 0, openBlocked = 0, foreignWall = 0, duplicate = 0;
-  let doorBlocked = 0, floatEnd = 0, ownBad = 0, offsetBad = 0, solidSpans = 0, openSpans = 0;
+  let floatEnd = 0, ownBad = 0, offsetBad = 0, solidSpans = 0, openSpans = 0;
   // The plan's own seam pieces, grouped into the border cell each 1 m span belongs to.
   const seamCov = (plan) => {
     const cov = { W: new Set(), N: new Set() };
@@ -303,17 +301,6 @@ section('SEAM  the thin seam matches the classical guard band, with no duplicate
               if ((side === 'W' || side === 'N') && Math.abs(sg.ax) < 0.01 && Math.abs(sg.bx) < 0.01 && side === 'W' && false) foreignWall++;
             }
           }
-          // A door is passable with the wall thickness: no face comes inside 0.35 m of the
-          // door cell's centre (a 0.3 m body with margin). The jamb's own 7.5 cm thickness
-          // is *expected* to sit inside the 1 m cell; the clear opening is 0.85 m.
-          const doors = new Set(plan.doors.map((d) => d.lz * 16 + d.lx));
-          for (const sg of plan.segs) {
-            if (sg.seam) continue;
-            if (!doors.has(sg.cell)) continue;
-            const mxp = (sg.ax + sg.bx) / 2, mzp = (sg.az + sg.bz) / 2;
-            const dcx = (sg.cell % 16) + 0.5, dcz = ((sg.cell / 16) | 0) + 0.5;
-            if (Math.hypot(mxp - dcx, mzp - dcz) < 0.35) doorBlocked++;
-          }
           // No contour end floats in an open seam cell: every non-seam endpoint on a seam
           // must sit on a solid span (a jamb point is on the solid side of the boundary).
           const solidAt = (side2, u) => {
@@ -350,7 +337,6 @@ section('SEAM  the thin seam matches the classical guard band, with no duplicate
     wallMissing + ' missing, ' + duplicate + ' duplicates');
   ok('every classical open span stays a doorway', openBlocked === 0, openBlocked + ' blocked openings');
   ok('ownership is one-sided and no foreign E/S seam exists', ownBad === 0 && foreignWall === 0, ownBad + ' ownership, ' + foreignWall + ' foreign walls');
-  ok('no wall piece stands in a door cell', doorBlocked === 0, doorBlocked + ' blocked doors');
   ok('no contour endpoint floats in an open seam cell', floatEnd === 0, floatEnd + ' floating ends');
   ok('owned seam walls are offset 1.5 mm off the cell boundary (no coplanar z-fight)', offsetBad === 0, offsetBad + ' unoffset seam walls');
 }

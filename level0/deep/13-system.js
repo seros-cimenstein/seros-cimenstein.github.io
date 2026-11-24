@@ -354,7 +354,7 @@
         }
         for (let i = 0; i < NC; i++) if (!L.solid[i]) open++;
         return { id: r.id, components: comps, open, border: bad, breached: [],
-          doors: L.doors.length, hash: L.hash, bodyCarve: L.bodyCarve };
+          hash: L.hash, bodyCarve: L.bodyCarve };
       }
 
       function serialize() {

@@ -116,11 +116,9 @@
       return out.slice(0, K);
     }
 
-    const GRAMMARS = ['slab-field', 'bsp-suite', 'axial-gallery', 'pillar-nave', 'spine-corridor'];
-    const ROOM_GRAMMARS = [0, 1, 2];
+    const GRAMMARS = ['open-floor', 'pillar-nave'];
     // Six eigenlayouts, two per tier: a plain copy, one whose walls moved, one whose lights moved.
     const RECALL_TIERS = ['clear', 'clear', 'shifted-plan', 'shifted-plan', 'shifted-light', 'shifted-light'];
-    const ROOM_WEIGHTS = [3, 5, 4];
     const SIDES = ['W', 'E', 'N', 'S'];
     const NB_CHUNK = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     const snap = (v) => {
@@ -128,16 +126,13 @@
       return Number.isInteger(q) ? q + (q === CS ? -0.0005 : 0.0005) : q;
     };
 
-    // The spine row is corridor; the core is a pillared hall or a suite; one wing in five is a
-    // pillared hall too, the rest take the building's room grammar.
+    // A building is an open floor, after the 2002 photo; half the cores and one wing in five are a
+    // pillared hall instead.
     function grammarOf(r) {
       const { cx, cz, seed, cluster, macro } = r;
-      if (macro.role === 'spine') return 'spine-corridor';
-      if (macro.role === 'core') return hash(cluster.gx, cluster.gz, 0x6a03, seed) & 1 ? 'pillar-nave' : 'bsp-suite';
-      if (hash(cx, cz, 0x6a04, seed) % 5 === 0) return 'pillar-nave';
-      let pick = 12 * (hash(cluster.gx, cluster.gz, 0x6a02, seed) / 4294967296);
-      for (const i of ROOM_GRAMMARS) if ((pick -= ROOM_WEIGHTS[i]) < 0) return GRAMMARS[i];
-      return GRAMMARS[ROOM_GRAMMARS[ROOM_GRAMMARS.length - 1]];
+      if (macro.role === 'core') return hash(cluster.gx, cluster.gz, 0x6a03, seed) & 1 ? 'pillar-nave' : 'open-floor';
+      if (macro.role === 'wing' && hash(cx, cz, 0x6a04, seed) % 5 === 0) return 'pillar-nave';
+      return 'open-floor';
     }
 
     function recallOrder(cx, cz, seed) {
@@ -150,7 +145,7 @@
     }
 
     Object.assign(S, { VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
-      edgeOpenings, SIN, basisFor, GRAMMARS, ROOM_GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf,
+      edgeOpenings, SIN, basisFor, GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf,
       recallOrder });
     return function link() {};
   }

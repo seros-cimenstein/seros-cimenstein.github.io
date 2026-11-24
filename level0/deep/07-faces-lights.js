@@ -70,37 +70,38 @@
       return { segs, planSegs, segN, maxFaces, wallLen, faceLen, wallCells };
     }
 
-    // Troffers on the finish's pitch, switched per room: a room is lit, dim or dead by its bay.
+    // Troffers on the finish's pitch, switched per circuit: a patch of floor is lit, dim or dead.
     // Recall loss kills the working lamps at low-amplitude sites.
     function planLights(o) {
-      const { lamp, segN, framed, ceil, fl, turn, r, finish, tier, rooms, amp } = o;
+      const { lamp, segN, ceil, fl, turn, r, finish, tier, rooms, amp } = o;
       const { cx, cz, seed, depth, macro, cluster, recallLoss } = r;
       const { pitch } = finish, shifted = tier === 'shifted-light';
-      const eligible = (i) => !segN[i] && !framed.has(i) && ceil[i] - fl[i] >= 1.95;
+      const eligible = (i) => !segN[i] && ceil[i] - fl[i] >= 1.95;
       const salt = 0x1a3, phase = shifted ? 2 : 1;
       const cellRoom = new Int16Array(NC).fill(-1);
       const spine = macro.role === 'spine' ? macro.spine : null;
       const vAt = (i) => turn ? i % CS : (i / CS) | 0;
       const inCorridor = (i) => spine && vAt(i) >= spine.lane && vAt(i) < spine.lane + spine.width;
-      const codeAt = (i) => {
-        const state = rooms[cellRoom[i]]?.light;
-        return state === 2 ? 2 : state === 1 ? 3 : 1;
-      };
-      // Quiet clusters halve room thresholds but leave individual lamp failures alone.
+      // Quiet clusters halve the thresholds but leave individual lamp failures alone.
       const scale = quietOf(cluster, depth, seed) ? 0.5 : 1;
       const band = pace(depth), dead = band.dead * scale, dim = band.dim * scale;
-      // A room's condition belongs to its bay in the building (the bay along the module's bay
-      // axis, and the nearest module line across it), so a room that runs on across a seam is lit
-      // or dead on both sides of it.
-      const bay = Arch.level0.bayOf(cluster, seed);
-      const alongZ = (macro.role === 'wing') === macro.spine.alongX;
-      const building = hash(cluster.gx, cluster.gz, alongZ ? 1 : 2, seed);
+      // The lamps hang on circuits, squares two bays across on the building's world-aligned bay
+      // grid, each lit, dim or dead, so an open floor goes dark in patches and a circuit that
+      // runs on across a seam is the same on both sides of it. The core hall stays lit.
+      const bay = Arch.level0.bayOf(cluster, seed), span = 2 * bay.pitch;
+      const building = hash(cluster.gx, cluster.gz, 0x1a4, seed);
+      const circuit = (x, z) => {
+        const k = Math.floor((cx * CS + x - bay.offset) / span), j = Math.floor((cz * CS + z - bay.offset) / span);
+        const p = macro.role === 'core' ? 100 : hash(k, j, 0x1a5 + (shifted ? 7 : 0), building) % 100;
+        return p < dead ? 2 : p < dim ? 1 : 0;
+      };
+      const codeAt = (i) => {
+        const state = circuit(i % CS + 0.5, (i / CS | 0) + 0.5);
+        return state === 2 ? 2 : state === 1 ? 3 : 1;
+      };
       for (let j = 0; j < rooms.length; j++) {
-        const room = rooms[j], wx = cx * CS + room.x, wz = cz * CS + room.z;
-        const k = Math.floor(((alongZ ? wz : wx) - bay.offset) / bay.pitch);
-        const p = macro.role === 'core' ? 100
-          : hash(k, Math.round((alongZ ? wx : wz) / CS), 0x1a5 + (shifted ? 7 : 0), building) % 100;
-        room.light = p < dead ? 2 : p < dim ? 1 : 0;
+        const room = rooms[j];
+        room.light = circuit(room.x, room.z);
         for (const i of room.ids) cellRoom[i] = j;
       }
       for (let z = phase; z < CS - 1; z += pitch) for (let x = phase; x < CS - 1; x += pitch) {

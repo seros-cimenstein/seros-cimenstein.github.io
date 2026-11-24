@@ -97,7 +97,7 @@ function roomState(plan, room) {
   return room.ids.some((i) => plan.lamp[i] === 3) ? 'dim' : 'dead';
 }
 
-// Each run starts after a non-portal seam and ends at the next non-portal seam.
+// Each run starts after a seam that closes the spine lane and ends at the next one.
 function spineRuns(chunks, seed) {
   const byId = new Map(chunks.map((ch) => [ch.id, ch]));
   const spine = (ch) => ['spine', 'core'].includes(ch?.plan?.macro?.role) ? ch.plan.macro.spine : null;
@@ -106,10 +106,7 @@ function spineRuns(chunks, seed) {
     const next = spine(b);
     if (!next || next.alongX !== s.alongX || next.lane !== s.lane || next.width !== s.width || !sameCluster(a, b)) return false;
     const mask = a.plan.seam[s.alongX ? 'E' : 'S'], facing = b.plan.seam[s.alongX ? 'W' : 'N'];
-    for (let i = s.lane - 2; i < s.lane + s.width + 2; i++) {
-      const bit = +(i >= s.lane && i < s.lane + s.width);
-      if (mask[i] !== bit || facing[i] !== bit) return false;
-    }
+    for (let i = s.lane; i < s.lane + s.width; i++) if (!mask[i] || !facing[i]) return false;
     return true;
   }
   const runs = [];
@@ -217,8 +214,8 @@ function roomPose(L, ch, room) {
   return null;
 }
 
-// Door records name only framed door cells, and don't carry widths. Recover the
-// gaps between collinear plan walls, and identify the room on each side by cell.
+// Plans carry no door records: recover the gaps between collinear plan walls, and
+// identify the room on each side by cell.
 function roomDoors(plan) {
   const roomAt = new Array(CS * CS);
   for (const r of plan.rooms) for (const i of r.ids) roomAt[i] = r;

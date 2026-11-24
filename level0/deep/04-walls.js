@@ -31,43 +31,26 @@
       const ceil = new Float64Array(NC).fill(CEIL), ceilGx = new Float32Array(NC), ceilGz = new Float32Array(NC);
       const tint = new Uint8Array(NC).fill(finish.tint), lamp = new Uint8Array(NC);
 
-      const slabs = [], doorCells = new Set(), framed = new Set();
+      const slabs = [], doorCells = new Set();
       const budget = new Uint8Array(NC);
       const limit = FACE_SLOTS - 6;
-      let guardCut = 0, cuts = 0, piece = 0;
+      let guardCut = 0, piece = 0;
       // A building module plans along its circulation: the spine and core along the spine, a wing
-      // along its finger (perpendicular to the spine). `band` is that lane in plan v.
+      // along its finger (perpendicular to the spine).
       const wing = macro.role === 'wing';
       const turn = wing ? macro.spine.alongX : !macro.spine.alongX;
-      const band = wing ? [macro.finger.lane, macro.finger.lane + 2] : [macro.spine.lane, macro.spine.lane + macro.spine.width];
       // The spine lane is the building's main route: nothing stands in it, in a spine module or
       // through the core hall.
-      const lane = wing ? null : [band[0] + 0.05, band[1] - 0.05];
-      // The building's bay lines along this module's bay axis (`bays`) and across it (`crossBays`).
-      const bayGrid = Arch.level0.bayOf(cluster, seed);
+      const lane = wing ? null : [macro.spine.lane + 0.05, macro.spine.lane + macro.spine.width - 0.05];
+      // Partitions stand on the building's half-bay lines, world-aligned, so walls in one building
+      // line up with each other across its modules: u lines along this module's bay axis, v across.
+      const bayGrid = Arch.level0.bayOf(cluster, seed), half = { pitch: bayGrid.pitch / 2, offset: bayGrid.offset };
       const bayAxisZ = wing === macro.spine.alongX;
-      const bays = Arch.level0.bayLines(bayGrid, bayAxisZ ? cz : cx);
-      const crossBays = Arch.level0.bayLines(bayGrid, bayAxisZ ? cx : cz);
+      const lines = { u: Arch.level0.bayLines(half, bayAxisZ ? cz : cx), v: Arch.level0.bayLines(half, bayAxisZ ? cx : cz) };
       const rand = rng(hash(cx, cz, 0xb210 + 131 * k, seed)); // K eigenstates are real alternative plans
       const shift = recallTier === 'shifted-plan' ? (0.8 + 0.8 * unit(hash(cx, cz, 0x6a07, seed))) *
         (hash(cx, cz, 0x6a08, seed) & 1 ? 1 : -1) : 0;
-      const cell = (u, v) => turn ? u * CS + v : v * CS + u;
       const rect = (a, b, c, d) => turn ? { x0: b, z0: a, x1: d, z1: c } : { x0: a, z0: b, x1: c, z1: d };
-      // Chunk sides in plan space: the end of a wall running along u (alongU) or v, low or high.
-      const sideOf = (alongU, high) => alongU ? (turn ? (high ? 'S' : 'N') : (high ? 'E' : 'W'))
-        : (turn ? (high ? 'E' : 'W') : (high ? 'S' : 'N'));
-      const edgeAt = (s) => s === 'W' ? (seam.ownW ? SE + SEAM_T : SE) : s === 'N' ? (seam.ownN ? SE + SEAM_T : SE) : CS - SE;
-      const solidSeam = (s, a, b) => {
-        for (let i = Math.max(0, Math.floor(a)); i < Math.min(CS, Math.ceil(b)); i++) if (seam[s][i]) return false;
-        return true;
-      };
-      // End of a wall running along u (alongU) or v at cross-coordinate `at`: it meets the seam where the
-      // seam is solid there, else it stops 1 m short of the seam's inner face so the strip stays a
-      // passage past the opening.
-      const reach = (alongU, high, at, t = WALL_T) => {
-        const s = sideOf(alongU, high), edge = edgeAt(s);
-        return solidSeam(s, at - t / 2, at + t / 2) ? edge : high ? edge - 1 : edge + 1;
-      };
       const crosses = (p) => lane && (turn ? p.x0 < lane[1] && p.x1 > lane[0] : p.z0 < lane[1] && p.z1 > lane[0]);
       const bodyHit = (p) => bodyPoint && rectDistanceSq(p, bodyPoint.x, bodyPoint.z) < bodyPoint.r ** 2;
       const slab = (u0, v0, u1, v1) => {
@@ -89,37 +72,12 @@
         u = move(u, 2.6, 13.4);
         slab(u - w / 2, v - w / 2, u + w / 2, v + w / 2);
       };
-      // A framed door is a narrow doorway centred in its metre cell. It has no header: the
-      // ceiling runs through at full height, as it does over every other opening.
-      const opening = (horizontal, lo, hi, at, mid, width, frame = false) => {
-        const run = horizontal ? h : v;
-        mid = move(mid, lo + width / 2 + 0.48, hi - width / 2 - 0.48);
-        // A framed door stays inside cells 2..13, clear of the threshold strip.
-        if (frame) {
-          const a = Math.max(2.5, lo + width / 2 + 0.48), b = Math.min(13.5, hi - width / 2 - 0.48);
-          if (a > b) frame = false; else mid = Math.max(a, Math.min(b, mid));
-        }
-        if (frame) mid = Math.floor(mid) + 0.5;
-        run(lo, mid - width / 2, at);
-        run(mid + width / 2, hi, at);
-        const i = horizontal ? cell(Math.floor(mid), Math.floor(at)) : cell(Math.floor(at), Math.floor(mid));
-        doorCells.add(i);
-        if (frame) framed.add(i);
-        cuts++;
-        return mid;
-      };
-      buildSkeleton(skeleton, { r, rand, band, bays, crossBays, h, v, pillar, opening, seam, sideOf, edgeAt, reach });
+      buildSkeleton(skeleton, { r, rand, lines, lane, seam, turn, h, v, pillar });
 
       let guardedCell = -1;
       if (bodyPoint) {
         const x = Math.floor(bodyPoint.x), z = Math.floor(bodyPoint.z);
         if (x >= 0 && x < CS && z >= 0 && z < CS) guardedCell = z * CS + x;
-      }
-      for (const c of framed) {
-        const x = c % CS + 0.5, z = (c / CS | 0) + 0.5;
-        // A recursive cross-wall can run past the aperture's jamb. Only record a
-        // framed cell if its centre is still a usable standing-body doorway.
-        if (slabs.some((p) => rectDistanceSq(p, x, z) < 0.35 ** 2)) framed.delete(c);
       }
 
       const seams = [];
@@ -142,11 +100,10 @@
         if (seam.S[i]) doorCells.add(NC - CS + i);
       }
       const rooms = extractRooms(mesh.segN, doorCells);
-      planLights({ lamp, segN: mesh.segN, framed, ceil, fl, turn, r, finish, tier: recallTier, rooms, amp });
-      const doors = Array.from(framed, (i) => ({ lx: i % CS, lz: (i / CS) | 0 }));
-      return { ...mesh, doors, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp,
+      planLights({ lamp, segN: mesh.segN, ceil, fl, turn, r, finish, tier: recallTier, rooms, amp });
+      return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp,
         mood: finish.mood * (r.recallLoss >= 3 ? 0.85 : 1), recallTier, guardCut,
-        repairs: walk.repairs, pockets: walk.pockets, cuts, wideGaps: cuts - framed.size };
+        repairs: walk.repairs, pockets: walk.pockets };
     }
 
     // Count the same clipped edges as makeFaces(), before allocating geometry.

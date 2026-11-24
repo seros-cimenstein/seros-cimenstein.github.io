@@ -95,9 +95,9 @@
             solid: plan ? Array.from(plan.solid) : null, amp: plan ? Array.from(plan.amp) : null,
             segs: plan ? plan.segs : null, ceil: plan ? Array.from(plan.ceil) : null,
             fl: plan ? Array.from(plan.fl) : null, wallT: plan ? plan.wallT : 0,
-            doors: plan ? plan.doors : null, rooms: plan ? plan.rooms : null,
+            rooms: plan ? plan.rooms : null,
             wallLen: plan ? plan.wallLen : 0, repairs: plan ? plan.wallRepairs : 0,
-            pockets: plan ? plan.pockets : 0, cuts: plan ? plan.wallCuts : 0,
+            pockets: plan ? plan.pockets : 0,
           };
         },
         // Look without moving (scripted walks), and the collision view, for the bench tools.
