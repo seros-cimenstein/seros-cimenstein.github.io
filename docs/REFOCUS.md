@@ -1,32 +1,21 @@
 # REFOCUS: Level 0 as a quantum system
 
-Status: **integrated**, **VERSION 2 (v30)**. The quantum plan supplies the architecture at
-depth ≥ 3; depth ≤ 2 is byte-identical. This file supersedes `LOOP_MULTIPLANAR.md` (the loop ledger, not in the repo; its standing gates are in `ENGINEERING.md`)
-for the deep level only. Its v18/v20 loop record and standing gates still apply.
+**Status: integrated.** The quantum plan supplies the architecture at depth ≥ 3; the
+classical core, ring and guard band at depth ≤ 2 stay byte-identical. For current checks
+and the render contract, see [ENGINEERING.md](ENGINEERING.md).
 
-**v30: orthogonal, multiplanar architecture.** The Dirichlet spectrum and density-matrix
-engine are unchanged. Each region permutes six architectural archetypes instead of drawing
-walls from the nodal field. Area clusters set the section, finish and light; sparse props
-escalate with depth. The west landmark remains authored. See §3.2 and §3.8 for live geometry;
-the earlier checkpoints below are historical.
+The deep level is a plain yellow office maze: empty rooms and corridors, square pillars,
+striped wallpaper, carpet, acoustic ceiling tiles and fluorescent fixtures. Every cluster
+has a shared corridor spine and perpendicular branches; the measured state chooses a
+plan and circuit pattern without moving the seams. The spectrum, Born collapse, Zeno
+freezing, entanglement and replay are independent of the geometry. See §3 for the model.
 
-**v31: a building, not a checkerboard (22 Nov 2026).** Each Area cluster is now planned as
-one building: a corridor spine through the cluster's site point crosses its seams through
-matching portals, the site chunk is a hall core, and wing chunks share one room grammar
-(eight grammars: three room, four hall, `spine-corridor`). Room walls close against solid
-seam spans instead of stopping inside a 2 m strip, each eigenstate draws its own walls, and
-light comes in room circuits (on, dim, dead; lamp codes 1 working, 2 dead, 3 dim, 4
-diffuser) baked with thin-wall masking and contact shadows. `tools/map-check.js` (10
-metrics) and the `tools/map-sheet.js` PNGs read by a rubric critic gate the look; the
-tour stays byte-identical. Details: `ENGINEERING.md`, *The surrounding maze*.
+**Free roam.** **H** toggles the HUD, **T** opens the recorder even with the HUD hidden,
+and **M** mutes the synthesized ballast hum (`localStorage['level0-mute']`). Sound follows
+the resident lamp field. A distance-driven gait adds footfall dip, sway, roll and a
+stopping nod; these camera effects are off under reduced motion.
 
-**Free roam.** The static found-footage overlay (`#cam-overlay`) and the roam bar replace the
-always-on lab HUD. **H** toggles the HUD, **T** opens the recorder even with the HUD hidden,
-and **M** toggles the Web Audio ballast hum in `audio.js` (`localStorage['level0-mute']`).
-Sound follows the resident lamp field on movement; walking gives the camera a body
-(`gait.js`): a footfall-locked dip, side sway, a slight roll, a nod on stopping and a dip on
-landing, settled level at rest and off under reduced motion. The v30 offline set
-(`seref-portfolio-v30`) adds `audio.js`; the tour and Still presentation are unaffected.
+## Earlier checkpoints
 
 **v30 evidence.** Model **78/78**, renderer integration **39/39**, props **28/28**.
 `tools/boxiness.js` measured **100%** axis-aligned wall length, **21/24** maximum faces per
@@ -67,7 +56,7 @@ Props are real yawed/sheared boxes with procedural wood/fabric/metal materials, 
 their own chunk, **≥ 1.05 m** from every door, and rejected if they would split a room. The
 0.1 m forward+return flood over walls **and** props found **0 sealed rooms, 0 traps > 0.75 m²**
 (largest pocket 0.01 m²); 16/16 sampled doors pass. Only above-floor, below-head volume blocks.
-Props occlude the DOM drawing sight test and cast floor/ceiling bake occlusion; their faces use
+Props cast floor/ceiling bake occlusion; their faces use
 the unoccluded wall light map plus face/contact terms, so no black props and no hard self-shadow
 stripe. Fast and per-pixel paths agree **0/169,000 px** with furniture in view; 20/20 visible
 stills identical; dense 302-box and 494-box windows have **0** per-cell overflows. Live hold-W
@@ -203,8 +192,8 @@ plain vertical chords, so the level window stays on the column path.
   boundary (a boundary face is a strict-interval tie, measured as a 55 px column stripe
   between the column and per-pixel paths). Seam walls keep their outer face on the 1.5 mm
   seam line and take thickness inward; seam links stop one half-thickness back from the jamb
-  so the jamb is flush and a doorway is 0.85 m clear (body 0.6 m). Collision, visibility,
-  the bake, the decal fit and the DOM test read the same faces.
+  so the jamb is flush and a doorway is 0.85 m clear (body 0.6 m). Collision, visibility
+  and the bake read the same faces.
 - **Slots.** Measured max **22 faces/cell** over **11 484 plans** (8 seeds × 19 × 19 regions ×
   6 layouts); `SEG_SLOTS` 24, centreline cap 9, face cap 24. Over the face cap the optional
   second-contour run is dropped whole (`facesDropped`), never a single face.
@@ -290,8 +279,7 @@ Every open non-door cell is on the 0.4 m grid; the loudest quarter of a room is 
 least one 0.4 m step (the q75 rule alone rounded some small/low-contrast rooms flat). Doors
 2.25 m; wall cells take the tallest adjacent cell; corners 2.6–4.2 m; `ceilGx/ceilGz` stay 0,
 `wHasSlope` false, so the window remains on the column path. Lamps use the local stepped
-ceiling; the deep-drawing fit still uses the local `ceilAt` (floor 0, +0.15 m margin, no
-segment in the front cell).
+ceiling.
 
 Measured (144 plans / 4933 rooms): **0 one-height rooms**, **0 rooms with a modal height
 ≥89 %**, mean modal **0.744**; the renderer takes the column path with **0 per-pixel
@@ -310,21 +298,6 @@ the same seeds/depths (d3 level, d3 looking up, a long room, phone) is in
 `tools/results/stepped-vault/` as `*-before-after.png` and the individual frames; the
 looking-up pair is the decisive one (one flat sheet → three terraces). The sloped vault
 remains rejected; no second contour was added.
-
-Files used by the current implementation and its checks:
-
-| File | What it is |
-| --- | --- |
-| `REFOCUS.md` | This plan: concept, math, mechanics, constraints, engine, file plan, gates, risks. |
-| `quantum.js` | VERSION 2 model and deterministic plan builder: orthogonal archetypes, Area clusters, multiplanar envelope, materials, lights and props. Pure, DOM-free and Node-testable. |
-| `tools/quantum-check.js` | **78** checks: seam contract, archetypes and Area clustering, section planes, bounded-face ownership and capacity, height-aware reachability, the state engine, replay and cost. |
-| `tools/walk-bench.py` | The walk-in benchmark: tour-only first still, a real walk from Room 0's doorway into depth 3, entry long tasks, then 3 s hold-W at depth 3 and 6 on desktop/phone at 1× and 6×. |
-| `tools/jank-check.py` | Deep-entry jank: walks across the depth-2/3 seam, prints the timing split, fails on a long task > 100 ms and on non-zero idle after the walk. |
-| `tools/quantum-integration.js` | **39** renderer checks: exact plan grid and face copies, dark-pocket bake, landmark, seam, tour identity, visible image stability, prop collision, path parity and cost. |
-| `tools/prop-check.js` | **28** furniture checks: the 15-template pool and depth gates, determinism, clipping, homothety, clearance, wall-plus-prop routes, path parity, occlusion, visible stability and cost. |
-| `tools/prop-shots.js` | Historical evidence renderer for the v29 prop pool; the v30 template gate is `tools/prop-check.js`. |
-| `tools/boxiness.js`, `tools/reachability.js` | The 144-plan mesh audit (axis-aligned length ≥95%, faces ≤24, zero sealed plans or traps) and the independent 0.1 m forward/return body probe used by the audit and both model and prop checks. |
-| `tools/golden/v19-deep.json` | The refreshed deep archive. `node tools/golden.js --check deep` compares 48 images and requires zero level-camera path differences. The tour archive remains `v18.json`. |
 
 ---
 
@@ -381,7 +354,7 @@ measurement; the live audit never calls the atlas model.
 | --- | --- |
 | `node tools/quantum-check.js` | **83 / 83** (adds BOUNDARY: 0 pieces dropped, both-side attribution at T=1 and T=2.5, the audit case seed 42 `-7,0` k5; floors and the stepped vault) |
 | `node tools/quantum-integration.js` | **42 / 42** (adds FURNITURE: window props, render paths, collision, 20/20 visible stills) |
-| `node tools/prop-check.js` | **26 / 26** (12 templates, determinism, clipping, doors, 0.1 m walls+props route, decal/bake occlusion, cost) |
+| `node tools/prop-check.js` | **26 / 26** (12 templates, determinism, clipping, doors, 0.1 m walls+props route, bake occlusion, cost) |
 | `node tools/golden.js --check` | **60 poses / 152 images**; tour 48/48 at 0 px; deep 15/16 at 0, one at max 5 px (re-recorded once for v26) |
 | `node tools/boxiness.js` | boxiness **0.279** (v24 0.288), wall density **0.157 m/m² overall / 0.164 m/m² at depth >= 5**, axis **17.7 %**, other **70.7 %** |
 | `python3 tools/jank-check.py` | PASS, worst long task **51 ms**, refresh 0, idle 0/0, 0 console errors; deep still **66 ms CPU** |
@@ -399,8 +372,8 @@ measurement; the live audit never calls the atlas model.
 bright bay, no gaps), `/tmp/final-tall-bay-8_8.png` (3.8 m bay, lamps, chamfered corner),
 `/tmp/final-door-9_8.png` (1 m doorway with header and clearance), `/tmp/final-chamfer.png`
 (45° chamfer at a chunk corner), `/tmp/final-seam-classical.png` (quantum seam against the
-classical guard band, one wall plane, no z-fighting), `/tmp/final-phone-390.png` (390×844, a
-drawing on a seam wall, no overflow). Zero console errors in every run. A zero-thickness wall
+classical guard band, one wall plane, no z-fighting), `/tmp/final-phone-390.png` (390×844, no
+overflow). Zero console errors in every run. A zero-thickness wall
 seen exactly edge-on is a 1 px line (the renderer's thin-wall primitive); at grazing angles it
 is a normal surface and was not visible as an artefact in the inspected poses.
 
@@ -419,13 +392,12 @@ impossible building. The superposition is a *model property*, never a visual eff
 The building reads as a place that is being *measured into existence*: a familiar threshold
 can lead to a different bay, and the route you remember records what you happened to see.
 
-Since v31 the region is a room of a larger building: the cluster plans the corridor spine,
-the core hall and the wings, and the eigenlayouts are alternative plans of that wing or
-corridor, so a remeasurement rearranges rooms without breaking the building's spine.
+Each region is part of a larger building. The cluster sets the corridor spine, core and
+wings; the eigenlayouts vary the interiors without breaking the shared corridor portals.
 
 ## 2. What the visitor experiences
 
-| Anomaly | Mechanism | Why it is not a renderer artifact |
+| What the visitor notices | Mechanism | Why it is not a renderer artifact |
 | --- | --- | --- |
 | A room that exists only after you look into it | the region had no displayed plan before the collapse | the frame that first shows it is generated *after* the collapse, and no earlier frame showed the other version |
 | The corridor behind you is shorter/longer when you turn back | absence evolved the state; the re-collapse sampled a different mode | the change happened while the region was outside the frustum; the frame before and the frame after never disagree on a visible cell |
@@ -443,8 +415,8 @@ excluded by construction (§3.10, §3.11) and by the integration contract (§5).
 
 ## 3. The model
 
-The spectrum and observation rules are unchanged in v30. Geometry is a separate
-deterministic realization of the measured state.
+The spectrum and observation rules work independently of geometry. The plan is a
+deterministic realization of the measured state and its recall history.
 
 ### 3.1 Regions
 
@@ -481,24 +453,18 @@ F_b=-\sin\theta\,\varphi_{A}+\cos\theta\,\varphi_{B},$$
 This keeps the eigenbasis within its degenerate eigenspace; `amp` carries the normalized
 `|F|` per cell. It does not draw the walls or set the ceiling.
 
-**State → plan.** A seeded permutation assigns the six states to open slabs, partitions,
-pillar hall, rooms and corridor, multiplanar well and section error. The well can be a
-ramp well, a stepped terrace or a raked hall with a stair return. Section errors can join
-a tall bay to a low one and add a bounded door, sill or overhead beam. The authored west
-landmark at `-3,0` keeps its own six arrangements.
+**State → plan.** The role of the region and its seed choose the grammar: spine corridor,
+pillar nave, BSP suite, slab field or axial corridor. Each of the six modes has its own
+layout seed. A seeded permutation maps the modes to `clear`, `shifted-plan` and
+`shifted-light`, two modes per tier. Shifted-plan modes move some partitions;
+shifted-light modes reseed the room circuits and shift the fixture grid.
 
-**Area → finish and light.** A seed hash of `floor(cx / 3), floor(cz / 3)` picks the Area
-within the depth band's table. Common, tall and terrace appear from depth 3; low, service
-and dark join them deeper in. The plan supplies floor and ceiling planes, `vari`, `dark`,
-`mood` and `lamp`. Common/terrace/low use a 3 m fixture grid; tall and service use 4 m.
-Dark pockets have dead housings and no working fixtures inside; one or two seam-approach
-emitters provide spill. The bake uses the per-cell mask and ambient mood.
-
-**Depth → furniture.** The spawn gates at depth 3, depths 4–5 and depth 6+ are 16%, 26% and
-38%. One ordinary or slightly wrong piece near entry gives way to clipped and stretched
-forms, then couch chains, stacked chairs and ceiling anomalies; ceiling chairs require
-depth ≥7 and suitable clearance. Props are seeded, do not mutate while visible, and are
-kept clear of ramps, thresholds and the observer.
+**Finish and light.** Every plan uses the yellow office finish. `finishOf(depth)` supplies
+tint, ambient mood, fixture pitch and the chance of a dead lamp. Tint 1 selects dark
+distant fog at depth ≥ 6; the default is tint 0. Rooms use on, dim or dead circuits.
+When a measured region is observed again after ≥ 2,500 ms thawed, its recall loss rises
+and emitters at sites with `amp < 0.25` are dead on the returned plan. Snapshots retain the
+loss count and the thaw clock.
 
 ### 3.3 The Hamiltonian
 
@@ -580,29 +546,27 @@ until it is itself observed. After ten minutes the conditional state is uniform 
 
 ### 3.8 From measured state to definite plan
 
-1. Choose the seeded archetype and Area for the region and state. Ordinary plans use thin
-   axis-aligned slabs and columns, not solid cells. Clip faces into metre cells and nudge
-   vertical faces off grid planes; keep the 24-face budget.
-2. Preserve the **chunk-edge contract**: west/north own thin walls 1.5 mm inside the chunk
-   when the neighbour is deep; the classical neighbour supplies its actual border at the
-   guard band. The 1.5 m apron has a level floor so thresholds meet without cliffs.
-3. Set floor/ceiling planes, headed or raw apertures, bounded details, fixtures and finishes.
-   A header leaves 2.25 m clear over the local floor. If measuring under the observer,
-   keep the body clear and its floor flat; a neighbouring tread can connect it to a well.
-4. Flood from a real threshold on a **0.25 m grid** for a **0.30 m body**, with headroom,
-   slopes and steps in the adjacency test. Repair any blocked route by cutting an aperture
-   or tread. Run the same physical reachability check as props are committed. The separate
-   0.1 m test floods forward and back over the shipped face geometry.
+1. Choose the grammar and recall tier for the measured state. Build axis-aligned slabs
+   and square pillars; interior partitions are 0.45 m thick. Clip wall faces into metre
+   cells within the 24-face budget.
+2. Preserve the **chunk-edge contract**: the west and north sides own 0.30 m seam walls
+   1.5 mm inside the chunk when the neighbour is deep. The classical neighbour supplies
+   its actual border at the guard band.
+3. Keep the floor at 0 m and the ceiling at 2.6 m, except for 2.25 m at headed doorways.
+   If measuring under the observer, keep the body guard clear.
+4. Flood from a real threshold on a **0.25 m grid** for a **0.30 m body**. Repair a blocked
+   route by opening a path through a partition. The independent 0.1 m probe floods forward
+   and back over the generated faces.
 
 ### 3.9 The constraints, and why they hold
 
 | Constraint | Why it holds |
 | --- | --- |
-| The player is never placed inside a new wall | the body holds nearby plans; a measurement under the observer keeps its 0.45 m guard clear and its floor flat |
-| The level stays connected | shared edges keep their openings; the height-aware flood connects walkable volume within the chunk, not merely open grid cells |
-| No one-way traps | steps, grades and headroom are checked on the walkable raster; the independent forward/return test checks the same physical contract with walls and props |
+| The player is never placed inside a new wall | the body holds nearby plans; a measurement under the observer keeps its 0.45 m guard clear |
+| The level stays connected | shared edges keep their openings; the flood checks clearance and headroom against the wall faces |
+| No one-way traps | the independent route probe checks the generated geometry in both directions |
 | No cell changes while observed | `view()` collapses only regions that were not frozen; `measure()` refuses frozen regions; the frustum test is conservative (it can freeze a region the renderer does not actually show, never miss one it does) |
-| Deterministic | draws are seeded by `(seed, region, measureCount, attempt)`; the layout is fixed by `(seed, region, k)` and the recorded observer guard, if any |
+| Deterministic | draws are seeded by `(seed, region, measureCount, attempt)`; the layout is fixed by `(seed, region, k)`, recall loss and the observer guard, if any |
 
 ### 3.10 Determinism and the log
 
@@ -657,10 +621,10 @@ Q.serialize() / Quantum.restore(snapshot)
 Q.log                                                   // the observation record
 ```
 
-Plan object: `{ region, k, mode:{m,n,E}, solid, ceil, ceilGx, ceilGz, fl, flGx, flGz, vari,
-dark, lamp, mood, area, archetype, section, segs, doors, rooms, seam, props, bodyCarve, hash }`.
-`render.js` copies the grids and the clipped faces; bounded faces carry heights and, where
-applicable, materials. `Level0.lampFieldAt(x, z)` reads only resident window data for audio.
+The plan carries `region`, `k`, `mode`, the floor and ceiling fields, `tint`, `lamp`, `mood`,
+`skeleton`, `recallTier`, `recallLoss`, clipped wall faces (`segs`), `doors`, `rooms`, `seam`
+and a `hash`. The renderer copies the grids and faces. `Level0.lampFieldAt(x, z)` reads
+resident window data for audio.
 
 **The renderer contract.**
 
@@ -670,8 +634,8 @@ applicable, materials. `Level0.lampFieldAt(x, z)` reads only resident window dat
    must never be drawn — call `view()` first. `prior()` is for array sizing only.
 3. Build plans lazily and use the existing sliced chunk/bake work. The generator proves
    walkability before handing the plan to `render.js`.
-4. `setConstraint((cx, cz, k, layout) => bool)` remains an optional collapse veto, not the
-   mechanism used to make ramps and steps safe.
+4. `setConstraint((cx, cz, k, layout) => bool)` is an optional collapse veto. Geometry
+   and walkability are checked in the plan builder.
 5. On a collapse, invalidate the bake of that region's chunk and its neighbours within 8 m,
    and re-bake through the existing 8 ms slices. The collapse happened off-screen, so no
    visible surface may change during the bake window.
@@ -681,12 +645,10 @@ applicable, materials. `Level0.lampFieldAt(x, z)` reads only resident window dat
 ## 6. Engine decision
 
 **Keep the Canvas2D ray caster.** The quantum layer generates the plan; `render.js` consumes
-its floor and ceiling planes, wall faces, fixture fields and prop boxes. A WebGL2
-DDA would add a second rendering stack (shaders, context loss, GPU-dependent goldens, a
-different testing story) to draw the same cells, and would break the 20+ existing golden and
-reference fixtures that make the current renderer maintainable. The concept does not need
-shading headroom; the measured regression risk in this repo is the per-pixel tracer on deep
-chunks, which is independent of this change.
+its planes, wall faces and fixture fields. A WebGL2 DDA would add a second rendering stack
+(shaders, context loss, GPU-dependent goldens, a different testing story) to draw the same
+cells. The Canvas2D fixtures and golden images already cover the deep and classical paths,
+including cases where the renderer needs the more expensive per-pixel tracer.
 
 Tradeoff, stated plainly: we leave GPU fill-rate and per-pixel effects unused. A level
 camera stays on the floor/ceiling-aware column path where possible; bounded faces and
@@ -716,49 +678,49 @@ plan source; `world.js` observes before every frame and owns the survey; `index.
 forced the basis and wall-builder rewrite in §3.2; `tools/integration-check.js` (the seven
 compositions) is deleted.
 
-In v30, `quantum.js` owns the section, light fields and props; `render.js` consumes them
-and exposes the resident lamp field. `world.js`, `index.html`, `styles.css` and `audio.js`
-provide the free-roam framing; the v30 service worker adds the audio script. The model,
-integration and furniture checks verify the same contract; the model, furniture and
-boxiness audits share the independent height-aware route probe.
+The current layers and commands are listed in [MAP.md](../MAP.md). The model in
+`level0/deep/` supplies plan geometry and light fields; `level0/render/` consumes them,
+and `level0/app/` observes the model and draws the page. The model and boxiness audits use
+the independent reachability probe in `tools/level0/reachability.js`.
 
 ## 8. Acceptance matrix
 
-The standing gates in `LOOP_MULTIPLANAR.md` §"Standing gates" still apply. This change adds
-the quantum gates and marks which old ones are re-recorded.
+The standing performance and protection gates are documented in
+[ENGINEERING.md](ENGINEERING.md). The quantum-specific gates are:
 
 | Gate | Applies | What it means here |
 | --- | --- | --- |
-| `node tools/quantum-check.js` | every commit | 78 checks for geometry, state, reachability, replay and cost; exit 1 on any failure |
+| `node tools/level0/quantum-check.js` | every commit | geometry, state, reachability, replay and cost; exit 1 on any failure |
+| `node tools/level0/map-check.js` | deep plans | eleven experience gates for room size, corridor continuity, room circuits, contrast and reachability |
 | GOLD | unchanged | the tour core, papers, CV and all tour-stop stills stay pixel-identical; quantum is depth ≥ 3 only |
-| GOLD-DEEP | refreshed for v30 | `v19-deep.json`: 48 images, with zero column/per-pixel differences at all 16 level poses |
+| GOLD-DEEP | deep plans | `v19-deep.json`: 48 images; compare column and per-pixel results at 16 level poses |
 | GEN | unchanged for depth ≤ 2 | depth ≤ 1 hashes and the depth-2 guard bytes stay identical; connectivity stays 100 % |
 | MICRO-FLAT / MICRO-DEEP | unchanged thresholds | compare rendering cost on the flat and deep paths |
 | PERF-1x / PERF-6x | unchanged | ≥ 28 fps or ≥ 95 % of BASE at 1×; ≥ 90 % fps and ≥ 85 % width at 6× |
 | IDLE | unchanged and critical | 0 rAF and 0 canvas writes over 3 s; the model has no timer and `view()` runs only on input-driven frames |
 | STILL1 | unchanged | first still ≤ BASE + 20 % |
 | REBUILD | unchanged | chunk crossing ≤ BASE + 30 %; new seed ≤ 1.3 × BASE; bake ≤ BASE + 20 % |
-| XFER | unchanged budget | v30 adds `audio.js` to the precache (49 entries); see the standing transfer gate |
+| XFER | unchanged budget | only the plain page is precached; the Level 0 engine loads on opt-in |
 | Content | unchanged | every panel, CV link and tour stop readable and reachable |
 | Modes | unchanged | Still, reduced motion, Save-Data and the plain no-JS page work; 320/360/390 have no overflow, links ≥ 44 px |
-| Offline | unchanged | the precached set includes `quantum.js` and `audio.js`; offline reload does not need external assets |
+| Offline | unchanged | the service worker caches the engine after a Level 0 visit; no external assets needed |
 | Visibility | unchanged | no layout change in a region observed in two consecutive frames; no change in a frame that already showed it; a frozen region refuses measurement |
 
 ## 9. Classical vs quantum
 
 | Thing | Owner |
 | --- | --- |
-| Room 0, corridors A/B/C, all papers, plaque, CV, matrix plate, footer | classical (`render.js`, frozen) |
+| Entrance room, corridors A/B/C, papers, plaque, CV, matrix plate, footer | classical (`level0/render/`, frozen) |
 | Depth ≤ 1 layout, lamps, variants, height fields, goldens | classical, protected |
 | Depth 2 guard band (the ring's 3 × 3 bakes read it) | classical, protected |
-| Depth ≥ 3 geometry, section, finishes, light fields and prop boxes | quantum plan |
+| Depth ≥ 3 wall slabs, floor and ceiling fields, fixture and circuit fields | quantum plan |
 | Depth ≥ 3 shading, collision and baked light | `render.js`, using the quantum plan; visible bakes are retained across off-screen changes |
 | Tour route, stops, panel projection, scroll walk | classical and untouched |
 | Free roam deep level | the quantum system |
 
 ## 10. Measured (17 Nov 2026, this machine)
 
-> **VERSION 1 numbers.** These measurements describe the superseded solid-cell geometry. For the live VERSION 2 numbers use §0 (Checkpoint 3), the README's v22 section and `tools/spike/debox/FINDINGS-live.md`.
+> **VERSION 1 numbers.** These historical measurements describe the solid-cell geometry.
 
 Commands, exact results:
 
@@ -810,9 +772,8 @@ likeliest moment for it to differ.
 
 ## 11. Integration risks (open)
 
-1. **Bake cost.** Denser fixture grids, tall bays and bounded geometry change the bake's
-   workload. Deep chunks keep the 2 m bake margin and use prewarm plus sliced bakes; the
-   integration check still requires the camera-chunk bake to stay under 100 ms.
+1. **Bake cost.** Fixture counts and wall faces change the workload. Deep chunks use
+   prewarm and sliced bakes; integration checks bound the camera-chunk bake cost.
 2. **Height-aware reachability.** The repair and independent route probe check the authored
    planes and walls. The tests sample seeds and layouts rather than every possible seed.
 3. **Prewarm semantics.** Prewarm collapses regions outside the frustum and the first frame
@@ -820,9 +781,8 @@ likeliest moment for it to differ.
    plan build. It is still a real measurement, just earlier than the first sighting; the
    observation log records `prearm` collapses and `adopt` events. If the player never goes
    deep, the prewarmed plans are unused but harmless.
-4. **Section and lighting costs.** Tall fixtures cast less direct light onto the floor;
-   darkness is intentional in dark Areas. Bounded faces can also move individual columns
-   onto the volume tracer. Keep both render-path parity and moving-frame cost in view.
+4. **Column-path cost.** Wall faces and door headers can move individual columns onto
+   the volume tracer. Keep render-path parity and moving-frame cost in view.
 5. **Light at seams.** A visible chunk's bake is deferred when a neighbour collapses:
    its light stays at the old world's value until it next leaves the frustum. The visible
    buffer stays byte-identical at the moment of change; this is a deliberate approximation.
@@ -837,6 +797,9 @@ Smaller, recorded:
   integration should keep the previous plan and retry rather than display it.
 
 ## 12. Decisions taken (boring option where ambiguous)
+
+These record the choices made at the corresponding checkpoints. For the current plan and
+lighting contract see §3.2 and §3.8.
 
 - **D-Q1** A region is a whole chunk, not a room cluster: the renderer and the collision
   system already work per chunk, and a chunk-level collapse keeps the contract and the bake

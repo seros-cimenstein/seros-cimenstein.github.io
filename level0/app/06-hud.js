@@ -27,7 +27,7 @@
     const surveyOut = {
       region: $('q-region'), mode: $('q-mode'), p: $('q-p'), coh: $('q-coh'),
       n: $('q-n'), partner: $('q-partner'), temp: $('q-temp'),
-      area: $('q-area'), recall: $('q-recall'),
+      recall: $('q-recall'),
     };
     // Opening the sheet has to populate it at once: no frame is drawn just because a
     // <details> opened, and the survey must never sit at its placeholder dashes.
@@ -42,7 +42,6 @@
         setText(surveyOut.region, 'classical wing');
         setText(surveyOut.mode, '—'); setText(surveyOut.p, '—'); setText(surveyOut.coh, '—');
         setText(surveyOut.n, '—'); setText(surveyOut.partner, '—');
-        if (surveyOut.area) setText(surveyOut.area, '—');
         if (surveyOut.recall) setText(surveyOut.recall, '—');
         return;
       }
@@ -51,7 +50,6 @@
       if (!st || !st.measured) {
         setText(surveyOut.mode, '—'); setText(surveyOut.p, '—'); setText(surveyOut.coh, '—');
         setText(surveyOut.n, '0'); setText(surveyOut.partner, '—');
-        if (surveyOut.area) setText(surveyOut.area, '—');
         if (surveyOut.recall) setText(surveyOut.recall, '—');
         return;
       }
@@ -61,7 +59,6 @@
       setText(surveyOut.coh, st.coherence.toFixed(3));
       setText(surveyOut.n, String(st.measureCount));
       setText(surveyOut.partner, st.partner || '—');
-      if (surveyOut.area) setText(surveyOut.area, st.area ? st.area + (st.echo ? ' · echo' : '') : '—');
       if (surveyOut.recall) setText(surveyOut.recall, st.recallTier ? st.recallTier + (st.recallLoss ? ' (−' + st.recallLoss + ')' : '') : '—');
     }
 
@@ -69,7 +66,6 @@
     let tape = null;
     state.tapeCx = 0;
     state.tapeCz = 0;
-    const landingHint = 'For the Landing, take the west door in Room 0 and keep west.';
 
     function readTape(cx, cz) {
       const st = state.Q.stats(cx + ',' + cz);
@@ -87,8 +83,7 @@
     function showTape() {
       const deep = L.depthOf(state.tapeCx, state.tapeCz) >= 3;
       let region = 'Here: ' + (deep ? state.tapeCx + ',' + state.tapeCz : 'classical wing');
-      let status = deep ? 'Record this room, then leave it and come back.' :
-        landingHint + ' Record once you reach the deep rooms.';
+      let status = deep ? 'Record this room, then leave it and come back.' : 'Record once you reach the deep rooms.';
       if (tape) {
         region += ' · Tape: ' + tape.cx + ',' + tape.cz;
         const dx = tape.cx - state.tapeCx, dz = tape.cz - state.tapeCz;
@@ -174,15 +169,14 @@
         if (plate) setText(outputs[k], (v < 0 ? '−' : '') + Math.abs(v) + '°');
       }
       const st = state.roam ? null : currentStop();
-      // The loop counts as walked at the last plaque in corridor C, while Room 0's drawings
-      // are still out of view, so they have changed by the time you step back into it.
+      // The last plaque in corridor C marks the tour loop complete.
       if (st && state.mode === 'world' && (st.loop || st.panel.dataset.panel === 'footer')) markLooped();
       const room = state.roam ? (state.view.w < 760 ? 'Roam' : 'Free roam · WASD') : st ? st.room || lastRoom : '';
       if (room && room !== lastRoom) { lastRoom = room; where.textContent = room; }
       updateSurvey();
     }
 
-    Object.assign(S, { currentStop, setText, landingHint, syncTapePosition, clearTape, setTapeOpen, syncHud });
+    Object.assign(S, { currentStop, setText, syncTapePosition, clearTape, setTapeOpen, syncHud });
   }
   (win.WorldParts || (win.WorldParts = {}))['06-hud'] = install;
 })(window);

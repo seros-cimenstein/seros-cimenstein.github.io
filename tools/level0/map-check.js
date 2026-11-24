@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* node tools/level0/map-check.js [--quick] [--json FILE]
- * M1-M5: room size, strip walls, wing grammar, spine runs, varied floors.
+ * M1-M4: room size, strip walls, wing grammar, spine runs (M5, varied floors, retired with the flat level).
  * M6-M8: circuit variety, dead rooms, baked contrast. M9-M10: pockets and sightlines.
  * M11-M12: finger runs and branches into the spine.
  * M11 counts maximal same-cluster chains along the finger axis, including
@@ -103,7 +103,7 @@ function fingerBranches(seed, chunks) {
 function sample(seed, chunks) {
   const byId = new Map(chunks.map((ch) => [ch.id, ch]));
   const rooms = [];
-  let strips = 0, wingPairs = 0, sameGrammar = 0, floors = 0, nonDark = 0, varied = 0, circuitRooms = 0, dead = 0, pockets = 0;
+  let strips = 0, wingPairs = 0, sameGrammar = 0, varied = 0, circuitRooms = 0, dead = 0, pockets = 0;
   for (const { cx, cz, depth, plan } of chunks) {
     rooms.push((largestRoom(plan)?.cells ?? 0) / (CS * CS));
     let strip = 0;
@@ -119,22 +119,18 @@ function sample(seed, chunks) {
         }
       }
     }
-    if (plan.fl.some((y) => y !== 0)) floors++;
-    if (plan.area !== 'dark') {
-      nonDark++;
-      const states = plan.rooms.filter(roomLargeEnough).map((room) => roomState(plan, room));
-      if (new Set(states).size >= 2) varied++;
-      if (depth >= 4) {
-        circuitRooms += states.length;
-        dead += states.filter((state) => state === 'dead').length;
-      }
+    const states = plan.rooms.filter(roomLargeEnough).map((room) => roomState(plan, room));
+    if (new Set(states).size >= 2) varied++;
+    if (depth >= 4) {
+      circuitRooms += states.length;
+      dead += states.filter((state) => state === 'dead').length;
     }
     pockets += plan.pockets;
   }
   const runs = spineRuns(chunks, seed);
   const longest = runs.reduce((n, run) => Math.max(n, run.length), 0);
   return { seed, chunks: chunks.length, rooms, strips, wingPairs, sameGrammar, runs: runs.length,
-    longest, floors, nonDark, varied, circuitRooms, dead, pockets, fingerRuns: fingerRuns(seed, chunks, byId),
+    longest, varied, circuitRooms, dead, pockets, fingerRuns: fingerRuns(seed, chunks, byId),
     ...fingerBranches(seed, chunks) };
 }
 
@@ -147,8 +143,8 @@ function focused(s, chunks, seed) {
   for (const ch of samples) {
     const { cx, cz, x, z } = ch;
     settle(L, x + 8, z + 8);
-    const { segN, dark } = L.chunkInfo(cx, cz), light = [];
-    for (let i = 0; i < CS * CS; i++) if (segN[i] === 0 && !dark[i]) {
+    const { segN } = L.chunkInfo(cx, cz), light = [];
+    for (let i = 0; i < CS * CS; i++) if (segN[i] === 0) {
       light.push(L.lightAt(x + i % CS + 0.5, z + (i / CS | 0) + 0.5));
     }
     light.sort((a, b) => a - b);
@@ -210,8 +206,7 @@ function main(args) {
   check('M4', 'spine runs', { perSeed: runCounts, longest },
     (v) => Object.values(v.perSeed).every((n) => n >= 3) && v.longest >= 3, '>= 3 per seed; longest >= 3',
     `${samples.map((s) => `${s.seed}: ${s.runs}`).join(', ')}; longest ${longest}`);
-  check('M5', 'chunks with nonzero floor', share(sum('floors'), sum('chunks')), (v) => v >= 0.25, '>= 0.25');
-  check('M6', 'non-dark chunks with varied circuits', share(sum('varied'), sum('nonDark')), (v) => v >= 0.40, '>= 0.40');
+  check('M6', 'chunks with varied circuits', share(sum('varied'), sum('chunks')), (v) => v >= 0.40, '>= 0.40');
   check('M7', 'dead rooms', share(sum('dead'), sum('circuitRooms')), (v) => v >= 0.08 && v <= 0.35, '[0.08, 0.35]');
   check('M8', 'median baked p10/p90', median(focus.contrast.slice()), (v) => v <= 0.30, '<= 0.30');
   check('M9', 'pockets', sum('pockets'), (v) => v === 0, '= 0');

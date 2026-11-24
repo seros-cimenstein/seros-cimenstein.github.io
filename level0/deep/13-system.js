@@ -1,17 +1,17 @@
-/* level0/deep/13-system.js — the deep level, layer 13 of 13: system.
+/* level0/deep/13-system.js — the deep level, layer 13: system.
  * Owns the system: create (the sys object: prepare, layout, serialize and the rest) and
  * restore.
  * Needs: 01-contract (VERSION, CS, NC, DEFAULTS, edgeOpenings); 09-linalg (eigSym); 10-camera
  * (camera, boxVisible, classicalBoxVisible, nearBody); 11-layout (NB, finalizeLayout); 12-state
  * (makeRegion, probabilities, evolve, collapsePure, pairFor, evolvePair, pairMarginal,
- * collapsePair); Arch (hash, rng, level0.depthAt, level0.isLandmark).
+ * collapsePair); Arch (hash, rng, level0.depthAt).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
 'use strict';
 (function (root) {
   function install(S) {
     const { hash, rng } = S.Arch;
-    const { depthAt, isLandmark } = S.Arch.level0;
+    const { depthAt } = S.Arch.level0;
     const { VERSION, CS, NC, DEFAULTS, edgeOpenings, eigSym, camera, boxVisible,
       classicalBoxVisible, nearBody, NB, finalizeLayout, makeRegion, probabilities, evolve,
       collapsePure, pairFor, evolvePair, pairMarginal, collapsePair } = S;
@@ -26,7 +26,7 @@
       const seed = opts.seed;
       let planBuilds = 0;
       const sys = {
-        opts, regions, frozen, pairs, log, recentMemories: [],
+        opts, regions, frozen, pairs, log,
         regionCap: opts.regionCap,
         nowFn: opts.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now())),
         seq: 0,
@@ -74,9 +74,7 @@
         // which half is visited first.
         const even = (cx & 1) === 0;
         const ax = even ? cx : cx ^ 1, az = even ? cz : cz ^ 1;
-        // Keep all six authored arrangements selectable; do not reduce the landmark to one
-        // half of an entangled pair (which admits only two basis states).
-        if (!isLandmark(ax, az) && !isLandmark(ax ^ 1, az ^ 1) && hash(ax, az, 0xe17, opts.seed) % opts.entangleEvery === 0) {
+        if (hash(ax, az, 0xe17, opts.seed) % opts.entangleEvery === 0) {
           for (const [x, z] of [[ax, az], [ax ^ 1, az ^ 1]]) {
             const oid = x + ',' + z;
             if (!regions.has(oid) && depthAt(x, z) >= opts.depth) {
@@ -176,19 +174,6 @@
         return k;
       }
 
-      function seedEcho(r) {
-        if (!r.skeleton || r.depth < 4) return;
-        const { cx, cz, area } = r;
-        if (r.depth >= 5 && hash(cx, cz, 0xec00, seed) % (area === 'dark' ? 4 : 13) === 0) {
-          // Room 0 recurs only as a wing room, never on the corridor spine or in the core hall.
-          if (r.macro && r.macro.role === 'wing') r.echo = { kind: 'room0' };
-        } else if (hash(cx, cz, 0xec01, seed) % 10 < 3) {
-          const prev = sys.recentMemories.findLast((m) => m.area !== area);
-          if (prev) r.echo = { kind: 'bleed', area: prev.area };
-        }
-        if (r.echo) r.layouts = [];
-      }
-
       function view(v, t) {
         const time = nowMs(t);
         const cam = camera(v);
@@ -209,7 +194,6 @@
         const deepView = depthAt(bodyCx, bodyCz) >= opts.depth;
         const visible = deepView ? boxVisible : classicalBoxVisible, pad = deepView ? 8.75 : 0.75;
         const cx0 = bodyCx - reach, cx1 = bodyCx + reach, cz0 = bodyCz - reach, cz1 = bodyCz + reach;
-        let occupied = null;
         for (let cz = cz0; cz <= cz1; cz++) {
           for (let cx = cx0; cx <= cx1; cx++) {
             if (depthAt(cx, cz) < opts.depth) continue;
@@ -220,7 +204,6 @@
             seen.add(r.id);
             observed.push(r.id);
             const inside = cx === bodyCx && cz === bodyCz;
-            if (inside) occupied = r;
             if (r.frozen) { still.push(r.id); r.tLast = time; continue; }
             if (r.prearmed) {
               // The plan was already collapsed off-screen by prearm(); the first frame that
@@ -234,8 +217,7 @@
               pushLog({ t: time, type: 'adopt', region: r.id, k: r.lastK });
               continue;
             }
-            if (!r.measured) seedEcho(r);
-            else if (r.skeleton && r.measureCount > 0 && r.recallLoss < 4 &&
+            if (r.measured && r.measureCount > 0 && r.recallLoss < 4 &&
               Number.isFinite(r.lastThawedAt) && time - r.lastThawedAt >= 2500) {
               r.recallLoss++;
               r.layouts = [];
@@ -252,17 +234,10 @@
           const r = regions.get(id);
           if (r) {
             r.frozen = false;
-            if (r.skeleton) r.lastThawedAt = time;
+            r.lastThawedAt = time;
           }
           frozen.delete(id);
           thawed.push(id);
-        }
-        if (occupied?.measured && occupied.skeleton) {
-          const { area, skeleton } = occupied, recent = sys.recentMemories, prev = recent[recent.length - 1];
-          if (!prev || prev.area !== area || prev.skeleton !== skeleton) {
-            if (recent.length === 3) recent.shift();
-            recent.push({ area, skeleton });
-          }
         }
         pushLog({ t: time, type: 'view', eye: [cam.eye[0], cam.eye[2]], yaw: v.yaw || 0,
           pitch: v.pitch || 0, observed, changed: changed.map((c) => c.id), frozen: still });
@@ -277,8 +252,7 @@
         const r = prepare(cx, cz, t);
         if (!r || r.frozen) return false;
         if (!r.measured) {
-          // Prediction collapses off-screen, so imprint before the cached plan is baked.
-          seedEcho(r);
+          // Prediction collapses off-screen; the first view adopts it.
           measure(r, t, null);
           r.prearmed = true;
         }
@@ -318,8 +292,8 @@
           lastP: r.lastP ? Array.from(r.lastP) : null, measured: r.measured,
           lastK: r.lastK, mode: chosen ? { m: chosen.A.m, n: chosen.A.n } : null,
           frozen: r.frozen, measureCount: r.measureCount, coherence: coh, purity: pur,
-          area: r.area, skeleton: r.skeleton, recallTier: r.recallOrder?.[r.lastK] ?? null,
-          recallLoss: r.recallLoss, echo: r.echo,
+          skeleton: r.skeleton, recallTier: r.recallOrder[r.lastK] ?? null,
+          recallLoss: r.recallLoss,
           entangled: !!r.pair, partner: r.pair ? (r.pair.a === r ? r.pair.idB : r.pair.idA) : null,
           tau: r.tau, temperature: r.sys.opts.temperature, modes: r.modes.map((m) => [m.A.m, m.A.n, m.E]),
         };
@@ -389,7 +363,7 @@
           R[id] = {
             measured: r.measured, frozen: r.frozen, tLast: r.tLast, measureCount: r.measureCount,
             lastK: r.lastK, prearmed: !!r.prearmed, bodyCarve: r.bodyCarve, bodyCell: r.bodyCell, pairSide: r.pairSide,
-            recallLoss: r.recallLoss, lastThawedAt: r.lastThawedAt, echo: r.echo && { ...r.echo },
+            recallLoss: r.recallLoss, lastThawedAt: r.lastThawedAt,
             rhoRe: Array.from(r.rhoRe), rhoIm: Array.from(r.rhoIm),
           };
         }
@@ -398,8 +372,7 @@
           P.push({ id, idA: p.idA, idB: p.idB, tLast: p.tLast, measureCount: p.measureCount,
             rhoRe: Array.from(p.rhoRe), rhoIm: Array.from(p.rhoIm) });
         }
-        return { v: VERSION, seed: opts.seed, K: opts.K, opts, regions: R, pairs: P, log: log.slice(), seq: sys.seq,
-          recentMemories: sys.recentMemories.map((m) => ({ ...m })) };
+        return { v: VERSION, seed: opts.seed, K: opts.K, opts, regions: R, pairs: P, log: log.slice(), seq: sys.seq };
       }
 
       sys.view = view;
@@ -440,7 +413,6 @@
     function restore(obj, options) {
       if (!obj || obj.v !== VERSION) throw new Error('quantum: unsupported snapshot');
       const sys = create(Object.assign({}, options || {}, obj.opts || {}, { seed: obj.seed, K: obj.K }));
-      sys.recentMemories = (obj.recentMemories || []).map((m) => ({ ...m }));
       // materialise exactly the regions in the snapshot, in a stable order
       const ids = Object.keys(obj.regions).sort();
       for (const id of ids) {
@@ -459,7 +431,6 @@
         r.bodyCell = s.bodyCell || null;
         r.recallLoss = s.recallLoss ?? 0;
         r.lastThawedAt = s.lastThawedAt ?? -Infinity;
-        r.echo = s.echo && { ...s.echo } || null;
         r.rhoRe.set(s.rhoRe);
         r.rhoIm.set(s.rhoIm);
       }

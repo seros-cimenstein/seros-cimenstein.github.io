@@ -30,7 +30,7 @@ window.Level0 = (function () {
   // Install hot-path dependencies first so consumers close over consts. Only
   // circular edges (such as the window's bake callbacks) need a deferred link.
   const parts = [
-    '01-chunks', '02-deep-plan', '03-store', '04-window', '05-furniture',
+    '01-chunks', '02-deep-plan', '03-store', '04-window',
     '08-textures', '09-tone', '10-raycaster', '06-queries', '07-lighting',
   ];
   const links = parts.map((name) => {
@@ -43,8 +43,8 @@ window.Level0 = (function () {
   const { CORE_W, CORE_H, DEG, R, setRotation, makeTarget, render, isSolid, visible, focus, bakeStep,
     baked, setSeed, seed, killLamp, setPlanSource, edgeFor, invalidate, invalidateBake, refresh,
     refreshChunk, prefetch, prebakeStep, depthOf, getPlanVersion, ceilAt, floorAt, lampFieldAt,
-    floorSlope, tiltedAt, segPush, segBlocks, deadEndAt, hasSeg, visible3, chunk, renderPixels,
-    probeRay, windowState, windowProps, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
+    floorSlope, tiltedAt, segPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
+    probeRay, windowState, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
     preStats, lightStats, winStats, isCached, isBaked, previewChunk } = S;
 
   return {
@@ -52,19 +52,19 @@ window.Level0 = (function () {
     isSolid, visible, focus, bakeStep, baked, setSeed, seed, killLamp,
     setPlanSource, edgeFor, invalidate, invalidateBake, refresh, refreshChunk, prefetch, prebakeStep, depthOf, planVersion: () => getPlanVersion(),
     ceilAt, floorAt, heightAt: (x, z) => ceilAt(x, z) - floorAt(x, z), lampFieldAt, floorSlope, tiltedAt, segPush, segBlocks,
-    deadEndAt,
     hasSeg, visible3,
-    // For tools and tests: the generator's view of one chunk. kind, op, opAt, opDir, opRect
-    // and band are diagnostics (local cell coordinates); opAt/opRect/band mark the error and
-    // the corridor, for evidence captures and README numbers.
-    chunkInfo: (cx, cz) => { const ch = chunk(cx, cz); return { solid: ch.solid, lamp: ch.lamp, vari: ch.vari, tint: ch.tint, uv: ch.uv, ce: ch.ce, dark: ch.dark, kind: ch.kind || (ch.core ? 'core' : ''), zone: ch.zone || '', op: ch.op || '', mood: ch.mood, fl: ch.fl, flGx: ch.flGx, flGz: ch.flGz, ceGx: ch.ceGx, ceGz: ch.ceGz, segN: ch.segN, seg: ch.seg, segLean: ch.segLean, segMat: ch.segMat || null, boundedN: ch.boundedN || null, opAt: ch.opAt || null, opDir: ch.opDir || null, opRect: ch.opRect || null, band: ch.band || null, bandNS: ch.bandNS || null, corridor: ch.corridor || '', opEntry: ch.opEntry || null, lean: ch.lean || null, bounded: ch.bounded || null, ill: ch.ill || null, props: ch.props || null, quantum: ch.quantum || null, baked: ch.baked }; },
+    // For tools and tests: the generator's view of one chunk.
+    chunkInfo: (cx, cz) => {
+      const ch = chunk(cx, cz);
+      return { solid: ch.solid, lamp: ch.lamp, vari: ch.vari, tint: ch.tint, ce: ch.ce,
+        kind: ch.kind || (ch.core ? 'core' : ''), mood: ch.mood, fl: ch.fl, flGx: ch.flGx, flGz: ch.flGz,
+        ceGx: ch.ceGx, ceGz: ch.ceGz, segN: ch.segN, seg: ch.seg, segLean: ch.segLean,
+        boundedN: ch.boundedN || null, quantum: ch.quantum || null, baked: ch.baked };
+    },
     renderPixels: (t, e, M, y0, y1, kf, lens) => renderPixels(t, e, M, y0, y1, kf, lens),
     probeRay,
     windowOrigin: () => [windowState.wox, windowState.woz],
     windowChunk: () => [windowState.wcx, windowState.wcz],
-    // Test-only furniture views: how many boxes this window carries, their material
-    // histogram, and the baked floor light at a world point (for "never unlit" checks).
-    windowProps,
     lightAt: (x, z) => sampleMap(wFloor, x - windowState.wox, z - windowState.woz),
     colFallbacks: () => getColFallbacks(),
     windowDigest, windowParts,

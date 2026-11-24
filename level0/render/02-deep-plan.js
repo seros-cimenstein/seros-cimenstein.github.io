@@ -35,7 +35,7 @@
       return edgeOpenings(cx, cz + 1, 'N');
     }
 
-    // The v18 3 m emitter grid, minus a seeded few dead ones, with a non-emitting diffuser
+    // A 4 m emitter grid, minus a seeded few dead ones, with a non-emitting diffuser
     // one cell along +x. No lamp is ever placed on a solid cell or under a door header.
     function quantumLamps(ch) {
       const s = seed();
@@ -46,11 +46,11 @@
           // 4 m emitter pitch: the bake pays for every lamp within 8 m of every sample, and
           // the 3 m grid lit the same open volume with ~60 % more emitters. A cell carrying a
           // thin wall is never an emitter (the lamp would hang on the wall).
-          if (solid[i] || ch.dark[i] || segN[i] || ce[i] < CEIL || x % 4 !== 1 || z % 4 !== 1) continue;
+          if (solid[i] || segN[i] || ce[i] < CEIL || x % 4 !== 1 || z % 4 !== 1) continue;
           if (hash(ch.cx * CS + x, ch.cz * CS + z, 0x1a3, s) % 23 === 0) continue;
           lamp[i] = 1;
           const j = i + 1;
-          if (x < CS - 1 && !ch.dark[j] && !solid[j] && !segN[j] && !lamp[j] && ce[j] >= CEIL) lamp[j] = 4;
+          if (x < CS - 1 && !solid[j] && !segN[j] && !lamp[j] && ce[j] >= CEIL) lamp[j] = 4;
         }
       }
     }
@@ -113,17 +113,10 @@
       }
     }
 
-    const MAT = Object.freeze({
-      concrete: 1, coping: 2, fascia: 3, planks: 4, skirting: 5, siding: 6,
-      blueSiding: 7, roof: 8, door: 9, brass: 10, glass: 11, frost: 12, gallery: 13, partition: 14,
-      uprightDoor: 15, brick: 16, poolTile: 17, clinicWall: 18, redFrost: 19, greenFrost: 20,
-    });
-    const MAT_NAMES = Object.keys(MAT);
-
     function generateQuantum(ch, prepared) {
-      const { cx, cz, solid, lamp, ce, fl, flGx, flGz, vari, tint, uv, dark, segN, seg, segLean, ceGx, ceGz } = ch;
+      const { cx, cz, solid, lamp, ce, fl, flGx, flGz, tint, segN, seg, segLean, ceGx, ceGz } = ch;
       ch.kind = 'quantum';
-      solid.fill(1); lamp.fill(0); vari.fill(0); tint.fill(0); uv.fill(0); dark.fill(0);
+      solid.fill(1); lamp.fill(0); tint.fill(0);
       fl.fill(0); ce.fill(CEIL); segN.fill(0);
       segLean.fill(-1);
       ch.mood = 1;
@@ -137,18 +130,14 @@
           fl.set(plan.fl);
           if (plan.flGx) { flGx.set(plan.flGx); flGz.set(plan.flGz); }
         }
-        if (plan.vari) vari.set(plan.vari);
         if (plan.tint) tint.set(plan.tint);
-        if (plan.uv) uv.set(plan.uv);
-        if (plan.dark) dark.set(plan.dark);
         ch.mood = typeof plan.mood === 'number' ? plan.mood : 1;
         const segs = plan.segs || [];
-        if (plan.landmark || plan.hasBounded || segs.some((s) => s.material || (s.y0 !== undefined && s.y0 !== -1))) {
-          ch.segMat = new Uint8Array(CS * CS * SEG_SLOTS);
+        if (segs.some((s) => s.y0 !== undefined && s.y0 !== -1)) {
           ch.boundedN = new Uint8Array(CS * CS);
         }
         for (const sg of segs) {
-          const bounded = sg.material || (sg.y0 !== undefined && sg.y0 !== -1);
+          const bounded = sg.y0 !== undefined && sg.y0 !== -1;
           for (const c of sg.cells) {
             const n = segN[c];
             if (n >= SEG_SLOTS) continue;
@@ -159,7 +148,6 @@
             if (bounded) {
               segLean[o] = sg.y0; segLean[o + 1] = sg.y1;
               segLean[o + 2] = sg.kx || 0; segLean[o + 3] = sg.kz || 0;
-              if (sg.material && MAT[sg.material]) ch.segMat[o >> 2] = MAT[sg.material];
               ch.boundedN[c]++;
             }
             segN[c] = n + 1;
@@ -172,11 +160,9 @@
           quantumLamps(ch);
           ensureRoomLight(ch, (plan.rooms || []).concat(plan.secondRooms || []));
         }
-        ch.props = plan.props && plan.props.length ? plan.props : null;
         ch.quantum = { k: plan.k, mode: plan.mode, rooms: (plan.rooms || []).length, hash: plan.hash, segs: segs.length,
-          wallT: plan.wallT || 0, seam: plan.seam || null, landmark: plan.landmark || null, area: plan.area || 'common',
-          skeleton: plan.skeleton || null, recallTier: plan.recallTier || null, recallLoss: plan.recallLoss || 0,
-          echo: plan.echo || null, props: ch.props ? ch.props.length : 0 };
+          wallT: plan.wallT || 0, seam: plan.seam || null, skeleton: plan.skeleton || null,
+          recallTier: plan.recallTier || null, recallLoss: plan.recallLoss || 0 };
         return;
       }
       // Diagnostic shell: the seam border and one open volume. Never displayed as the plan.
@@ -197,11 +183,10 @@
         if (!solid[(CS - 1) * CS + k]) solid[(CS - 2) * CS + k] = 0;
       }
       quantumLamps(ch);
-      ch.props = null;
       ch.quantum = null;
     }
 
-    Object.assign(S, { setPlanSource, getPlanSource, edgeFor, generateQuantum, MAT, MAT_NAMES });
+    Object.assign(S, { setPlanSource, getPlanSource, edgeFor, generateQuantum });
     return function link() { ({ chunk } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['02-deep-plan'] = install;

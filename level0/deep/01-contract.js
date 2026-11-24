@@ -1,19 +1,22 @@
-/* level0/deep/01-contract.js — the deep level, layer 1 of 13: the contract.
- * Owns the shared constants (VERSION, CS, NC, CEIL, LINTEL, WALL_T, FACE_SLOTS, DEG,
+/* level0/deep/01-contract.js — the deep level, layer 1: the contract.
+ * Owns the shared constants (VERSION, CS, NC, CEIL, LINTEL, WALL_T, SEAM_T, FACE_SLOTS, DEG,
  * MODE_MAX, DEFAULTS), unit hashing, the chunk-edge contract (edgeOpenings), the Dirichlet-box
  * modes (basisFor), the grammar tables and grammarOf, the recall order and snap.
- * Needs: Arch (hash, rng, setPieceOf, level0.deepEdgeOpenings).
+ * Needs: Arch (hash, rng, level0.deepEdgeOpenings).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
 'use strict';
 (function (root) {
   function install(S) {
-    const VERSION = 2;
+    const VERSION = 3;
     const CS = 16;                    // chunk size in cells (metres)
     const NC = CS * CS;
     const CEIL = 2.6;                 // bay ceiling base (render.js's CEIL)
     const LINTEL = 2.25;              // door header (render.js's LINTEL)
-    const WALL_T = 0.15;
+    const WALL_T = 0.45;              // partitions read as chunky, solid walls, not cardboard
+    // An owned chunk seam is thinner: where four modules meet, the 1 m corner opening between two
+    // seam posts must stay wide enough for the 0.30 m body on the reachability raster.
+    const SEAM_T = 0.30;
     const FACE_SLOTS = 24;            // render.js SEG_SLOTS
     const DEG = Math.PI / 180;
     const MODE_MAX = 5;
@@ -41,8 +44,8 @@
       regionCap: 4096,
     };
 
-    /* ---------- the shared language: hashing, zones, pacing, site plan and seam contract (arch.js) ---------- */
-    const { hash, rng, setPieceOf } = S.Arch;
+    /* ---------- the shared language: hashing, site plan and seam contract (arch.js) ---------- */
+    const { hash, rng } = S.Arch;
     const { deepEdgeOpenings } = S.Arch.level0;
     const unit = (s) => (hash(s, 0x9e3779b1, 0x85ebca6b, 0x27d4eb2d) >>> 0) / 4294967296;
 
@@ -114,17 +117,11 @@
       return out.slice(0, K);
     }
 
-    const GRAMMARS = ['slab-field', 'bsp-suite', 'axial-gallery', 'pillar-nave', 'split-basin', 'double-skin', 'facade-court', 'spine-corridor'];
-    const ROOM_GRAMMARS = [0, 1, 2], HALL_GRAMMARS = [3, 4, 5, 6];
-    const RECALL_TIERS = ['clear', 'shifted-plan', 'shifted-light', 'bled-memory', 'section-drift', 'degraded-copy'];
-    // Grammar weights follow GRAMMARS (spine-corridor is placed by the macro plan, never weighted);
-    // facade-court is left out at depth 3 and in cores, bar a set-piece core, which always takes it.
-    const GRAMMAR_WEIGHTS = {
-      common: [3, 5, 4, 2, 2, 1, 1], white: [2, 3, 2, 3, 2, 1, 3],
-      clinical: [1, 6, 5, 1, 1, 2, 1], domestic: [1, 5, 3, 1, 1, 1, 5],
-      hotel: [1, 3, 7, 1, 1, 2, 4], pool: [1, 1, 1, 3, 8, 1, 1],
-      service: [2, 3, 4, 1, 3, 3, 1], dark: [2, 2, 1, 5, 2, 3, 1],
-    };
+    const GRAMMARS = ['slab-field', 'bsp-suite', 'axial-gallery', 'pillar-nave', 'spine-corridor'];
+    const ROOM_GRAMMARS = [0, 1, 2];
+    // Six eigenlayouts, two per tier: a plain copy, one whose walls moved, one whose lights moved.
+    const RECALL_TIERS = ['clear', 'clear', 'shifted-plan', 'shifted-plan', 'shifted-light', 'shifted-light'];
+    const ROOM_WEIGHTS = [3, 5, 4];
     const SIDES = ['W', 'E', 'N', 'S'];
     const NB_CHUNK = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     const snap = (v) => {
@@ -132,23 +129,16 @@
       return Number.isInteger(q) ? q + (q === CS ? -0.0005 : 0.0005) : q;
     };
 
-    // Pillars stand only under height: a pillar-nave pick in a normal or low section is a suite.
-    // A set-piece building's core is the court; every other core leaves the court to the wings.
+    // The spine row is corridor; the core is a pillared hall or a suite; one wing in five is a
+    // pillared hall too, the rest take the building's room grammar.
     function grammarOf(r) {
-      const { cx, cz, seed, area, depth, profile, cluster, macro } = r;
-      const weights = GRAMMAR_WEIGHTS[area];
-      const pickFrom = (list, salt) => {
-        let total = 0;
-        for (const i of list) total += weights[i];
-        let pick = total * (hash(cluster.gx, cluster.gz, salt, seed) / 4294967296);
-        for (const i of list) if ((pick -= weights[i]) < 0) return GRAMMARS[i];
-        return GRAMMARS[list[list.length - 1]];
-      };
-      const hall = (court) => pickFrom(court ? HALL_GRAMMARS : HALL_GRAMMARS.slice(0, -1), 0x6a03);
-      const g = macro.role === 'spine' ? 'spine-corridor'
-        : macro.role === 'core' ? (setPieceOf(cluster, depth, seed) ? 'facade-court' : hall(false))
-          : hash(cx, cz, 0x6a04, seed) % 5 === 0 ? hall(depth > 3) : pickFrom(ROOM_GRAMMARS, 0x6a02);
-      return g === 'pillar-nave' && profile && profile.kind !== 'tall' && profile.kind !== 'split' ? 'bsp-suite' : g;
+      const { cx, cz, seed, cluster, macro } = r;
+      if (macro.role === 'spine') return 'spine-corridor';
+      if (macro.role === 'core') return hash(cluster.gx, cluster.gz, 0x6a03, seed) & 1 ? 'pillar-nave' : 'bsp-suite';
+      if (hash(cx, cz, 0x6a04, seed) % 5 === 0) return 'pillar-nave';
+      let pick = 12 * (hash(cluster.gx, cluster.gz, 0x6a02, seed) / 4294967296);
+      for (const i of ROOM_GRAMMARS) if ((pick -= ROOM_WEIGHTS[i]) < 0) return GRAMMARS[i];
+      return GRAMMARS[ROOM_GRAMMARS[ROOM_GRAMMARS.length - 1]];
     }
 
     function recallOrder(cx, cz, seed) {
@@ -160,7 +150,7 @@
       return perm;
     }
 
-    Object.assign(S, { VERSION, CS, NC, CEIL, LINTEL, WALL_T, FACE_SLOTS, DEG, DEFAULTS, unit,
+    Object.assign(S, { VERSION, CS, NC, CEIL, LINTEL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
       edgeOpenings, SIN, basisFor, GRAMMARS, ROOM_GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf,
       recallOrder });
     return function link() {};

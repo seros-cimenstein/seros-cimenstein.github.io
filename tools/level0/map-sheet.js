@@ -90,7 +90,7 @@ function settle(L, x, z) {
   if (L.bakeStep(0) & 1) throw new Error('bake queue did not empty');
 }
 
-const deep = (ch) => ch.depth >= 3 && !ch.plan.landmark;
+const deep = (ch) => ch.depth >= 3;
 const largestRoom = (plan) => plan?.rooms.reduce((best, room) => !best || room.cells > best.cells ? room : best, null) ?? null;
 function roomState(plan, room) {
   if (room.ids.some((i) => plan.lamp[i] === 1)) return 'on';
@@ -539,9 +539,9 @@ function returnPair(s, chunks) {
 function census(ch, L) {
   const { plan } = ch, cells = plan || L.chunkInfo(ch.cx, ch.cz), lampCounts = [0, 0, 0, 0, 0];
   for (const code of cells.lamp) lampCounts[code]++;
-  return { cx: ch.cx, cz: ch.cz, depth: ch.depth, area: plan?.area ?? (plan?.landmark ? 'common' : null),
+  return { cx: ch.cx, cz: ch.cz, depth: ch.depth,
     skeleton: plan?.skeleton ?? null, macroRole: plan?.macro?.role ?? null,
-    largestRoomCells: largestRoom(plan)?.cells ?? 0, lampCounts, flNonzero: !!cells.fl?.some((y) => y !== 0) };
+    largestRoomCells: largestRoom(plan)?.cells ?? 0, lampCounts };
 }
 function main(args) {
   let seed = SEED, out = '/tmp/map-sheet';

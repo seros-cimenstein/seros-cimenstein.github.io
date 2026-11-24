@@ -7,9 +7,15 @@
       root, L, Gait, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, dpad, camOverlay, camMode,
       camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, tapeHud, tapeToggle,
       tapePanel, reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle, layout, stopScroll,
-      look, cam, shot, gait, gaitIn, roamFx, shown, hashN, landingHint, clearTape, setTapeOpen, requestFrame,
+      look, cam, shot, gait, gaitIn, roamFx, shown, clearTape, setTapeOpen, requestFrame,
       dismissNotice, notice, stepStill, setAuto, resetShotCss,
     } = S;
+
+    const hashN = (a, b, c) => {
+      let h = (a * 374761393 + b * 668265263 + c * 2246822519) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+      return (h ^ (h >>> 16)) >>> 0;
+    };
 
     /* ---------- Free roam (Walk mode only) ---------- */
     // W/S forward and back, A/D strafe, Shift to hurry; arrows, drag or pointer lock to look.
@@ -399,7 +405,7 @@
           ? 'Roam: arrows move and step sideways, swipe sideways to turn. Tour returns you to the walk.'
           : 'W A S D to walk · Shift to hurry · H for lab HUD · M to mute · Esc for tour.';
         const recorderHint = coarse || state.view.w < 760 ? ' HUD shows the Field recorder.' : ' T opens the field recorder.';
-        const text = movementHint + (state.Q ? ' ' + landingHint + recorderHint : '');
+        const text = movementHint + (state.Q ? recorderHint : '');
         // Announced through the status region, shown as a caption on the tape until the first step.
         clearTimeout(notice.t);
         status.textContent = text;

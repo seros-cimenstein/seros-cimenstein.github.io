@@ -87,7 +87,7 @@
             e += lamps[l + 3] * ((h2 / (height * height)) / (q * Math.sqrt(q)));
           }
         }
-        const v = (0.16 + 0.62 * e) * (ch.dark[iz * CS + ix] ? 0.25 : ch.mood);
+        const v = (0.16 + 0.62 * e) * ch.mood;
         for (let jj = 0; jj < S && j + jj < CL; jj++) {
           for (let ii = 0; ii < S && i + ii < CL; ii++) {
             ch.light[(j + jj) * CL + i + ii] = v;
@@ -274,10 +274,9 @@
       return (distances[id] = near);
     }
 
-    // A source cell shares its lamp candidates across its sixteen fine texels. Props
-    // farther than the lamp's radius cannot intersect any of those rays, either.
-    function bakeLampBins(lamps, props, grid, gw, first, width, x0, z0) {
-      const start = new Int32Array(width * width + 1), ids = [], blockers = [];
+    // A source cell shares its lamp candidates across its sixteen fine texels.
+    function bakeLampBins(lamps, grid, gw, first, width, x0, z0) {
+      const start = new Int32Array(width * width + 1), ids = [];
       for (let j = 0, c = 0; j < width; j++) for (let i = 0; i < width; i++, c++) {
         if (grid[first + j * gw + i] !== 1) {
           const x = x0 + i, z = z0 + j;
@@ -289,16 +288,7 @@
         }
         start[c + 1] = ids.length;
       }
-      for (let l = 0; l < lamps.length; l += 4) {
-        const bx = lamps[l], bz = lamps[l + 1];
-        let list = null;
-        for (const p of props) {
-          const dx = Math.max(p.x0 - bx, 0, bx - p.x1), dz = Math.max(p.z0 - bz, 0, bz - p.z1);
-          if (dx * dx + dz * dz <= 64) (list || (list = [])).push(p);
-        }
-        blockers.push(list);
-      }
-      return { start, ids, blockers };
+      return { start, ids };
     }
 
     function* bakeChunk(ch) {
@@ -308,7 +298,7 @@
       const PW = CS + 2 * PAD, PL = PW * LR, x0 = ch.cx * CS - PAD, z0 = ch.cz * CS - PAD;
       // Local solid grid covering the 3 × 3 chunk neighbourhood, for fast occlusion tests.
       const GW = 3 * CS, gx0 = (ch.cx - 1) * CS, gz0 = (ch.cz - 1) * CS;
-      const grid = new Uint8Array(GW * GW), darkGrid = new Uint8Array(GW * GW), moodGrid = new Float32Array(GW * GW), floorGrid = new Float32Array(GW * GW);
+      const grid = new Uint8Array(GW * GW), moodGrid = new Float32Array(GW * GW), floorGrid = new Float32Array(GW * GW);
       const flGxGrid = new Float32Array(GW * GW), flGzGrid = new Float32Array(GW * GW);
       // Thin walls are sparse. Copy only live slots for quantum bakes (the tour
       // keeps its dense v18 snapshot). Both layouts retain cell and face order.
@@ -326,34 +316,11 @@
       const segLeanData = offsets ? new Float32Array(slots * 4) : new Float32Array(GW * GW * SEG_STRIDE).fill(-1);
       let segCursor = 0;
       let boundedGrid = null;
-      const bakeProps = [];
       for (let dz = 0; dz < 3; dz++) for (let dx = 0; dx < 3; dx++) {
         const n = neighbours ? neighbours[dz * 3 + dx] : chunk(ch.cx - 1 + dx, ch.cz - 1 + dz);
-        if (n.props) {
-          for (let pi = 0; pi < n.props.length; pi++) {
-            const pr = n.props[pi], ca = Math.cos(pr.yaw), sa = Math.sin(pr.yaw);
-            const ox = n.cx * CS + pr.x, oz = n.cz * CS + pr.z;
-            for (let bi = 0; bi < pr.boxes.length; bi++) {
-              const b = pr.boxes[bi];
-              let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-              for (const yy of [b.y0, b.y1]) {
-                const qx0 = b.lx - (b.kx || 0) * yy, qz0 = b.lz - (b.kz || 0) * yy;
-                for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-                  const qx = qx0 + sx * b.hx, qz = qz0 + sz * b.hz;
-                  const wx = ox + ca * qx - sa * qz, wz = oz + sa * qx + ca * qz;
-                  if (wx < x0) x0 = wx; if (wx > x1) x1 = wx;
-                  if (wz < z0) z0 = wz; if (wz > z1) z1 = wz;
-                }
-              }
-              bakeProps.push({ ox, oz, ca, sa, lx: b.lx, lz: b.lz, hx: b.hx, hz: b.hz,
-                y0: b.y0, y1: b.y1, kx: b.kx || 0, kz: b.kz || 0, x0, x1, z0, z1 });
-            }
-          }
-        }
         for (let z = 0; z < CS; z++) {
           const o = (dz * CS + z) * GW + dx * CS;
           grid.set(n.solid.subarray(z * CS, z * CS + CS), o);
-          darkGrid.set(n.dark.subarray(z * CS, z * CS + CS), o);
           moodGrid.fill(n.mood, o, o + CS);
           floorGrid.set(n.fl.subarray(z * CS, z * CS + CS), o);
           flGxGrid.set(n.flGx.subarray(z * CS, z * CS + CS), o);
@@ -392,7 +359,6 @@
           len: new Uint8Array(64 * 64), edge: new Float64Array(64 * 64 * 16), cell: new Int16Array(64 * 64 * 16),
         });
       }
-      const gDark = (x, z) => { const lx = x - gx0, lz = z - gz0; return lx >= 0 && lz >= 0 && lx < GW && lz < GW && darkGrid[lz * GW + lx] === 1; };
       const gMood = (x, z) => { const lx = x - gx0, lz = z - gz0; return lx >= 0 && lz >= 0 && lx < GW && lz < GW ? moodGrid[lz * GW + lx] : 1; };
       // The floor plane at a continuous point (a ramp sample, not the cell's low corner).
       const gFloorAt = (x, z) => {
@@ -438,66 +404,16 @@
           const edge = Math.min(nx, nz);
           if (nx < nz) { mx += sx; nx += ddx; } else { mz += sz; nz += ddz; }
           if (mx === tx && mz === tz) return !(boundedGrid && boundedGrid[(mz - gz0) * GW + mx - gx0] &&
-            gSegBlocks(mx, mz, ax, az, dx, dz, ay, dy, edge, 1, true)) && propSee(ax, az, ay, bx, bz, by);
+            gSegBlocks(mx, mz, ax, az, dx, dz, ay, dy, edge, 1, true));
           const lx = mx - gx0, lz = mz - gz0;
           if (lx < 0 || lz < 0 || lx >= GW || lz >= GW || grid[lz * GW + lx] === 1) return false;
           if (gAnySeg && gSegBlocks(mx, mz, ax, az, dx, dz, ay, dy, edge, Math.min(nx, nz), false)) return false;
-        }
-        return propSee(ax, az, ay, bx, bz, by);
-      };
-      // A prop hides a lamp from a light sample: the same 3D slab as the renderer, tested per
-      // bake ray. Only the 3 x 3 chunks' props can be between a sample and its lamps.
-      const allBakeProps = bakeProps;
-      const propSee = (ax, az, ay, bx, bz, by, bakeProps = allBakeProps) => {
-        let minX, maxX, minZ, maxZ;
-        if (thinWalls) {
-          minX = Math.min(ax, bx); maxX = Math.max(ax, bx);
-          minZ = Math.min(az, bz); maxZ = Math.max(az, bz);
-        }
-        for (let pi = 0; pi < bakeProps.length; pi++) {
-          const p = bakeProps[pi];
-          if (thinWalls) {
-            if (minX > p.x1 || maxX < p.x0 || minZ > p.z1 || maxZ < p.z0) continue;
-          } else
-          if (Math.min(ax, bx) > p.x1 || Math.max(ax, bx) < p.x0 || Math.min(az, bz) > p.z1 || Math.max(az, bz) < p.z0) continue;
-          const rx = ax - p.ox, rz = az - p.oz;
-          const q0x = p.ca * rx + p.sa * rz, q0z = -p.sa * rx + p.ca * rz;
-          const wx = bx - ax, wz = bz - az;
-          const qdx = p.ca * wx + p.sa * wz, qdz = -p.sa * wx + p.ca * wz;
-          const ddy = by - ay;
-          const x0 = q0x + p.kx * ay, xd = qdx + p.kx * ddy;
-          const z0 = q0z + p.kz * ay, zd = qdz + p.kz * ddy;
-          let tmin = 0, tmax = 1;
-          const ax0 = p.lx - p.hx, ax1 = p.lx + p.hx;
-          if (Math.abs(xd) < 1e-12) { if (x0 < ax0 || x0 > ax1) continue; }
-          else {
-            let a = (ax0 - x0) / xd, b = (ax1 - x0) / xd;
-            if (a > b) { const t = a; a = b; b = t; }
-            if (a > tmin) tmin = a; if (b < tmax) tmax = b;
-            if (tmin > tmax) continue;
-          }
-          const az0 = p.lz - p.hz, az1 = p.lz + p.hz;
-          if (Math.abs(zd) < 1e-12) { if (z0 < az0 || z0 > az1) continue; }
-          else {
-            let a = (az0 - z0) / zd, b = (az1 - z0) / zd;
-            if (a > b) { const t = a; a = b; b = t; }
-            if (a > tmin) tmin = a; if (b < tmax) tmax = b;
-            if (tmin > tmax) continue;
-          }
-          if (Math.abs(ddy) < 1e-12) { if (ay < p.y0 || ay > p.y1) continue; }
-          else {
-            let a = (p.y0 - ay) / ddy, b = (p.y1 - ay) / ddy;
-            if (a > b) { const t = a; a = b; b = t; }
-            if (a > tmin) tmin = a; if (b < tmax) tmax = b;
-            if (tmin > tmax) continue;
-          }
-          return false;
         }
         return true;
       };
       const lamps = thinWalls ? bakeLampsNear(ch.cx, ch.cz, PAD + 8, neighbours) : lampsNear(ch.cx, ch.cz, PAD + 8);
       const firstCell = (z0 - gz0) * GW + x0 - gx0;
-      const lampBins = thinWalls ? bakeLampBins(lamps, bakeProps, grid, GW, firstCell, PW, x0, z0) : null;
+      const lampBins = thinWalls ? bakeLampBins(lamps, grid, GW, firstCell, PW, x0, z0) : null;
       const contact = thinWalls ? bakeContactCells(grid, segGrid, GW, firstCell, PW) : null;
       const open = new Uint8Array(PL * PL), direct = new Float32Array(PL * PL), occl = new Float32Array(PL * PL), amb = new Float32Array(PL * PL);
       if (thinWalls) yield;
@@ -507,9 +423,7 @@
           const cxl = Math.floor(x), czl = Math.floor(z);
           if (gSolid(cxl, czl)) continue;
           open[k] = 1;
-          // A failed-light zone keeps direct spill but loses its ambient and bounce base; a
-          // deep chunk starts from a lower floor everywhere.
-          amb[k] = gDark(cxl, czl) ? (quantum ? 0.02 : 0.1) : gMood(cxl, czl);
+          amb[k] = gMood(cxl, czl);
           const flr = gFloorAt(x, z);
           let e = 0;
           if (thinWalls) {
@@ -521,8 +435,6 @@
               if (d2 > 64) continue;
               const height = by - flr;
               if (!bakeThinSee(paths, faces, GW, c, x, z, flr, dx, dz, height)) continue;
-              const props = lampBins.blockers[l >> 2];
-              if (props && !propSee(x, z, flr, bx, bz, by, props)) continue;
               if (height === CEIL) {
                 const q = 1 + d2 / h2;
                 e += lamps[l + 3] / (q * Math.sqrt(q));
@@ -654,9 +566,8 @@
         const t = a; a = b; b = t;
         if ((it & 7) === 7) yield;
       }
-      // Soften the failed-light boundary: a hard step of the ambient floor across one cell edge
-      // shows as a square on the carpet. Two 3x3 passes over open samples; if every sample is
-      // 1 the array is unchanged and the v18 expression below still runs bit for bit.
+      // Blend the ambient floor between chunks. If every open sample has mood 1, keep
+      // the v18 light calculation unchanged.
       let anyAmb = false;
       for (let k = 0; k < amb.length; k++) if (open[k] && amb[k] !== 1) { anyAmb = true; break; }
       if (anyAmb) {
@@ -705,11 +616,8 @@
       }
       const light = new Float32Array(PL * PL);
       for (let k = 0; k < light.length; k++) {
-        // Amb is 1 everywhere outside a deep chunk or a failed-light zone: keep the v18
-        // expression exactly. A deep chunk dims its lamps' pool too, so depth reads as less
-        // light per square metre; a failed zone keeps direct spill from its threshold.
-        // A quantum chunk trades flat fill for contrast: less bounce floor, stronger pools,
-        // and a failed zone that falls to near-black between its islands of light.
+        // The protected tour uses its original expression at mood 1. Deep chunks
+        // trade flat fill for contrast: less ambient bounce and stronger lamp pools.
         const m = amb[k];
         light[k] = quantum ? 0.62 * direct[k] * (m >= 0.3 ? m : 1) + (0.035 + 0.30 * a[k]) * m
           : m === 1 ? 0.09 + 0.56 * direct[k] + 0.36 * a[k]

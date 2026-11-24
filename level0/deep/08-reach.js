@@ -1,4 +1,4 @@
-/* level0/deep/08-reach.js — the deep level, layer 8 of 13: reach.
+/* level0/deep/08-reach.js — the deep level, layer 8: reach.
  * Owns the rooms and reachability: extractRooms, the 0.25 m walkable flood (WALK_*,
  * floodWalkable), repairReachability and the binary Heap.
  * Needs: 01-contract (CS, NC, FACE_SLOTS); 04-walls (rectDistanceSq, countFaces,
@@ -125,17 +125,32 @@
 
         // Sample a walkable node on each side of a dividing wall, then cut through
         // the entire slab. Cutting a single face would leave the jamb/back in place.
+        // Only when no wall can be cut is a short wall (under 1.5 m, so a cut would leave slivers)
+        // removed whole, probed along its full length.
         let repaired = false;
-        for (let i = 0; i < slabs.length && !repaired; i++) {
+        for (let pass = 0; pass < 2 && !repaired; pass++) for (let i = 0; i < slabs.length && !repaired; i++) {
           const p = slabs[i], horizontal = p.x1 - p.x0 >= p.z1 - p.z0;
           const a = horizontal ? 'x0' : 'z0', b = horizontal ? 'x1' : 'z1';
-          for (let u = p[a] + 0.6; u <= p[b] - 0.6; u += S) {
-            const l = horizontal ? node(u, p.z0 - 0.42) : node(p.x0 - 0.42, u);
-            const r = horizontal ? node(u, p.z1 + 0.42) : node(p.x1 + 0.42, u);
+          const whole = pass === 1;
+          if (whole && p[b] - p[a] >= 1.5) continue;
+          for (let u = whole ? p[a] : p[a] + 0.6; u <= (whole ? p[b] : p[b] - 0.6); u += S) {
+            // The first raster node clear of the wall on each side: 0.42 m off the face can round
+            // onto the body radius, and a node beside a crossing wall can be blocked, so step
+            // outward and one raster step along the wall until a node is walkable.
+            const probe = (far) => {
+              let n = -1;
+              for (const d of [0.42, 0.55, 0.67]) for (const e of [0, S, -S]) {
+                n = horizontal ? node(u + e, far ? p.z1 + d : p.z0 - d) : node(far ? p.x1 + d : p.x0 - d, u + e);
+                if (state[n]) return n;
+              }
+              return n;
+            };
+            const l = probe(false), r = probe(true);
             if (state[l] + state[r] !== 3 || !walkStepOK(height, l, r)) continue;
             const x = horizontal ? u : (p.x0 + p.x1) / 2, z = horizontal ? (p.z0 + p.z1) / 2 : u;
-            const before = u - 0.60 - p[a] > 0.05 ? { ...p, [b]: u - 0.60 } : null;
-            const after = p[b] - u - 0.60 > 0.05 ? { ...p, [a]: u + 0.60 } : null;
+            // A remnant under 0.3 m would be a sliver, not a wall: the cut takes it too.
+            const before = !whole && u - 0.60 - p[a] >= 0.30 ? { ...p, [b]: u - 0.60 } : null;
+            const after = !whole && p[b] - u - 0.60 >= 0.30 ? { ...p, [a]: u + 0.60 } : null;
             countFaces(budget, p, -1);
             if (before) countFaces(budget, before, 1);
             if (after) countFaces(budget, after, 1);

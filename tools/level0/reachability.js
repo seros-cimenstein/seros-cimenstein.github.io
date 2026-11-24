@@ -11,7 +11,7 @@ const visitRect = (x0, z0, x1, z1, visit) => {
   }
 };
 
-function checkReachability(plan, props = []) {
+function checkReachability(plan) {
   const free = new Uint8Array(SIZE), floor = new Float64Array(SIZE);
   const { fl, flGx, flGz, ceil, ceilGx, ceilGz } = plan;
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
@@ -42,25 +42,6 @@ function checkReachability(plan, props = []) {
         const t = d2 ? Math.min(1, Math.max(0, (dx * ex + dz * ez) / d2)) : 0;
         if ((dx - t * ex) ** 2 + (dz - t * ez) ** 2 < r2) free[n] = 0;
       });
-  }
-  for (const p of props) {
-    const ca = Math.cos(p.yaw), sa = Math.sin(p.yaw);
-    for (const b of p.boxes) {
-      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-      for (const y of [b.y0, b.y1]) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-        const x = b.lx - b.kx * y + sx * b.hx, z = b.lz - b.kz * y + sz * b.hz;
-        const wx = p.x + ca * x - sa * z, wz = p.z + sa * x + ca * z;
-        x0 = Math.min(x0, wx); z0 = Math.min(z0, wz); x1 = Math.max(x1, wx); z1 = Math.max(z1, wz);
-      }
-      visitRect(x0, z0, x1, z1, (n, x, z) => {
-        const f = floor[n];
-        if (!free[n] || b.y1 <= f + 0.12 || b.y0 >= f + 1.72) return;
-        const y = Math.max(b.y0, Math.min(b.y1, f + 0.9)), rx = x - p.x, rz = z - p.z;
-        const dx = Math.max(0, Math.abs(ca * rx + sa * rz + b.kx * y - b.lx) - b.hx);
-        const dz = Math.max(0, Math.abs(-sa * rx + ca * rz + b.kz * y - b.lz) - b.hz);
-        if (dx * dx + dz * dz < r2) free[n] = 0;
-      });
-    }
   }
   const q = new Int32Array(SIZE);
   function flood(seen, start) {

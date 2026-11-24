@@ -1,4 +1,4 @@
-/* level0/deep/10-camera.js — the deep level, layer 10 of 13: camera.
+/* level0/deep/10-camera.js — the deep level, layer 10: camera.
  * Owns the camera and the conservative frustum: camera, boxVisible, classicalBoxVisible,
  * nearBody.
  * Needs: 01-contract (CS, DEG, DEFAULTS).

@@ -1,11 +1,11 @@
 'use strict';
 
 // Owns the flat grids, camera origin and versions. Focus updates raycaster flags
-// and furniture, then schedules bakes.
+// and schedules bakes.
 (function (root) {
   function install(S) {
-    const { CEIL, CS, SEG_SLOTS, SEG_STRIDE, LR, CL, store, key, chunk, preStats, lightStats } = S;
-    let windowFlags, rebuildWindowProps, provisional, planBakes;
+    const { CEIL, CS, SEG_STRIDE, LR, CL, store, key, chunk, preStats, lightStats } = S;
+    let windowFlags, provisional, planBakes;
 
     /* ---------- Render window: 5 × 5 chunks around the camera, in flat arrays ---------- */
     const WC = 5, WW = WC * CS, WL = WW * LR;
@@ -13,7 +13,6 @@
     const wLamp = new Uint8Array(WW * WW);
     const wVar = new Uint8Array(WW * WW);
     const wTint = new Uint8Array(WW * WW);
-    const wUv = new Uint8Array(WW * WW);
     const wCe = new Float64Array(WW * WW).fill(CEIL);
     const wFl = new Float64Array(WW * WW);
     const wFlGx = new Float32Array(WW * WW), wFlGz = new Float32Array(WW * WW);
@@ -21,7 +20,6 @@
     const wSegN = new Uint8Array(WW * WW);
     const wSeg = new Float32Array(WW * WW * SEG_STRIDE);
     const wSegLean = new Float32Array(WW * WW * SEG_STRIDE).fill(-1);
-    const wSegMat = new Uint8Array(WW * WW * SEG_SLOTS);
     const wBounded = new Uint8Array(WW * WW);           // authored bounded faces in this cell
     const wMood = new Float32Array(WW * WW).fill(1);
     const wLight = new Float32Array(WL * WL);
@@ -51,7 +49,6 @@
         wLamp.set(ch.lamp.subarray(s, s + CS), o);
         wVar.set(ch.vari.subarray(s, s + CS), o);
         wTint.set(ch.tint.subarray(s, s + CS), o);
-        wUv.set(ch.uv.subarray(s, s + CS), o);
         wCe.set(ch.ce.subarray(s, s + CS), o);
         wFl.set(ch.fl.subarray(s, s + CS), o);
         if (anyGrad) {
@@ -62,11 +59,9 @@
           wCeGx.fill(0, o, o + CS); wCeGz.fill(0, o, o + CS);
         }
         wSegN.set(ch.segN.subarray(s, s + CS), o);
-        // Per-cell ambient floor: the chunk's mood, darker still inside a failed zone.
+        wMood.fill(ch.mood, o, o + CS);
         for (let x = 0; x < CS; x++) {
-          const m = ch.dark[s + x] ? (ch.kind === 'quantum' ? 0.02 : 0.1) : ch.mood;
           wBounded[o + x] = ch.boundedN ? ch.boundedN[s + x] : 0;
-          wMood[o + x] = m;
           const n = ch.segN[s + x];
           if (n) {
             // Sparse: copy only this cell's faces, not the whole 24-slot row. Empty cells are
@@ -74,7 +69,6 @@
             const so = (s + x) * SEG_STRIDE, wo = (o + x) * SEG_STRIDE, m4 = n * 4;
             wSeg.set(ch.seg.subarray(so, so + m4), wo);
             wSegLean.set(ch.segLean.subarray(so, so + m4), wo);
-            if (ch.segMat && wBounded[o + x]) wSegMat.set(ch.segMat.subarray(so >> 2, (so + m4) >> 2), wo >> 2);
           }
         }
       }
@@ -108,7 +102,7 @@
     // flags are recomputed from the shifted window. A first focus (or a jump of more than one
     // chunk) is a full 25-chunk build, as before.
     const cellGrids = [
-      [wSolid, 1], [wLamp, 1], [wVar, 1], [wTint, 1], [wUv, 1], [wCe, 1], [wFl, 1], [wFlGx, 1], [wFlGz, 1],
+      [wSolid, 1], [wLamp, 1], [wVar, 1], [wTint, 1], [wCe, 1], [wFl, 1], [wFlGx, 1], [wFlGz, 1],
       [wCeGx, 1], [wCeGz, 1], [wSegN, 1], [wBounded, 1], [wMood, 1],
     ];
     function shiftBlock(a, W, dx, dz, stride) {
@@ -146,7 +140,6 @@
             if (!n4) continue;
             wSeg.copyWithin(d * SEG_STRIDE, src * SEG_STRIDE, src * SEG_STRIDE + n4);
             wSegLean.copyWithin(d * SEG_STRIDE, src * SEG_STRIDE, src * SEG_STRIDE + n4);
-            if (wBounded[d]) wSegMat.copyWithin(d * SEG_SLOTS, src * SEG_SLOTS, src * SEG_SLOTS + n4 / 4);
           }
         }
       }
@@ -180,7 +173,6 @@
         for (let zz = -2; zz <= 2; zz++) for (let xx = -2; xx <= 2; xx++) copyChunk(chunk(cx + xx, cz + zz));
       }
       windowFlags();
-      rebuildWindowProps();
       windowState.wVersion++;
       planBakes();
       return true;
@@ -211,7 +203,6 @@
       if (!inWindow(cx, cz)) return false;
       copyChunk(chunk(cx, cz));
       windowFlags();
-      rebuildWindowProps();
       windowState.wVersion++;
       planBakes();
       return true;
@@ -230,7 +221,6 @@
       // The same content-only scan focus() and refreshChunk() use: a window's render path must
       // not depend on whether it was built by a focus or a refresh.
       windowFlags();
-      rebuildWindowProps();
       windowState.wVersion++;
       planBakes();
       return true;
@@ -246,11 +236,11 @@
       if (!quiet) { pendingCentre = null; focus(cx * CS + 1, cz * CS + 1); }
     }
 
-    Object.assign(S, { WW, WL, wSolid, wLamp, wVar, wTint, wUv, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz,
-      wSegN, wSeg, wSegLean, wSegMat, wBounded, wMood, wLight, wFloor, windowState, inWindow, copyLight,
+    Object.assign(S, { WW, WL, wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz,
+      wSegN, wSeg, wSegLean, wBounded, wMood, wLight, wFloor, windowState, inWindow, copyLight,
       winStats, focus, invalidate, invalidateBake, refreshChunk, refresh, bumpPlanVersion,
       getPlanVersion, resetWindow });
-    return function link() { ({ windowFlags, rebuildWindowProps, provisional, planBakes } = S); };
+    return function link() { ({ windowFlags, provisional, planBakes } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['04-window'] = install;
 })(window);

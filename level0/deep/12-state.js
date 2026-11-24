@@ -1,16 +1,15 @@
-/* level0/deep/12-state.js — the deep level, layer 12 of 13: state.
+/* level0/deep/12-state.js — the deep level, layer 12: state.
  * Owns the per-region quantum state: makeRegion, probabilities, evolve, collapsePure and
  * the entangled pairs (pairSeed, pairFor, evolvePair, pairMarginal, collapsePair).
  * Needs: 01-contract (unit, basisFor, grammarOf, recallOrder); 09-linalg (eigSym, unitary,
- * sandwich); Arch (hash, clusterOf, zoneOf, sectionOf, macroOf, level0.depthAt,
- * level0.isLandmark).
+ * sandwich); Arch (hash, clusterOf, macroOf, level0.depthAt).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
 'use strict';
 (function (root) {
   function install(S) {
-    const { hash, clusterOf, zoneOf, sectionOf, macroOf } = S.Arch;
-    const { depthAt, isLandmark } = S.Arch.level0;
+    const { hash, clusterOf, macroOf } = S.Arch;
+    const { depthAt } = S.Arch.level0;
     const { unit, basisFor, grammarOf, recallOrder, eigSym, unitary, sandwich } = S;
 
     /* ---------- per-region quantum state ---------- */
@@ -39,16 +38,14 @@
       // rho = (1-gamma)|psi><psi| + gamma I/K: one diagonal 1/K, off-diagonals 1/(K T).
       const rhoRe = new Float64Array(K * K).fill(1 / (K * temp));
       for (let k = 0; k < K; k++) rhoRe[k * K + k] = 1 / K;
-      const depth = depthAt(cx, cz), landmark = isLandmark(cx, cz), cluster = clusterOf(cx, cz, seed);
-      const area = landmark ? 'common' : zoneOf(cluster, depth, seed);
-      const profile = sectionOf(cluster.h, area, depth);
-      const macro = landmark ? null : macroOf(cx, cz, seed, cluster);
-      const skeleton = landmark ? null : grammarOf({ cx, cz, seed, area, depth, profile, cluster, macro });
+      const depth = depthAt(cx, cz), cluster = clusterOf(cx, cz, seed);
+      const macro = macroOf(cx, cz, seed, cluster);
+      const skeleton = grammarOf({ cx, cz, seed, cluster, macro });
       const r = {
         id: cx + ',' + cz, cx, cz, K, seed, modes, H, eig, tau, temp,
-        depth, cluster, area, skeleton, profile, macro,
-        recallOrder: landmark ? null : recallOrder(cx, cz, seed),
-        recallLoss: 0, lastThawedAt: -Infinity, echo: null,
+        depth, cluster, skeleton, macro,
+        recallOrder: recallOrder(cx, cz, seed),
+        recallLoss: 0, lastThawedAt: -Infinity,
         edge: {
           W: eo(cx - 1, cz, 'E'),
           E: eo(cx + 1, cz, 'W'),

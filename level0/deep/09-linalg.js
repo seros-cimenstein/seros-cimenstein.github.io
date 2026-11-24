@@ -1,4 +1,4 @@
-/* level0/deep/09-linalg.js — the deep level, layer 9 of 13: linear algebra.
+/* level0/deep/09-linalg.js — the deep level, layer 9: linear algebra.
  * Owns the small dense linear algebra: eigSym, unitary and sandwich (with its scratch
  * arrays _ar/_ai, used only here).
  * Needs: nothing from the other parts.

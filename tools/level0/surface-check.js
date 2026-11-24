@@ -39,7 +39,7 @@ function install(L) {
   for (const name of ['solid', 'lamp', 'vari', 'ce', 'fl', 'segN', 'seg']) {
     if (!ch[name]) throw new Error(`chunkInfo.${name} is missing`);
   }
-  ch.ce.fill(2.6); ch.fl.fill(0); ch.dark.fill(0); ch.lamp.fill(0); ch.segN.fill(0); ch.seg.fill(0);
+  ch.ce.fill(2.6); ch.fl.fill(0); ch.lamp.fill(0); ch.segN.fill(0); ch.seg.fill(0);
   // The fixture is a flat world: a generated chunk may carry a slope piece's planes, so clear
   // the gradients too (the renderer dispatches slope windows to the general plane path).
   ch.flGx.fill(0); ch.flGz.fill(0); ch.ceGx.fill(0); ch.ceGz.fill(0);

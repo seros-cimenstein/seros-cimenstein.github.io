@@ -82,8 +82,6 @@
   --clark-medge-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 8' preserveAspectRatio='none'%3E%3Cpath d='M1 3L35 3L68 5L102 5L134 4L165 6L201 2L232 3L267 4L299 4' fill='none' stroke='%232b2112' stroke-width='2.6' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M5 5L36 4L69 4L101 6L133 3L166 4L200 5L230 2L264 4L296 3' fill='none' stroke='%232b2112' stroke-width='1.6' stroke-opacity='0.5' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --clark-medge-l: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 300' preserveAspectRatio='none'%3E%3Cpath d='M4 1L6 34L4 68L3 102L5 134L4 167L3 198L4 233L3 265L3 300' fill='none' stroke='%232b2112' stroke-width='2.6' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M6 5L6 36L6 71L4 102L4 133L3 167L3 199L2 231L4 263L4 296' fill='none' stroke='%232b2112' stroke-width='1.6' stroke-opacity='0.5' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --clark-medge-r: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 300' preserveAspectRatio='none'%3E%3Cpath d='M5 -0L5 35L5 67L5 102L5 134L3 167L2 200L3 232L4 265L2 301' fill='none' stroke='%232b2112' stroke-width='2.6' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M6 5L5 37L5 71L6 103L4 134L4 166L2 198L5 230L2 262L2 294' fill='none' stroke='%232b2112' stroke-width='1.6' stroke-opacity='0.5' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --clark-tally: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 14' preserveAspectRatio='xMidYMid meet'%3E%3Cpath d='M4 2L4 13' fill='none' stroke='%235a5240' stroke-width='1.5' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M9 2L10 12' fill='none' stroke='%235a5240' stroke-width='1.5' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M16 2L16 12' fill='none' stroke='%235a5240' stroke-width='1.5' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M22 2L22 12' fill='none' stroke='%235a5240' stroke-width='1.5' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M1 10L28 3' fill='none' stroke='%235a5240' stroke-width='1.5' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M31 2L32 13' fill='none' stroke='%235a5240' stroke-width='1.5' stroke-opacity='0.85' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --clark-qmark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 21' preserveAspectRatio='xMidYMid meet'%3E%3Cpath d='M2 5L4 2L8 1L11 3L11 7L7 10L6 14' fill='none' stroke='%237d2216' stroke-width='1.8' stroke-opacity='0.9' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M6 18L6 19' fill='none' stroke='%237d2216' stroke-width='2.2' stroke-opacity='0.9' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   /* A paper's frame: four edge strokes 3 px in from the edge (pencil), or in marker. */
   --clark-frame: var(--clark-edge-t) left top 3px / 100% 8px no-repeat, var(--clark-edge-b) left bottom 3px / 100% 8px no-repeat,
     var(--clark-edge-l) left 3px top / 8px 100% no-repeat, var(--clark-edge-r) right 3px top / 8px 100% no-repeat;
@@ -178,17 +176,13 @@ h1, h2, h3 { margin: 0; font-family: var(--cond); font-stretch: condensed; line-
 
 /* Paper with a strip of torn tape and Clark's pencil frame just inside the edge.
    Tape and frame are decoration only. Papers are written in his calm hand.
-   Papers on the walls have aged: a yellowed sheet, a faint tide mark in one corner (--stain)
-   and, on some, one of Clark's small marks in the padding (--mark: a tally, a "?"), never
-   over text. */
+   Papers on the walls have aged: a yellowed sheet and a faint tide mark in one corner. */
 .memo, .card { position: relative; color: var(--ink); box-shadow: var(--paper-shadow); }
-.memo, .card { background: var(--mark, none), var(--clark-frame), var(--stain, none), var(--paper-old); }
+.memo, .card { background: var(--clark-frame), var(--stain, none), var(--paper-old); }
 :root {
   --stain-tr: radial-gradient(circle at 100% 0, transparent 0 22px, rgba(146, 108, 38, 0.2) 23px 25px, rgba(146, 108, 38, 0.07) 26px 44px, transparent 46px);
   --stain-bl: radial-gradient(circle at 0 100%, transparent 0 30px, rgba(146, 108, 38, 0.18) 31px 33px, rgba(146, 108, 38, 0.06) 34px 56px, transparent 58px);
   --stain-br: radial-gradient(70px 40px at 100% 100%, rgba(146, 108, 38, 0.1), rgba(146, 108, 38, 0.04) 70%, transparent);
-  --mark-tally: var(--clark-tally) right 12px bottom 3px / 34px 12px no-repeat;
-  --mark-q: var(--clark-qmark) right 2px top 36% / 11px 18px no-repeat;
   /* A torn bottom edge; the polygon reaches above the paper so the tape survives. */
   --torn: polygon(0 -30px, 100% -30px, 100% calc(100% - 3px), 93% 100%, 86% calc(100% - 4px), 77% calc(100% - 1px), 64% calc(100% - 5px), 52% calc(100% - 2px), 41% 100%, 30% calc(100% - 4px), 18% calc(100% - 1px), 9% calc(100% - 5px), 0 calc(100% - 2px));
 }
@@ -480,12 +474,10 @@ input[type="range"]:focus-visible { outline-offset: 0; }
 .links.muted { font: 15px/1.3 var(--sans); color: var(--ink-soft); min-height: 44px; }
 .links-label { align-self: center; font: 400 15px/1.2 var(--hand); color: var(--pencil-paper); }
 .card:nth-child(3n + 1) { --stain: var(--stain-tr); }
-.card:nth-child(3n + 2) { --stain: var(--stain-bl); --mark: var(--mark-tally); }
+.card:nth-child(3n + 2) { --stain: var(--stain-bl); }
 .card:nth-child(3n) { --stain: var(--stain-br); }
-.card:nth-child(4n + 3) { --mark: var(--mark-q); }
 .card:nth-child(5n + 2), .card:nth-child(7n) { clip-path: var(--torn); }
-/* Clark's marks on some papers: a short date ringed in red (.ringed), an extra underline,
-   a heading traced twice. */
+/* Date and heading accents on some papers. */
 .card-meta.ringed {
   justify-self: start; margin: -6px 0 -6px -20px; padding: 8px 22px; background: var(--clark-ring-red) center / 100% 100% no-repeat;
 }
@@ -496,7 +488,7 @@ input[type="range"]:focus-visible { outline-offset: 0; }
 .card-small p { font-size: 16px; }
 
 /* HORUS: a manila case file with a pinned photo. */
-.card-wide { background: var(--mark, none), var(--clark-frame), var(--stain, none), var(--manila); }
+.card-wide { background: var(--clark-frame), var(--stain, none), var(--manila); }
 .card-wide::before { display: none; }
 .card-wide::after {
   content: ""; position: absolute; top: -14px; left: -1px; width: 150px; height: 14px;
@@ -524,7 +516,7 @@ input[type="range"]:focus-visible { outline-offset: 0; }
 .pinned {
   position: relative; padding: 16px 16px 14px;
   font: 16px/1.5 var(--sans);
-  background: var(--mark, none), var(--clark-frame), var(--stain, none), var(--pinned-old); color: var(--ink);
+  background: var(--clark-frame), var(--stain, none), var(--pinned-old); color: var(--ink);
   box-shadow: 0 2px 3px rgba(40, 25, 5, 0.4);
 }
 .pinned::before {
@@ -542,10 +534,9 @@ input[type="range"]:focus-visible { outline-offset: 0; }
 .pinned p:last-child { margin-bottom: 0; }
 .skills { margin: 0; display: grid; gap: 10px; }
 .pinned:nth-child(1) { --stain: var(--stain-bl); }
-.pinned:nth-child(2) { --stain: var(--stain-tr); --mark: var(--mark-tally); clip-path: var(--torn); }
-.pinned:nth-child(3) { --mark: var(--mark-q); }
+.pinned:nth-child(2) { --stain: var(--stain-tr); clip-path: var(--torn); }
 .pinned:nth-child(4) { --stain: var(--stain-br); }
-.memo { --stain: var(--stain-bl); --mark: var(--mark-tally); }
+.memo { --stain: var(--stain-bl); }
 /* The walk tilts papers on the wall itself (world.js); the plain page and Still mode tilt
    them here, by under 1°. */
 html:not(.world) .card:nth-child(odd), html:not(.world) .pinned:nth-child(even) { rotate: -0.5deg; }
@@ -756,7 +747,7 @@ html.world .card, html.world .pinned, html.world .memo { box-shadow: 0 2px 3px r
 html.world .walk-hint { margin-top: 12px; }
 
 /* ---- Still mode: the plain page over a rendered still of the section in view ---- */
-html.still .walk-hint, html.still .rchip, html.still .dock-roam, html.still .roam-btn, html.still .decals { display: none; }
+html.still .walk-hint, html.still .rchip, html.still .dock-roam, html.still .roam-btn { display: none; }
 html.still main { position: relative; z-index: 1; }
 /* Still mode lays the plain page over the render, where the name would cross the ceiling:
    Clark's lettering goes on an offcut of the same wallpaper, pinned up. */
@@ -791,15 +782,6 @@ html.world:not(.scene-ready) body::after {
   html.world [data-panel] { font-size: 16px; }
 }
 
-/* ---- Clark's drawings: decorative, below every panel, never interactive ---- */
-.decals { display: none; }
-html.world .decals { display: block; position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none; }
-html.world .decals img {
-  position: fixed; left: 0; top: 0; max-width: none;
-  transform-origin: 0 0; transform: translate(-300vw, 0); opacity: 0;
-  backface-visibility: hidden; user-select: none; pointer-events: none;
-}
-
 /* ---- Free roam ---- */
 .kb-only { display: none; }
 @media (hover: hover) and (pointer: fine) { .kb-only { display: inline; } }
@@ -821,8 +803,6 @@ html.roaming { --frame-x: max(0px, calc((100vw - 100vh * 4 / 3) / 2)); }
 @supports (height: 100lvh) {
   html.roaming { --frame-x: max(0px, calc((100vw - 100lvh * 4 / 3) / 2)); }
 }
-/* The filter reduces opacity without replacing the projection's inline fade. */
-html.roaming .decals img { filter: opacity(.8) blur(.5px); }
 html.roaming [data-panel] { filter: saturate(.8) contrast(.92); }
 html.roaming .walk-hint { visibility: hidden; }
 html.roaming:not(.roam-hud) .ceiling { display: none; }
@@ -853,8 +833,7 @@ html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   html.roam-idle .cam-grain { display: block; }
   html.roam-idle .cam-grain::before { animation: tape-grain .4s steps(1, end) infinite; }
-  html.roam-idle .world-canvas, html.roam-idle [data-panel]:not([data-off]),
-  html.roam-idle .decals img:not([data-off]) { animation: l0-breathe 4.8s ease-in-out infinite alternate; }
+  html.roam-idle .world-canvas, html.roam-idle [data-panel]:not([data-off]) { animation: l0-breathe 4.8s ease-in-out infinite alternate; }
 }
 @keyframes tape-grain {
   0% { transform: translate(0, 0); }
@@ -916,8 +895,8 @@ html.roam-hud .roam-bar { top: calc(64px + env(safe-area-inset-top, 0px)); }
 }
 
 /* While the camera moves, scale existing bitmaps rather than re-rasterising every frame.
-   Only for what is on screen: a layer per hidden drawing would cost more than it saves. */
-html.world.moving [data-panel]:not([data-off]), html.world.moving .decals img:not([data-off]) { will-change: transform; }
+   Only for what is on screen: a layer per hidden panel would cost more than it saves. */
+html.world.moving [data-panel]:not([data-off]) { will-change: transform; }
 /* Notices never take taps, and during free roam they move up, clear of the d-pad. */
 .scene-status { pointer-events: none; }
 html.roaming .scene-status { top: calc(66px + env(safe-area-inset-top, 0px)); bottom: auto; }

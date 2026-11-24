@@ -16,16 +16,14 @@
 │   ├── level0/deep/
 │   │   ├── parts.json — browser load order
 │   │   ├── 01-contract.js — constants, chunk seams, box modes, grammar selection and recall order
-│   │   ├── 02-finishes.js — zone finishes and ceilings across seams
-│   │   ├── 03-props.js — furniture geometry, placement, clearance and route checks
+│   │   ├── 02-finishes.js — yellow office finish and depth-based fog tint
 │   │   ├── 04-walls.js — layout geometry pipeline, wall helpers and face budgets
-│   │   ├── 05-skeleton.js — spines, wings, halls and raised galleries
-│   │   ├── 06-anomalies.js — room echoes, surface glitches and paced anomalies
+│   │   ├── 05-skeleton.js — spines, wings, room bays and square pillars
 │   │   ├── 07-faces-lights.js — faces clipped to metre cells and lamp plans
 │   │   ├── 08-reach.js — room extraction, walkable flood and reachability repair
 │   │   ├── 09-linalg.js — eigensolver, unitary evolution and matrix products
-│   │   ├── 10-camera.js — camera frustum, box visibility and body proximity
-│   │   ├── 11-layout.js — edge contracts, landmark layouts, finalization and hashing
+│   │   ├── 10-camera.js — camera frustum, chunk visibility and body proximity
+│   │   ├── 11-layout.js — seam ownership, layout finalization and hashing
 │   │   ├── 12-state.js — region states, evolution, collapse and entangled pairs
 │   │   ├── 13-system.js — simulation lifecycle, serialized state and replay
 │   │   └── quantum.js — installs layers and exposes the quantum model
@@ -35,7 +33,6 @@
 │   │   ├── 02-deep-plan.js — adapts quantum plans and diagnostic shells to chunks
 │   │   ├── 03-store.js — chunk cache and least-recently-used eviction
 │   │   ├── 04-window.js — resident grids, camera origin, versions and bake scheduling
-│   │   ├── 05-furniture.js — furniture boxes, movement and visibility queries
 │   │   ├── 06-queries.js — world-space geometry and visibility queries
 │   │   ├── 07-lighting.js — preview and final light-map bakes
 │   │   ├── 08-textures.js — seeded surface textures and light-map sampling
@@ -45,10 +42,10 @@
 │   ├── level0/app/
 │   │   ├── parts.json — browser load order
 │   │   ├── 01-deep.js — quantum observation, prewarming and return visits
-│   │   ├── 02-panels.js — scene controls, panel wall slots and drawing specifications
+│   │   ├── 02-panels.js — scene controls and panel wall slots
 │   │   ├── 03-paths.js — tour stops, pathfinding and scroll distances
 │   │   ├── 04-camera.js — tour and roam camera poses and look offsets
-│   │   ├── 05-drawings.js — drawings, wall occlusion and panel projection
+│   │   ├── 05-projection.js — tour panel projection and visibility
 │   │   ├── 06-hud.js — pose display, quantum survey and field recorder
 │   │   ├── 07-frames.js — frame budgets, stills and light-bake scheduling
 │   │   ├── 08-modes.js — Walk and Still modes, relayout and seed control
@@ -56,10 +53,9 @@
 │   │   ├── 10-input.js — tour input, visibility, resize and motion preferences
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   └── world.js — installs layers and starts the page driver
-│   ├── level0/feel/
-│   │   ├── audio.js — synthesized roam sound
-│   │   └── vhs.js — camcorder image effects
-│   └── level0/drawings/ — SVG decals and their placement manifest
+│   └── level0/feel/
+│       ├── audio.js — synthesized roam sound
+│       └── vhs.js — camcorder image effects
 ├── Lab (/?lab)
 │   ├── lab.html — lab page, HUD and import map
 │   ├── lab/app/
@@ -101,7 +97,7 @@
 │   │   └── surfaces.js — procedural surface textures
 │   └── vendor/three/ — local three.js modules and add-ons
 ├── Shared
-│   ├── shared/arch.js — zones, circulation, pacing and site plan
+│   ├── shared/arch.js — site plan, circulation, pacing, deep seams and lab zones
 │   └── shared/gait.js — gait and body motion
 ├── Tools
 │   ├── tools/level0/ — model, renderer and experience probes; image goldens
@@ -134,11 +130,10 @@ Run from the repo root. Browser commands expect a local server on port 8417 and 
 | --- | --- |
 | `node tools/level0/golden.js --check` | 152 identical images across 60 poses; also compares baked light maps. |
 | `node tools/level0/quantum-check.js` | Deep geometry, seams, reachability, lighting plans and quantum simulation rules. |
-| `node tools/level0/quantum-integration.js` | Plan-to-renderer agreement, protected tour, visibility, dead ends and cost. |
-| `node tools/level0/prop-check.js` | Furniture templates, placement, collision, reachability and rendering. |
-| `node tools/level0/map-check.js` | Deep-map metrics for rooms, circulation, light and continuity. |
+| `node tools/level0/quantum-integration.js` | Plan-to-renderer agreement, protected tour, visibility and cost. |
+| `node tools/level0/map-check.js` | Eleven deep-map gates for rooms, circulation, light and continuity. |
 | `node tools/level0/boxiness.js` | Axis alignment, face budgets, sealed plans and traps. |
-| `node tools/level0/surface-check.js` | Render paths agree on stepped floors, ceilings and thin walls. |
+| `node tools/level0/surface-check.js` | Synthetic fixture for render-path agreement at floor and ceiling changes and wall faces. |
 | `node tools/level0/ceiling-check.js` | Render paths match an independent ceiling march; column events are preallocated. |
 | `node tools/level0/vhs-check.js` | Tape pass determinism, motion preference, pillarbox, bloom, reuse and cost. |
 | `node tools/level0/gait-check.js` | Strides, footfalls, camera motion, landing and reduced motion. |

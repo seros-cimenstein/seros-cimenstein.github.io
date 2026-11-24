@@ -1,0 +1,14 @@
+# Taste
+
+## Feel
+- "uneasy like something's off": Level 0's deep maze should feel quietly wrong, not lonely or dreamy. The unease comes from the place itself, not from set pieces.
+
+## Love / Can't stand
+
+## Do / Don't
+- "you see those walls how narrow those are i dont like it" … "chunkier": in Level 0's ray-cast deep maze, walls must read chunky and solid, never cardboard-thin. A wall end seen edge-on should show a real face, not a sliver. 0.15 m looked like paper and 0.30 m was still too thin; about 0.45 m is the target. Don't thin them back down.
+- "get any texture or object that is an addon to backrooms out of the project omit those" … "also yes delete handriwen notes": Level 0's deep maze is plain classic Backrooms only: yellow wallpaper, carpet, ceiling tiles, fluorescent lights, empty rooms, corridors, plain pillars. No furniture, other-zone textures, set pieces, landmark buildings or hand-drawn notes. Odd things come later from "our odd system", built on purpose, not bolted-on extras.
+
+## Words
+
+## Open

@@ -211,7 +211,7 @@ function settle(inst, seed, x, z) {
 }
 
 /* ---------- Hashes ---------- */
-// One SHA-256 over solid, lamp and vari of every chunk in (cx0 ± 5, cz0 ± 5), rows by z.
+// One SHA-256 over solid, lamp, vari and ceiling heights of each chunk, rows by z.
 function geometry(inst, cx0, cz0) {
   const h = crypto.createHash('sha256'), per = {};
   for (let cz = cz0 - GEO_SPAN; cz <= cz0 + GEO_SPAN; cz++) for (let cx = cx0 - GEO_SPAN; cx <= cx0 + GEO_SPAN; cx++) {
@@ -219,7 +219,6 @@ function geometry(inst, cx0, cz0) {
     h.update(ch.solid); h.update(ch.lamp); h.update(ch.vari);
     per[cx + ',' + cz] = sha256(ch.solid, ch.lamp, ch.vari);
     if (ch.ce) h.update(bytes(ch.ce));
-    if (ch.dark) h.update(ch.dark);
   }
   return { sha256: h.digest('hex'), per };
 }
@@ -413,8 +412,7 @@ function checkGolden(o, golden) {
           if (sha256(ch.solid, ch.lamp, ch.vari) !== expected ||
               (ch.ce && ch.ce.some((v) => v !== 2.6)) ||
               (ch.fl && ch.fl.some((v) => v !== 0)) ||
-              (ch.segN && ch.segN.some((v) => v !== 0)) ||
-              (ch.dark && ch.dark.some((v) => v !== 0))) {
+              (ch.segN && ch.segN.some((v) => v !== 0))) {
             fails.push(`${group} geometry ${k}`); note(`FAIL ${group} geometry ${k}`);
           }
         }

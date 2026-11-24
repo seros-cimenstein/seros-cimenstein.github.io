@@ -168,7 +168,6 @@
   function depthAt(cx, cz) {
     return Math.max(0, -cx, cx - 2, -cz, cz - 1);
   }
-  const isLandmark = (cx, cz) => cx === -3 && cz === 0;
 
   // Bays: a building's room grid, world-aligned per building (one pitch for the whole cluster,
   // whatever its zone at each depth) so a partition on one side of a seam continues on the other.
@@ -209,7 +208,7 @@
   // head on share a gate over their lanes' overlap.
   function deepEdgeOpenings(cx, cz, side, seed, m) {
     const bx = cx - (side === 'W' ? 1 : 0), bz = cz - (side === 'N' ? 1 : 0);
-    if (depthAt(cx, cz) < 3 || depthAt(bx, bz) < 3 || isLandmark(cx, cz) || isLandmark(bx, bz)) return false;
+    if (depthAt(cx, cz) < 3 || depthAt(bx, bz) < 3) return false;
     const a = clusterOf(cx, cz, seed), b = clusterOf(bx, bz, seed);
     const spineA = spineOf(a, seed), spineB = spineOf(b, seed), salt = side === 'W' ? 1 : 2;
     const across = (s) => s.alongX === (side === 'W');
@@ -218,7 +217,7 @@
       const along = (spineAxis) => spineAxis === spineA.alongX ? cx : cz;
       // The seam's low end cell is the corner where four modules meet: inside the deep level it
       // opens with the seam, so a building's corners stand only where its walls do.
-      const deep = (x, z) => depthAt(x, z) >= 3 && !isLandmark(x, z);
+      const deep = (x, z) => depthAt(x, z) >= 3;
       m.fill(1, deep(cx - 1, cz - 1) && deep(cx - 1, cz) && deep(cx, cz - 1) ? 0 : 1, CS);
       if (across(spineA) && onSpine(cx, cz, spineA)) {
         const lo = spineA.lane, hi = lo + spineA.width;
@@ -278,6 +277,6 @@
     ZONES, ZONE, CIRCULATION, PACE, pace, structuralChance,
     clusterOf, spineOf, onSpine, macroOf, sectionOf,
     fingerOf, quietOf, setPieceOf, THEMES, themeOf, zoneOf,
-    level0: { CS, depthAt, isLandmark, deepEdgeOpenings, bayOf, bayLines, nearFinger },
+    level0: { CS, depthAt, deepEdgeOpenings, bayOf, bayLines, nearFinger },
   };
 });

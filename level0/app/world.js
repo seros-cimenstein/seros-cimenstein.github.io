@@ -25,9 +25,9 @@
   const state = {
     noteDraw: null,   // ?bench profiler: records the moving frame's render+paint cost
     Q: undefined, observedNow: undefined, prewarmQ: undefined, prebakeQ: undefined,
-    prewarmKey: undefined, looped: undefined, view: undefined, stops: undefined, segs: undefined,
+    prewarmKey: undefined, view: undefined, stops: undefined, segs: undefined,
     mode: undefined, stillStop: undefined, lastScrollY: undefined, dwellStop: undefined,
-    roam: undefined, blend: undefined, decals: undefined, deepKey: undefined, matrixShown: undefined,
+    roam: undefined, blend: undefined, matrixShown: undefined,
     tapeCx: undefined, tapeCz: undefined, fast: undefined, fastCanvas: undefined, visible: undefined,
     baked: undefined, stale: undefined, raf: undefined, stillJob: undefined, auto: undefined,
     stillScan: undefined, lastField: undefined, stepsAtStop: undefined, grainBuilt: undefined,
@@ -37,7 +37,7 @@
   const parts = window.WorldParts;
   const links = [];
   for (const name of [
-    '01-deep', '02-panels', '03-paths', '04-camera', '05-drawings', '06-hud',
+    '01-deep', '02-panels', '03-paths', '04-camera', '05-projection', '06-hud',
     '07-frames', '08-modes', '09-roam', '10-input', '11-bench',
   ]) {
     const install = parts && parts[name];
@@ -48,8 +48,8 @@
   for (const link of links) link();
 
   const {
-    status, where, modeBtn, rchip, roamBtns, layout, stopScroll, computeCamera, buildDecals, activateDecals,
-    buildPool, projectPanels, syncHud, resizeTarget, pumpBake, scanStill, syncModeBtn, syncSeed, anchorPanel,
+    status, where, modeBtn, rchip, roamBtns, layout, stopScroll, computeCamera,
+    projectPanels, syncHud, resizeTarget, pumpBake, scanStill, syncModeBtn, syncSeed, anchorPanel,
   } = S;
 
   /* ---------- Start ---------- */
@@ -65,8 +65,6 @@
   status.hidden = false;
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   layout();
-  buildDecals();
-  buildPool($('decals'));
   if (state.mode === 'world') {
     const sel = anchorPanel[location.hash];
     const p = sel && document.querySelector(sel);
@@ -76,7 +74,6 @@
     state.stillStop = state.stops[0];
     scanStill();
   }
-  if (state.mode === 'world') activateDecals();
   syncModeBtn();
   computeCamera();
   projectPanels();

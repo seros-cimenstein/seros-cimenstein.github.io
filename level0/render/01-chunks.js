@@ -85,22 +85,20 @@
       const lamp = new Uint8Array(CS * CS);
       const vari = new Uint8Array(CS * CS);
       const tint = new Uint8Array(CS * CS);
-      const uv = new Uint8Array(CS * CS);
       const ce = new Float64Array(CS * CS).fill(CEIL);
       const fl = new Float64Array(CS * CS);
       // Linear floor and ceiling planes per cell: height = base + gx*(x - cellX) + gz*(z - cellZ),
       // with (cellX, cellZ) the cell's integer low corner. Zero gradients are the flat world.
       const flGx = new Float32Array(CS * CS), flGz = new Float32Array(CS * CS);
       const ceGx = new Float32Array(CS * CS), ceGz = new Float32Array(CS * CS);
-      const dark = new Uint8Array(CS * CS);
-      // Up to four thin wall segments per cell: local endpoints (x0,z0,x1,z1) in cell units.
+      // Wall faces per cell: local endpoints (x0,z0,x1,z1) in cell units.
       // A segment may lean: segLean holds (y0, y1, kx, kz) per segment, where a point at height y
       // is the base chord shifted by (kx, kz) * (y - y0). y0 = -1 marks a vertical segment that
       // spans its cell's floor..ceiling (the v18 wall).
       const segN = new Uint8Array(CS * CS);
       const seg = new Float32Array(CS * CS * SEG_STRIDE);
       const segLean = new Float32Array(CS * CS * SEG_STRIDE).fill(-1);
-      const ch = { cx, cz, solid, lamp, vari, tint, uv, ce, fl, flGx, flGz, ceGx, ceGz, dark, segN, seg, segLean, mood: 1, light: null, floor: null, baked: false, core: isCore(cx, cz), use: 0 };
+      const ch = { cx, cz, solid, lamp, vari, tint, ce, fl, flGx, flGz, ceGx, ceGz, segN, seg, segLean, mood: 1, light: null, floor: null, baked: false, core: isCore(cx, cz), use: 0 };
       if (ch.core) {
         for (let z = 0; z < CS; z++) {
           for (let x = 0; x < CS; x++) {
@@ -224,28 +222,7 @@
       }
     }
 
-    /* ---------- Depth >= 3: office fragments, wrong by degrees ---------- */
-    // Most deep chunks are built of office parts: two straight corridors, one east-west and one
-    // north-south, on bands shared by every chunk in their row and column, so crossings line up
-    // cell for cell; rooms or long parallel bands in the four quadrants; and real doors, i.e. a
-    // one-cell opening in a wall that keeps a header above it (2.25 m), not a gap between slabs.
-    //
-    // Depth is qualitative. 3-4 is an ordinary office with a rare single error. 5-7 compounds
-    // two errors in a chunk and makes the light unreliable (one far lamp for a long stretch,
-    // irregular spacing, dim runs). 8 and deeper is a degraded copy: proportions go wrong
-    // (one-cell corridors, a 14 m room under a 2.1 m ceiling, a 5 m ceiling over a 2 m
-    // corridor, a different header on every door in a row, blind doors, a corridor capped by a
-    // blank wall), rooms repeat, and most of the area is dim with islands of light.
-    //
-    // Independent salts keep the v18 layout streams untouched: 41 grammar, 43 lamps, 47 the
-    // error choice, 61/62 the shared corridor bands. Draw order inside the generator is fixed
-    // per chunk, so it is deterministic.
-    const LINTEL = 2.25;   // door header: 0.65 m of wall above a 1.6 m eye
-    const LOW = 1.95;      // the lowest ceiling the eye still fits under
-    const TALL = 4.4;      // over-tall room base height
-
-    // Area identity for a 3 x 3 chunk cluster: the section/material change is the level
-    // transition, so a cluster shares one idiom instead of random per-chunk errors.
+    // Keep all open cells of the classical ring connected to the seam openings.
     function connect(solid, need, at) {
       const N = CS * CS;
       const reached = new Uint8Array(N), prev = new Int16Array(N);

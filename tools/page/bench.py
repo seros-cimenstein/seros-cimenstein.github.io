@@ -224,7 +224,7 @@ SEED_JS = """([rnd, spin]) => { const b = document.getElementById('seed-new'), o
 
 TIMINGS_JS = "() => (window.__l0 && window.__l0.timings ? JSON.parse(JSON.stringify(window.__l0.timings)) : null)"
 ROAMTO_JS = "([x, z, yaw, pitch]) => window.__l0.roamTo(x, z, yaw, pitch)"
-# The same with WARM_SPIN_MS of busy-spin first; roamTo's frame (focus, placeDeep) follows.
+# The same with WARM_SPIN_MS of busy-spin first; roamTo's frame follows.
 ROAMTO_SPIN_JS = """([x, z, yaw, pitch, spin]) => { const t = performance.now();
   while (performance.now() - t < spin) {}
   return window.__l0.roamTo(x, z, yaw, pitch); }"""
@@ -617,7 +617,7 @@ async def run_once(browser, spec, poses):
                     n = dt['focus']['n']
                     steps.append({'to': cr, 'settle': cs, 'timings': dt, 'focusN': n,
                                   'freqBeforeMHz': [round(sum(fq) / len(fq) / 1000), round(max(fq) / 1000)] if fq else None,
-                                  'crossMs': round((dt['focus']['ms'] + dt['placeDeep']['ms']) / n, 2) if n else None,
+                                  'crossMs': round(dt['focus']['ms'] / n, 2) if n else None,
                                   'bakePerChunkMs': round(dt['bake']['ms'] / dt['bake']['chunks'], 2) if dt['bake']['chunks'] else None})
                 out['crossing'] = {'steps': steps, 'crossMs': r1(median([s['crossMs'] for s in steps]), 2),
                                    'bakePerChunkMs': r1(median([s['bakePerChunkMs'] for s in steps]), 2)}
@@ -854,7 +854,7 @@ def gates(scen, runs, xf, aa):
             row('ERRORS', where, 'console/page errors', a['errors'], b['errors'], '0', False)
         if s['kind'] in DEEP_KIND and 'crossMs' in a and a['crossMs'] and b.get('crossMs') is not None:
             lim = 1.3 * a['crossMs']
-            row('REBUILD', where, 'chunk crossing ms (focus+placeDeep)', a['crossMs'], b['crossMs'], f'<= {lim:.2f}', b['crossMs'] <= lim)
+            row('REBUILD', where, 'chunk crossing ms (focus)', a['crossMs'], b['crossMs'], f'<= {lim:.2f}', b['crossMs'] <= lim)
         if s['kind'] in DEEP_KIND and a.get('teleportBakePerChunkMs') and b.get('teleportBakePerChunkMs') is not None:
             lim = 1.2 * a['teleportBakePerChunkMs']
             row('REBUILD', where, 'bake ms per chunk (teleport, 1x)', a['teleportBakePerChunkMs'], b['teleportBakePerChunkMs'],

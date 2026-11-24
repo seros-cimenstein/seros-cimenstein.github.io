@@ -3,9 +3,9 @@
 // World-space geometry and visibility queries over the window and cache, with raycaster intersection tests.
 (function (root) {
   function install(S) {
-    const { CEIL, CS, SEG_STRIDE, depthOf, store, key, chunk, WW, wSolid, wLamp, wVar, wTint, wCe,
+    const { CEIL, CS, SEG_STRIDE, depthOf, chunk, WW, wSolid, wLamp, wVar, wTint, wCe,
       wFl, wFlGx, wFlGz, wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wMood, windowState,
-      hasWindowProps, hasWindowTint, hasWindowSegs, hasWindowLean, propBlocksRay, propPushLocal,
+      hasWindowTint, hasWindowSegs, hasWindowLean,
       DIM_LAMP, segOut, segHit, leanHit } = S;
 
     function isSolid(x, z) {
@@ -54,12 +54,11 @@
           }
         }
       }
-      const ch = store.get(key(cx, cz));
       const fixtureHash = hasLit ? ((Math.imul((windowState.wox + bestLx) | 0, 73856093) ^ Math.imul((windowState.woz + bestLz) | 0, 19349663)) >>> 0) : 0;
       return { nearLitDist: Math.sqrt(nearestSq), litWeight, deadWeight,
         mood: cell < 0 ? 1 : wMood[cell], depth, ceilH: cell < 0 ? CEIL : wCe[cell],
         vari: cell < 0 ? 0 : wVar[cell], tint: cell < 0 || !hasWindowTint() ? 0 : wTint[cell],
-        area: ch && ch.quantum ? ch.quantum.area : 'common', fixtureHash };
+        fixtureHash };
     }
 
     function ceilAt(x, z) {
@@ -93,10 +92,8 @@
       return !!(ch.flGx[k] || ch.flGz[k] || ch.ceGx[k] || ch.ceGz[k]);
     }
 
-    // Conservative segment visibility for DOM top edges, including ceiling soffits.
-    // True if a thin wall segment lies between the two plan positions. Used by the DOM drawing
-    // visibility test so a drawing does not show through a 0.1 m wall.
-    function wallBlocks(ax, ay, az, bx, by, bz, includeStart) {
+    // Tests for a segment crossing; full-height walls in the starting cell are skipped.
+    function segBlocks(ax, ay, az, bx, by, bz) {
       const dx = bx - ax, dy = by - ay, dz = bz - az;
       let mx = Math.floor(ax), mz = Math.floor(az);
       const tx = Math.floor(bx), tz = Math.floor(bz);
@@ -110,7 +107,7 @@
       for (;;) {
         const leave = Math.min(1, nx, nz), lx = mx - wox, lz = mz - woz;
         if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
-          if ((enter > 0 || includeStart) && segHit(lx, lz, ex, ez, dx, dz, enter, leave)) return true;
+          if (enter > 0 && segHit(lx, lz, ex, ez, dx, dz, enter, leave)) return true;
           if ((wHasLean || wBounded[lz * WW + lx]) && leanHit(lx, lz, ex, ay, ez, dx, dy, dz, enter, leave)) return true;
         }
         if (leave >= 1 || mx === tx && mz === tz) break;
@@ -120,37 +117,7 @@
       return false;
     }
 
-    function segBlocks(ax, ay, az, bx, by, bz) {
-      if (hasWindowProps() && propBlocksRay(ax - windowState.wox, ay, az - windowState.woz, bx - windowState.wox, by, bz - windowState.woz)) return true;
-      return wallBlocks(ax, ay, az, bx, by, bz, false);
-    }
-
-    const DEAD_END_X = [0, 0, -1, 1], DEAD_END_Z = [-1, 1, 0, 0]; // N, S, W, E
-    function deadEndAt(x, z) {
-      const cx = Math.floor(x) + 0.5, cz = Math.floor(z) + 0.5;
-      if (isSolid(Math.floor(x), Math.floor(z))) return null;
-      // Unlike a DOM visibility ray, this ray must include walls in its starting cell.
-      const blocked = (k, t) => {
-        const bx = cx + DEAD_END_X[k] * t, bz = cz + DEAD_END_Z[k] * t;
-        return isSolid(Math.floor(bx), Math.floor(bz)) || wallBlocks(cx, 1.2, cz, bx, 1.2, bz, true);
-      };
-      let open = -1;
-      for (let k = 0; k < 4; k++) if (!blocked(k, 1)) {
-        if (open >= 0) return null;
-        open = k;
-      }
-      if (open < 0) return null;
-      const k = open ^ 1;
-      let lo = 0, hi = 1;
-      for (let i = 0; i < 8; i++) {
-        const mid = (lo + hi) / 2;
-        if (blocked(k, mid)) hi = mid; else lo = mid;
-      }
-      return { k, dist: (lo + hi) / 2 };
-    }
-
     function visible3(ax, ay, az, bx, by, bz) {
-      if (hasWindowProps() && propBlocksRay(ax - windowState.wox, ay, az - windowState.woz, bx - windowState.wox, by, bz - windowState.woz)) return false;
       const dx = bx - ax, dy = by - ay, dz = bz - az;
       let mx = Math.floor(ax), mz = Math.floor(az), enter = 0;
       const sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
@@ -228,13 +195,8 @@
         }
         if (!moved) break;
       }
-      // Furniture: push the body out of every above-floor box it overlaps, then count a prop
-      // overlap in the same veto as a wall overlap (world.js keeps the old position).
-      const bodyBase = floorAt(x, z);
-      const pp = propPushLocal(wx, wz, r, bodyBase);
-      wx = pp[0]; wz = pp[1];
       // Still inside a wall after the pushes: hand the caller a veto (no tunnelling).
-      let overlap = pp[2];
+      let overlap = false;
       for (let j = Math.floor(wz) - 1; j <= Math.floor(wz) + 1 && !overlap; j++) for (let i = Math.floor(wx) - 1; i <= Math.floor(wx) + 1 && !overlap; i++) {
         if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
         const k = j * WW + i, n = wSegN[k];
@@ -283,7 +245,7 @@
         const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
         return chunk(cx, cz).segN[(z - cz * CS) * CS + x - cx * CS] !== 0; };
 
-    Object.assign(S, { isSolid, floorAt, lampFieldAt, ceilAt, floorSlope, tiltedAt, segBlocks, deadEndAt,
+    Object.assign(S, { isSolid, floorAt, lampFieldAt, ceilAt, floorSlope, tiltedAt, segBlocks,
       segPush, visible, visible3, hasSeg });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['06-queries'] = install;

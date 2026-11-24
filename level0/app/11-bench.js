@@ -18,17 +18,17 @@
     //   settled()        bake queue empty, the sharp still of the current pose drawn, and no
     //                    frame, still slice, still timer or relayout pending.
     //   roamTo(...)      enters free roam and puts the body there (pick an open cell), with
-    //                    the same refocus, drawings and redraw as walking; returns the pose.
-    //   timings          ms of focus (window moves), placeDeep (re-placements), projectPanels
-    //                    and bake (slices that baked): { last, total, n }, bake also chunks.
-    //   shownCore()      { key, shown, transform } for every core panel and drawing; transform
+    //                    the same refocus and redraw as walking; returns the pose.
+    //   timings          ms of focus (window moves), projectPanels and bake (slices that
+    //                    baked): { last, total, n }, bake also chunks.
+    //   shownCore()      { key, shown, transform } for every core panel; transform
     //                    is the exact string written to style.transform (which reads back
     //                    rounded to 6 significant digits), null while hidden.
-    // The timers wrap L.focus, L.bakeStep, placeDeep and projectPanels here. Without ?bench
+    // The timers wrap L.focus, L.bakeStep and projectPanels here. Without ?bench
     // all the page gains is the bookkeeping of drawn, idleTimer and resizing.
     if (bench) {
       const timer = () => ({ last: 0, total: 0, n: 0 });
-      const timings = { observe: Object.assign(timer(), { plans: 0 }), focus: Object.assign(timer(), { plans: 0 }), refresh: Object.assign(timer(), { plans: 0 }), placeDeep: timer(), projectPanels: timer(), draw: Object.assign(timer(), { render: 0 }), bake: Object.assign(timer(), { chunks: 0 }) };
+      const timings = { observe: Object.assign(timer(), { plans: 0 }), focus: Object.assign(timer(), { plans: 0 }), refresh: Object.assign(timer(), { plans: 0 }), projectPanels: timer(), draw: Object.assign(timer(), { render: 0 }), bake: Object.assign(timer(), { chunks: 0 }) };
       state.noteDraw = (ms, render) => { timings.draw.last = ms; timings.draw.total += ms; timings.draw.n++; timings.draw.render = render; };
       const observe0 = S.observe;
       S.observe = function () {
@@ -38,7 +38,7 @@
         if (state.Q) timings.observe.plans += state.Q.planBuilds() - p0;
       };
       const note = (t, t0) => { const ms = performance.now() - t0; t.last = ms; t.total += ms; t.n++; };
-      const focus0 = L.focus, refresh0 = L.refresh, bake0 = L.bakeStep, placeDeep0 = S.placeDeep, project0 = S.projectPanels;
+      const focus0 = L.focus, refresh0 = L.refresh, bake0 = L.bakeStep, project0 = S.projectPanels;
       L.focus = (x, z) => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), moved = focus0(x, z); if (moved) { note(timings.focus, t0); if (state.Q) timings.focus.plans += state.Q.planBuilds() - p0; } return moved; };
       L.refresh = () => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), r = refresh0(); note(timings.refresh, t0); if (state.Q) timings.refresh.plans += state.Q.planBuilds() - p0; return r; };
       L.bakeStep = (ms) => {
@@ -46,7 +46,6 @@
         if (r) { note(timings.bake, t0); if (r & 2) timings.bake.chunks++; }
         return r;
       };
-      S.placeDeep = function () { const k = state.deepKey, t0 = performance.now(); placeDeep0(); if (state.deepKey !== k) note(timings.placeDeep, t0); };
       S.projectPanels = function () { const t0 = performance.now(); project0(); if (state.mode === 'world') note(timings.projectPanels, t0); };
 
       const stopPose = (st, i) => ({
@@ -67,11 +66,10 @@
         requestFrame();
         return { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
       }
-      // Panels keyed by kind and DOM order among their kind, drawings by index and file.
+      // Panels keyed by kind and DOM order among their kind.
       function shownCore() {
         const seen = {}, els = [];
         for (const p of panels) { const k = p.dataset.panel, n = seen[k] || 0; seen[k] = n + 1; els.push([k + ' ' + n, p]); }
-        state.decals.forEach((q, i) => els.push(['decal ' + i + ' ' + q.dc.file, q.el]));
         return els.map(([key, el]) => { const m = shown.get(el), on = !!m && m !== OFF; return { key, shown: on, transform: on ? m : null }; });
       }
       window.__l0 = {

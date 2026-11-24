@@ -22,8 +22,8 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Arch, part) {
   if (!Arch) throw new Error('quantum.js: load arch.js first');
-  const PARTS = ['01-contract', '02-finishes', '03-props', '04-walls', '05-skeleton', '06-anomalies',
-    '07-faces-lights', '08-reach', '09-linalg', '10-camera', '11-layout', '12-state', '13-system'];
+  const PARTS = ['01-contract', '02-finishes', '04-walls', '05-skeleton', '07-faces-lights', '08-reach',
+    '09-linalg', '10-camera', '11-layout', '12-state', '13-system'];
   const S = { Arch };
   const links = [];
   for (const name of PARTS) {

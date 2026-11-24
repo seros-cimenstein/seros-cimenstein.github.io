@@ -7,7 +7,7 @@
       L, Gait, syncPending, prewarmNear, reducedMotion, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
       along,
     } = S;
-    let observe, placeDeep, watchDeadEnd, syncTapePosition, pumpBake, syncField;
+    let observe, syncTapePosition, pumpBake, syncField;
 
     /* ---------- Camera from scroll ---------- */
     const pose = { x: 0, z: 0, ey: 1.6, yaw: 0, pitch: 0 };
@@ -129,11 +129,9 @@
       syncPending();
       if (state.mode === 'world') {
         if (state.roam) {
-          watchDeadEnd();
           syncTapePosition();
           syncField(cam.eye[0], cam.eye[2]);
         }
-        placeDeep();
         prewarmNear();
       }
     }
@@ -142,7 +140,7 @@
       segmentAt, stopScroll, look, cam, shot, proj, gait, gaitIn, roamFx, shotCss, computeCamera,
     });
     return function link() {
-      ({ observe, placeDeep, watchDeadEnd, syncTapePosition, pumpBake, syncField } = S);
+      ({ observe, syncTapePosition, pumpBake, syncField } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['04-camera'] = install;

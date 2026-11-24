@@ -47,11 +47,11 @@
       // Engine scripts in load order, one line per part folder; must equal `node tools/lib/engine.js --print`.
       [
         'shared/arch.js',
-        'level0/deep/01-contract.js', 'level0/deep/02-finishes.js', 'level0/deep/03-props.js', 'level0/deep/04-walls.js', 'level0/deep/05-skeleton.js', 'level0/deep/06-anomalies.js', 'level0/deep/07-faces-lights.js', 'level0/deep/08-reach.js', 'level0/deep/09-linalg.js', 'level0/deep/10-camera.js', 'level0/deep/11-layout.js', 'level0/deep/12-state.js', 'level0/deep/13-system.js', 'level0/deep/quantum.js',
-        'level0/render/01-chunks.js', 'level0/render/02-deep-plan.js', 'level0/render/03-store.js', 'level0/render/04-window.js', 'level0/render/05-furniture.js', 'level0/render/06-queries.js', 'level0/render/07-lighting.js', 'level0/render/08-textures.js', 'level0/render/09-tone.js', 'level0/render/10-raycaster.js', 'level0/render/render.js',
+        'level0/deep/01-contract.js', 'level0/deep/02-finishes.js', 'level0/deep/04-walls.js', 'level0/deep/05-skeleton.js', 'level0/deep/07-faces-lights.js', 'level0/deep/08-reach.js', 'level0/deep/09-linalg.js', 'level0/deep/10-camera.js', 'level0/deep/11-layout.js', 'level0/deep/12-state.js', 'level0/deep/13-system.js', 'level0/deep/quantum.js',
+        'level0/render/01-chunks.js', 'level0/render/02-deep-plan.js', 'level0/render/03-store.js', 'level0/render/04-window.js', 'level0/render/06-queries.js', 'level0/render/07-lighting.js', 'level0/render/08-textures.js', 'level0/render/09-tone.js', 'level0/render/10-raycaster.js', 'level0/render/render.js',
         'level0/feel/vhs.js', 'level0/feel/audio.js',
         'shared/gait.js',
-        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-drawings.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/world.js',
+        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/world.js',
         'page/app.js'
       ].forEach(function (f) {
         var s = document.createElement('script'); s.src = f; s.async = false;
@@ -123,7 +123,7 @@
       <p class="rchip-meta mono">mode <output id="q-mode">—</output> · p <output id="q-p">—</output></p>
       <p class="rchip-meta mono">coherence <output id="q-coh">—</output> · measured <output id="q-n">0</output></p>
       <p class="rchip-meta mono">T <output id="q-temp">—</output> · twin <output id="q-partner">—</output></p>
-      <p class="rchip-meta mono">area <output id="q-area">—</output> · recall <output id="q-recall">—</output></p>
+      <p class="rchip-meta mono">recall <output id="q-recall">—</output></p>
     </details>
   </div>
 </div>

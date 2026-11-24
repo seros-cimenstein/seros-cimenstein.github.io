@@ -10,8 +10,6 @@
  *   LAYOUT    every eigenlayout is a definite plan: border matches the contract (bar the
  *             recorded forced corner), every open cell is in one 4-connected component,
  *             every border opening has an open inward cell, and generation is deterministic.
- *   LANGUAGE  raised galleries are flat at the apron, climb by <= 0.30 m risers, keep the face
- *             budget and are reached; quiet buildings at recall 0 inherit no structural anomaly.
  *   MATH      the Hamiltonian is real symmetric, eigenvectors are orthonormal, exp(-iHt) is
  *             unitary, and a density matrix stays normalised and PSD.
  *   BORN      sampling follows the diagonal of the state: chi-square on 1200 draws.
@@ -139,7 +137,7 @@ section('EDGE  chunk-edge contract');
         const ra = sys.prepare(cx, cz, 0), rb = sys.prepare(bx, bz, 0);
         if (!ra.macro || !rb.macro) continue;
         const a = Arch.clusterOf(cx, cz, seed), b = Arch.clusterOf(bx, bz, seed);
-        if (a.id !== b.id || ra.area !== rb.area) continue;
+        if (a.id !== b.id) continue;
         const spine = Arch.spineOf(a, seed);
         if (spine.alongX !== (side === 'W') || !Arch.onSpine(cx, cz, spine) || !Arch.onSpine(bx, bz, spine)) continue;
         const want = new Uint8Array(16), lo = spine.lane, hi = lo + spine.width;
@@ -171,7 +169,7 @@ section('EDGE  chunk-edge contract');
         const ra = sys.prepare(cx, cz, 0), rb = sys.prepare(bx, bz, 0);
         if (!ra.macro || !rb.macro) continue;
         const a = Arch.clusterOf(cx, cz, seed), b = Arch.clusterOf(bx, bz, seed);
-        if (a.id !== b.id || ra.area !== rb.area || (side === 'N') !== Arch.spineOf(a, seed).alongX) continue;
+        if (a.id !== b.id || (side === 'N') !== Arch.spineOf(a, seed).alongX) continue;
         const lane = Arch.fingerOf(a, seed).lane, want = new Uint8Array(16);
         if (ra.macro.finger.lane !== lane || rb.macro.finger.lane !== lane) fingerBad++;
         want.fill(1, lane, lane + 2);
@@ -212,12 +210,10 @@ section('LAYOUT  definite, connected, deterministic plans');
           if (v.border.length) badBorder++;
           if (v.components !== 1) badComps++;
           if (v.open < 120) badOpen++;
-          if (!L.landmark) {
-            minOpen = Math.min(minOpen, v.open); maxOpen = Math.max(maxOpen, v.open);
-            doors += v.doors;
-            minRooms = Math.min(minRooms, L.rooms.length); maxRooms = Math.max(maxRooms, L.rooms.length);
-            contourLayouts++;
-          }
+          minOpen = Math.min(minOpen, v.open); maxOpen = Math.max(maxOpen, v.open);
+          doors += v.doors;
+          minRooms = Math.min(minRooms, L.rooms.length); maxRooms = Math.max(maxRooms, L.rooms.length);
+          contourLayouts++;
           breachedCells += v.breached.length;
           // every breach is on a border cell next to a corner cell
           for (const i of v.breached) {
@@ -263,16 +259,15 @@ section('LAYOUT  definite, connected, deterministic plans');
 }
 
 /* ---------- QUALITY ---------- */
-section('QUALITY  organic Area clusters and orthogonal canonical grammars');
+section('QUALITY  plain office plans on orthogonal canonical grammars');
 {
-  const expectedGrammars = ['slab-field', 'bsp-suite', 'axial-gallery', 'pillar-nave', 'split-basin', 'double-skin', 'facade-court', 'spine-corridor'];
-  const expectedAreas = ['common', 'white', 'clinical', 'domestic', 'hotel', 'pool', 'service', 'dark'];
-  const recallTiers = ['clear', 'shifted-plan', 'shifted-light', 'bled-memory', 'section-drift', 'degraded-copy'];
-  const grammars = new Set(), areas = new Set(), sections = new Set();
+  const expectedGrammars = ['slab-field', 'bsp-suite', 'axial-gallery', 'pillar-nave', 'spine-corridor'];
+  const recallTiers = ['clear', 'shifted-plan', 'shifted-light'];
+  const grammars = new Set();
   const hashes = new Set();
   let plans = 0, wallLength = 0, axisLength = 0, maxFaces = 0, budgetBad = 0;
-  let maxSlope = 0, minHeadroom = Infinity, minFloor = 0, apronBad = 0, planeBad = 0, doorBad = 0;
-  let roomBad = 0, ampBad = 0, ampSum = 0, clusterBad = 0, memoryBad = 0, pocketNodes = 0, depthGateBad = 0;
+  let planeBad = 0, doorBad = 0, tintBad = 0;
+  let roomBad = 0, ampBad = 0, ampSum = 0, memoryBad = 0, pocketNodes = 0;
   let seamEnds = 0, seamEndBad = 0;
   // A jamb point is the shared edge of an open and a solid span: accept either side (as SEAM does).
   const solidAt = (mask, u) => !mask[Math.min(15, Math.max(0, Math.floor(u)))] ||
@@ -281,20 +276,15 @@ section('QUALITY  organic Area clusters and orthogonal canonical grammars');
     const sys = Q.create({ seed }), clusters = new Map();
     for (let cz = -3; cz <= 9; cz++) for (let cx = -3; cx <= 9; cx++) {
       const depth = Arch.level0.depthAt(cx, cz), r = sys.prepare(cx, cz, 0);
-      if (!r || cx === -3 && cz === 0) continue;
+      if (!r) continue;
       const regionGrammars = new Set(), regionTiers = new Set(), regionHashes = new Set();
-      const band = depth === 3 ? 0 : depth <= 5 ? 1 : 2;
-      const cluster = `${r.cluster.id},${band}`;
       for (let k = 0; k < r.K; k++) {
         r.lastK = k;
         const L = sys.layout(r.id);
         plans++;
         regionGrammars.add(L.skeleton); regionTiers.add(L.recallTier); regionHashes.add(L.hash);
-        grammars.add(L.skeleton); areas.add(L.area); if (L.section) sections.add(L.section);
-        if (depth === 3 && (!['common', 'white', 'service'].includes(L.area) || L.skeleton === 'facade-court') ||
-          depth < 6 && L.area === 'pool') depthGateBad++;
-        if (!clusters.has(cluster)) clusters.set(cluster, L.area);
-        else if (clusters.get(cluster) !== L.area) clusterBad++;
+        grammars.add(L.skeleton);
+        if (L.tint.some((t) => t !== (depth >= 6 ? 1 : 0))) tintBad++;
         if (cx === 8 && cz === 8) hashes.add(L.hash);
         if (!L.rooms.length) roomBad++;
         pocketNodes += L.pockets;
@@ -312,26 +302,22 @@ section('QUALITY  organic Area clusters and orthogonal canonical grammars');
         const faces = new Uint8Array(256);
         for (const s of L.segs) {
           for (const c of s.cells) faces[c]++;
-          if (s.seam || s.cap) continue;
+          if (s.seam) continue;
           wallLength += s.len;
           if (Math.abs(s.ax - s.bx) < 1e-9 || Math.abs(s.az - s.bz) < 1e-9) axisLength += s.len;
         }
         const peak = Math.max(...faces);
         maxFaces = Math.max(maxFaces, peak);
         if (peak !== L.maxFaces || peak > 24) budgetBad++;
+        // Level 0 is flat: floor 0, ceiling 2.6 m, a headed door's lintel cell 2.25 m.
+        const headed = new Set(L.doors.map(({ lx, lz }) => lz * 16 + lx));
         for (let i = 0; i < 256; i++) {
-          const x = i % 16, z = i / 16 | 0;
-          const f = L.fl[i], fx = L.flGx[i], fz = L.flGz[i], c = L.ceil[i], gx = L.ceilGx[i], gz = L.ceilGz[i];
-          if (![f, fx, fz, c, gx, gz].every(Number.isFinite)) planeBad++;
-          maxSlope = Math.max(maxSlope, Math.hypot(fx, fz), Math.hypot(gx, gz));
-          minHeadroom = Math.min(minHeadroom, c - f + Math.min(0, gx - fx) + Math.min(0, gz - fz));
-          minFloor = Math.min(minFloor, f + Math.min(0, fx) + Math.min(0, fz));
-          if ((x < 2 || x >= 14 || z < 2 || z >= 14) && (f || fx || fz)) apronBad++;
+          if (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] ||
+            L.ceil[i] !== (headed.has(i) ? 2.25 : 2.6)) planeBad++;
         }
         for (const { lx, lz } of L.doors) {
           const i = lz * 16 + lx;
-          if (L.solid[i] || lx < 2 || lx > 13 || lz < 2 || lz > 13 ||
-            Math.abs(L.ceil[i] - L.fl[i] - 2.25) > 1e-9 || L.ceilGx[i] || L.ceilGz[i]) doorBad++;
+          if (L.solid[i] || lx < 2 || lx > 13 || lz < 2 || lz > 13) doorBad++;
         }
         if (!L.amp || L.amp.length !== 256 || Math.max(...L.amp) < 0.99 ||
           L.amp.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) ampBad++;
@@ -343,18 +329,13 @@ section('QUALITY  organic Area clusters and orthogonal canonical grammars');
   const axis = axisLength / wallLength;
   ok('at least 95% of measured vertical wall length is axis-aligned', axis >= 0.95,
     `${(100 * axis).toFixed(1)}% over ${plans} layouts`);
-  ok('floor and ceiling planes have valid grades and headroom at every corner',
-    planeBad === 0 && maxSlope <= 0.6 && minHeadroom >= 1.7 && minFloor <= -0.6,
-    `max grade ${maxSlope.toFixed(2)}, min headroom ${minHeadroom.toFixed(2)} m, lowest floor ${minFloor.toFixed(2)} m`);
-  ok('threshold aprons stay level and headed doors are 2.25 m clear', apronBad === 0 && doorBad === 0,
-    `${apronBad} altered apron cells, ${doorBad} invalid headed doors`);
+  ok('floors are flat, ceilings 2.6 m, headed doors 2.25 m', planeBad === 0 && doorBad === 0,
+    `${planeBad} off-plane cells, ${doorBad} invalid headed doors`);
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
-  ok('all eight grammars, six procedural sections and eight clustered Areas occur',
-    roomBad === 0 && clusterBad === 0 && depthGateBad === 0 &&
-      expectedGrammars.every((a) => grammars.has(a)) && expectedAreas.every((a) => areas.has(a)) &&
-      ['ramp-well', 'stepped-terrace', 'raked-hall', 'pointless-ramp', 'stacked-atrium', 'clipped-frontage'].every((a) => sections.has(a)),
-    `${grammars.size} grammars, ${sections.size} sections, ${areas.size} Areas, ${clusterBad} cluster mismatches`);
-  ok('each region remembers one grammar across six different tiers and hashes', memoryBad === 0,
+  ok('all five grammars occur, every plan has rooms, and only the deep fog tint is used',
+    roomBad === 0 && tintBad === 0 && expectedGrammars.every((a) => grammars.has(a)),
+    `${grammars.size} grammars, ${roomBad} roomless plans, ${tintBad} plans with a wrong tint`);
+  ok('each region remembers one grammar across its three tiers and six hashes', memoryBad === 0,
     `${memoryBad} inconsistent regions`);
   ok('room walls end only on solid seam spans', seamEndBad === 0 && seamEnds > 0,
     `${seamEnds} seam-side wall ends, ${seamEndBad} on open seam`);
@@ -364,75 +345,6 @@ section('QUALITY  organic Area clusters and orthogonal canonical grammars');
   const ampMean = ampSum / (plans * 256);
   ok('every plan carries a normalized nontrivial mode amplitude', ampBad === 0 && ampMean > 0.2 && ampMean <= 1,
     `${ampBad} bad fields, mean ${ampMean.toFixed(3)}`);
-}
-
-/* ---------- LANGUAGE ---------- */
-section('LANGUAGE  the raised gallery and quiet buildings');
-{
-  // A tall or split core may raise a gallery: a deck at +1.20 m up a straight stair of 0.30 m
-  // risers, inside cells 2..13, within the face budget, and reached by the 0.1 m body flood.
-  const found = [];
-  let galleryBad = 0, worstRiser = 0;
-  const NONSTRUCTURAL = new Set(['material-split', 'uv-glitch']);
-  const FRESH = new Set(['clear', 'shifted-plan', 'shifted-light']);
-  let quietRegions = 0, quietBad = 0, loudInherited = 0;
-  for (const seed of SEEDS) {
-    const sys = Q.create({ seed });
-    let galleries = 0;
-    for (let cz = -3; cz <= 9; cz++) for (let cx = -3; cx <= 9; cx++) {
-      const depth = Arch.level0.depthAt(cx, cz);
-      if (depth < 3) continue;
-      const r = sys.prepare(cx, cz, 0);
-      if (!r || !r.macro) continue;
-      const quiet = Arch.quietOf(r.cluster, depth, seed);
-      if (quiet) quietRegions++;
-      for (let k = 0; k < r.K; k++) {
-        r.lastK = k;
-        const L = sys.layout(r.id);
-        // At recall 0 a fresh copy (no structural recall tier) of a quiet building carries no
-        // structural anomaly; elsewhere the inherited roll still marks some.
-        if (depth >= 4 && r.recallLoss === 0 && FRESH.has(L.recallTier) && !r.echo) {
-          const structural = L.anomalies.filter((a) => !NONSTRUCTURAL.has(a)).length;
-          if (quiet) quietBad += structural;
-          else loudInherited += structural > 0;
-        }
-        if (!L.gallery && L.section !== 'raised-gallery') continue;
-        galleries++;
-        const G = L.gallery;
-        const kind = L.sectionProfile.kind;
-        let bad = !G || L.section !== 'raised-gallery' || r.macro.role !== 'core' || (kind !== 'tall' && kind !== 'split') ||
-          G.stair.length !== 4 || G.deck.length < 6;
-        if (bad) { galleryBad++; continue; }
-        for (let i = 0; i < 256; i++) {
-          const x = i % 16, z = i / 16 | 0;
-          if ((x < 2 || x >= 14 || z < 2 || z >= 14) && (L.fl[i] || L.flGx[i] || L.flGz[i])) bad = true;
-        }
-        // The cell in front of the foot, then each tread: level across, rising by at most 0.30 m.
-        let prev = L.fl[2 * G.stair[0][0] - G.stair[1][0]];
-        for (const row of G.stair) {
-          const y = L.fl[row[0]];
-          if (row.some((i) => L.fl[i] !== y || L.flGx[i] || L.flGz[i])) bad = true;
-          worstRiser = Math.max(worstRiser, y - prev);
-          if (y - prev > 0.30 + 1e-9 || y <= prev) bad = true;
-          prev = y;
-        }
-        if (Math.abs(prev - G.y) > 1e-9 || G.deck.some((i) => L.fl[i] !== G.y || L.flGx[i] || L.flGz[i])) bad = true;
-        const faces = new Uint8Array(256);
-        for (const s of L.segs) for (const c of s.cells) faces[c]++;
-        if ([...G.stair.flat(), ...G.deck].some((i) => faces[i] > 24)) bad = true;
-        const reach = checkReachability(L, L.props);
-        if (reach.noStart || G.deck.some((i) => !reach.seen[reachIndex(i % 16 + 0.5, (i / 16 | 0) + 0.5)])) bad = true;
-        galleryBad += bad;
-      }
-    }
-    found.push(galleries);
-  }
-  ok('raised galleries: flat apron, risers <= 0.30 m, <= 24 faces/cell, deck reached',
-    galleryBad === 0 && found.reduce((a, n) => a + n, 0) >= 1,
-    found.map((n, i) => SEEDS[i] + ': ' + n).join(', ') + ' gallery plans, worst riser ' + worstRiser.toFixed(2) +
-      ' m, ' + galleryBad + ' bad');
-  ok('quiet buildings at recall 0 carry no inherited structural anomaly', quietBad === 0 && quietRegions > 0 && loudInherited > 0,
-    `${quietRegions} quiet regions, ${quietBad} inherited anomalies; ${loudInherited} fresh plans elsewhere inherit one`);
 }
 
 /* ---------- TEMP ---------- */
@@ -537,7 +449,7 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
   const x = 9 * 16 + 8, z = 8 * 16 + 8;
   sys.view({ x, z, ey: 1.6, yaw: 0, pitch: 0, w: 1440, h: 900 }, 0);
   L.focus(x, z);
-  let chunks = 0, copies = 0, localBad = 0, lean = 0, mismatch = 0;
+  let chunks = 0, copies = 0, localBad = 0, mismatch = 0;
   for (let cz = 7; cz <= 9; cz++) for (let cx = 8; cx <= 10; cx++) {
     const plan = sys.layout(cx + ',' + cz);
     if (!plan) continue;
@@ -551,7 +463,6 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
       for (let q = 0; q < n; q++) {
         const o = i * 96 + q * 4;
         for (let e = 0; e < 4; e++) if (!(ci.seg[o + e] >= -1.3 && ci.seg[o + e] <= 2.3)) localBad++;
-        if (ci.segLean[o] >= 0) lean++;
       }
     }
     let expect = 0;
@@ -561,14 +472,18 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
   ok('every plan piece is in the renderer\'s per-cell segment slots',
     chunks > 0 && copies > 0 && mismatch === 0 && localBad === 0,
     chunks + ' chunks, ' + copies + ' copies, ' + mismatch + ' count mismatches, ' + localBad + ' bad endpoints');
-  ok('bounded faces reach the window as bounded geometry', lean > 0, lean + ' records with nonnegative lower bounds');
-  // Collision: a body 0.15 m from a wall is pushed out to its radius.
+  // Collision: a body 0.12 m from a wall's open side is pushed out to its radius. Two of a slab's
+  // four faces have (-dz, dx) pointing into the slab, so the open side is found by ray parity
+  // against the full-height faces running along z.
   const plan = sys.layout('9,8');
+  const inSlab = (px, pz) => plan.segs.reduce((n, f) => n + (f.ax === f.bx && f.ax < px && (f.y0 === undefined || f.y0 === -1) &&
+    pz >= Math.min(f.az, f.bz) && pz < Math.max(f.az, f.bz)), 0) % 2 === 1;
   let pushed = 0, pushes = 0, stillIn = 0;
   for (const s of plan.segs.slice(0, 12)) {
     const mx = (s.ax + s.bx) / 2, mz = (s.az + s.bz) / 2;
     const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz) || 1;
-    const nx = -dz / len, nz = dx / len;
+    const side = inSlab(mx - dz / len * 0.12, mz + dx / len * 0.12) ? -1 : 1;
+    const nx = -side * dz / len, nz = side * dx / len;
     const q = L.segPush(9 * 16 + mx + nx * 0.12, 8 * 16 + mz + nz * 0.12, 0.3);
     const d = Math.hypot(q[0] - (9 * 16 + mx), q[1] - (8 * 16 + mz));
     pushes++;
@@ -598,7 +513,7 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
     segTry++;
     if (L.segBlocks(mx + nx * 1.2, 1.4, mz + nz * 1.2, mx - nx * 1.2, 1.4, mz - nz * 1.2)) segBlocked++;
   }
-  ok('the decal/DOM sight test (segBlocks) honours the same walls', segTry > 0 && segBlocked >= segTry - 1,
+  ok('the renderer sight test (segBlocks) honours the same walls', segTry > 0 && segBlocked >= segTry - 1,
     segBlocked + '/' + segTry + ' blocked');
 }
 
@@ -671,7 +586,7 @@ section('REACH  the body fits every room, forward and back, on a 0.1 m grid');
 section('BOUNDARY  every clipped face is owned and every plan is complete');
 {
   const REG = [[-7, 0], [5, 4], [8, 5], [9, 8], [12, 4], [10, 9], [-3, 5], [-5, 4]];
-  let faces = 0, caps = 0, invalid = 0, attribution = 0, edgeAligned = 0, minWall = Infinity, minWallAt = '';
+  let faces = 0, invalid = 0, attribution = 0, edgeAligned = 0, minWall = Infinity, minWallAt = '';
   for (const temperature of [1, 2.5]) for (const seed of [20261109, 1, 42]) {
     const sys = Q.create({ seed, temperature });
     for (const [cx, cz] of REG) {
@@ -681,26 +596,20 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
         const L = sys.layout(r.id);
         for (const s of L.segs) {
           faces++;
-          const bounded = s.y0 !== undefined && s.y0 !== -1, h = bounded ? s.y1 - s.y0 : 0;
-          const cap = bounded && h === 0, xShift = (s.kx || 0) * (cap ? 1 : h), zShift = (s.kz || 0) * (cap ? 1 : h);
-          if (cap) caps++;
-          if (!(s.len > 0) || bounded && (!(h >= 0) || !Number.isFinite(xShift + zShift)) ||
-            cap && xShift === 0 && zShift === 0) invalid++;
-          const x0 = Math.min(s.ax, s.bx) + Math.min(0, xShift), x1 = Math.max(s.ax, s.bx) + Math.max(0, xShift);
-          const z0 = Math.min(s.az, s.bz) + Math.min(0, zShift), z1 = Math.max(s.az, s.bz) + Math.max(0, zShift);
+          if (!(s.len > 0) || s.y0 !== undefined) invalid++;
+          const x0 = Math.min(s.ax, s.bx), x1 = Math.max(s.ax, s.bx), z0 = Math.min(s.az, s.bz), z1 = Math.max(s.az, s.bz);
           const x = Math.floor((x0 + x1) / 2), z = Math.floor((z0 + z1) / 2);
           if (x < 0 || z < 0 || x >= 16 || z >= 16 || s.cells.length !== 1 || s.cells[0] !== z * 16 + x ||
             x0 < x - 1e-9 || x1 > x + 1 + 1e-9 || z0 < z - 1e-9 || z1 > z + 1 + 1e-9) attribution++;
-          // A vertical face must sit off the DDA grid plane; a coping cap can
-          // legitimately have an edge on it because its footprint has area.
-          if (!cap && (x0 === x1 && Number.isInteger(x0) || z0 === z1 && Number.isInteger(z0))) edgeAligned++;
+          // A vertical face must sit off the DDA grid plane.
+          if (x0 === x1 && Number.isInteger(x0) || z0 === z1 && Number.isInteger(z0)) edgeAligned++;
         }
         if (L.wallLen < minWall) { minWall = L.wallLen; minWallAt = `${seed} ${cx},${cz} k${k}`; }
       }
     }
   }
-  ok('all clipped faces and horizontal caps have a finite, nonempty footprint',
-    invalid === 0 && caps > 0, `${faces} faces, ${caps} caps, ${invalid} invalid`);
+  ok('all clipped faces are full-height walls with a nonempty footprint',
+    invalid === 0 && faces > 0, `${faces} faces, ${invalid} invalid`);
   ok('faces fit their own cells and vertical faces avoid DDA grid planes',
     attribution === 0 && edgeAligned === 0, `${attribution} ownership errors, ${edgeAligned} grid-plane faces`);
   ok('no plan is a stub', minWall >= 12, 'shortest plan ' + minWall.toFixed(1) + ' m at ' + minWallAt);
@@ -877,7 +786,7 @@ section('REPLAY  determinism from seed + observation log');
 }
 
 /* ---------- REMEMBRANCE ---------- */
-section('REMEMBRANCE  recollections, elapsed absence and path echoes');
+section('REMEMBRANCE  recollections and elapsed absence');
 {
   const settings = { seed: SEED, observeReach: 0, entangleEvery: 2 ** 32 };
   const sys = Q.create(settings), pristine = Q.create(settings);
@@ -891,10 +800,10 @@ section('REMEMBRANCE  recollections, elapsed absence and path echoes');
     eigen.lastK = k;
     const L = pristine.layout(id);
     tiers.add(L.recallTier); hashes.add(L.hash);
-    canonical &&= L.area === first.area && L.skeleton === first.skeleton;
+    canonical &&= L.skeleton === first.skeleton;
   }
-  ok('the six modes have one Area and skeleton but distinct recollections',
-    canonical && tiers.size === 6 && hashes.size === 6, `${tiers.size} tiers, ${hashes.size} hashes`);
+  ok('the six modes share one skeleton across three tiers, with distinct recollections',
+    canonical && tiers.size === 3 && hashes.size === 6, `${tiers.size} tiers, ${hashes.size} hashes`);
   sys.view(home, 5000);
   ok('a long visible hold leaves the frozen recollection untouched',
     sys.stats(id).recallLoss === 0 && sys.layout(id) === first);
@@ -909,35 +818,13 @@ section('REMEMBRANCE  recollections, elapsed absence and path echoes');
   const revisit = sys.layout(id);
   eigen.lastK = revisit.k;
   const base = pristine.layout(id), changed = (a, b) => a.some((v, i) => v !== b[i]);
-  ok('exactly 2500 ms thawed raises recall loss and degrades the recollection',
-    revisit.recallLoss === 1 && revisit.hash !== base.hash &&
-      (changed(revisit.uv, base.uv) || changed(revisit.lamp, base.lamp) || revisit.anomalies.includes('blind-door')),
-    `recall ${revisit.recallLoss}, tier ${revisit.recallTier}, ${revisit.anomalies.join(', ')}`);
-
-  let source, bleed, room0;
-  for (let cz = 5; cz < 30 && !(bleed && room0); cz++) for (let cx = 7; cx < 35 && !(bleed && room0); cx++) {
-    const r = sys.prepare(cx, cz, 10000);
-    if (!source && r.area !== 'common' && r.area !== 'service' && r.area !== 'dark') source = r;
-    if (!source || r === source || r.area !== 'common') continue;
-    // Enter from a known foreign Area each time, rather than planting echo state.
-    sys.view(eye(source.cx, source.cz), 10000);
-    sys.view(eye(cx, cz), 10001);
-    const L = sys.layout(r.id);
-    if (!bleed && L.echo?.kind === 'bleed') bleed = L;
-    if (!room0 && L.echo?.kind === 'room0') room0 = L;
-  }
-  ok('a route from a foreign Area recalls it in common and also discovers Room 0',
-    bleed?.echo.area === source?.area && bleed?.anomalies.includes('material-split') && room0?.section === 'room0',
-    `from ${source?.area ?? 'none'}: bleed ${bleed?.region ?? 'none'}, Room 0 ${room0?.region ?? 'none'}`);
+  ok('exactly 2500 ms thawed raises recall loss and kills lamps in the recollection',
+    revisit.recallLoss === 1 && revisit.hash !== base.hash && changed(revisit.lamp, base.lamp),
+    `recall ${revisit.recallLoss}, tier ${revisit.recallTier}`);
 
   const snap = JSON.parse(JSON.stringify(sys.serialize())), restored = Q.restore(snap);
-  const replay = [id, bleed?.region, room0?.region].every((key) => key &&
-    restored.layout(key)?.hash === sys.layout(key)?.hash &&
-    JSON.stringify(restored.stats(key).echo) === JSON.stringify(sys.stats(key).echo) &&
-    restored.stats(key).recallLoss === sys.stats(key).recallLoss);
-  const remembersPath = JSON.stringify(restored.recentMemories) === JSON.stringify(sys.recentMemories) &&
-    restored.recentMemories.length > 0 && restored.recentMemories.length <= 3;
-  ok('a JSON snapshot restores loss, thaw clock, echoes and the recent path exactly', replay && remembersPath &&
+  ok('a JSON snapshot restores loss and thaw clock exactly',
+    restored.layout(id)?.hash === sys.layout(id)?.hash && restored.stats(id).recallLoss === sys.stats(id).recallLoss &&
     restored.regions.get(id).lastThawedAt === sys.regions.get(id).lastThawedAt);
 }
 

@@ -2,18 +2,17 @@
 /* Integration proof for the quantum deep level. Node only, no dependencies.
  *
  *   node tools/level0/quantum-integration.js [--quick]
- *   node tools/level0/quantum-integration.js --landmark   (focused west prewarm and geometry)
  *
  * Renderer + model, wired exactly as world.js wires them:
  *   const sys = Quantum.create({ seed, edgeOf: (cx,cz,side) => L.edgeFor(cx,cz,side) });
  *   L.setPlanSource((cx,cz) => sys.layout(cx + ',' + cz));
  *
  * Sections:
- *   CUTOVER   every depth >= 3 chunk is a flat quantum volume whose solids are the plan and
- *             whose vari/dark/segments/gradients are clear; depth <= 2 is untouched.
+ *   PREARM    a prepared deep plan replaces an already-baked diagnostic shell.
+ *   CUTOVER   deep plan grids and wall face bounds reach the renderer byte for byte.
  *   SEAM      every depth-3/depth-2 boundary agrees cell for cell outside the corner zone;
  *             no doorway opens into a wall; recorded one-cell niches only at corners.
- *   LAMPS     lit/dim circuits; dead rooms are intended. No lamp on a wall or under a header.
+ *   LAMPS     fluorescent fixtures are placed away from walls and door headers.
  *   VISIBLE   rendering, collapsing an off-frustum region, rebuilding the window and
  *             re-baking leaves the visible buffer byte-identical (and the plan did change).
  *   TOUR      a tour still is pixel-identical with and without the quantum layer.
@@ -98,28 +97,26 @@ function renderStill(L, pose, size) {
 function chunkHash(L, cx, cz) {
   const ci = L.chunkInfo(cx, cz);
   const h = crypto.createHash('sha256');
-  for (const key of ['solid', 'lamp', 'vari', 'ce', 'fl', 'flGx', 'flGz', 'ceGx', 'ceGz', 'segN', 'seg', 'segLean', 'dark']) {
+  for (const key of ['solid', 'lamp', 'vari', 'tint', 'ce', 'fl', 'flGx', 'flGz', 'ceGx', 'ceGz', 'segN', 'seg', 'segLean']) {
     h.update(Buffer.from(ci[key].buffer, ci[key].byteOffset, ci[key].byteLength));
   }
   return h.digest('hex');
 }
 const DEEP = [
   [5, 4], [5, 6], [8, 5], [9, 8], [12, 4], [5, 9], [-3, 5], [-5, 4],
-  // This Area is rare and no longer present in the nearby fixed positions.
   [21, 5], [18, 5], [19, 5],
-  // Double-skin core and wing cover bounded faces without a material override.
   [16, 7], [8, 9],
 ];
 
-/* ---------- LANDMARK ---------- */
-section('LANDMARK  the ordinary prearm path replaces an already-baked shell before entry');
+/* ---------- PREARM ---------- */
+section('PREARM  a prepared deep plan replaces an already-baked shell before entry');
 {
   const L = load(), sys = wire(L, SEEDS[0]), id = '-3,0', cx = -3, cz = 0;
   L.focus(-26, 10.5);                 // the real guard-band focus can cache its neighbours
   settle(L);
-  const shaftX = -41.5, shaftZ = 4.5;
+  const x = cx * 16 + 8, z = cz * 16 + 8;
   ok('guard bake cached a diagnostic shell but cannot mark it ready for prewarm',
-    !L.chunkInfo(cx, cz).quantum && L.baked(shaftX, shaftZ) && !L.isBaked(cx, cz));
+    !L.chunkInfo(cx, cz).quantum && L.baked(x, z) && !L.isBaked(cx, cz));
   const armed = sys.prearm(cx, cz, 100);
   const needsCopy = L.prefetch(cx, cz);
   L.previewChunk(cx, cz);
@@ -129,53 +126,22 @@ section('LANDMARK  the ordinary prearm path replaces an already-baked shell befo
   // world.js queues this same refresh when prefetch reports an in-window replacement.
   const copied = needsCopy && L.refreshChunk(cx, cz);
   ok('prearm schedules geometry even when Q adopts without a changed event',
-    armed && adopted && copied && L.chunkInfo(cx, cz).quantum.hash === plan.hash &&
-    L.floorAt(shaftX, shaftZ) === -8.2 && L.ceilAt(-34.5, 10.5) === 3.2 && !L.isBaked(cx, cz));
+    armed && adopted && copied && L.chunkInfo(cx, cz).quantum?.hash === plan.hash && !L.isBaked(cx, cz));
 
-  const up = L.probeRay(-40.7, 1.6, 10.5, 0, 1, 0);
-  const cap = L.probeRay(shaftX, 1.6, 5.015, 0, -1, 0);
-  const over = !L.segBlocks(shaftX, 1.6, 5.6, shaftX, 1.6, 4.5);
-  const capBlocks = L.segBlocks(shaftX, 1.6, 5.015, shaftX, 0.1, 5.015) &&
-    !L.visible3(shaftX, 1.6, 5.015, shaftX, 0.1, 5.015);
-  const south = L.segPush(shaftX, 5.25, 0.3), west = L.segPush(-43.27, 4.25, 0.3);
-  ok('before baking, the screen, overhead planks and guard are physically represented',
-    up.material === 'planks' && Math.abs(up.t - 1.87) < 1e-4 &&
-    L.probeRay(-34.5, 1.6, 10.5, -1, 0.12, 0).material === 'partition' &&
-    cap.material === 'coping' && over && capBlocks && south[1] > 5.365 && west[0] < -43.47);
-  ok('the adopted landmark bakes instead of reviving its shell',
+  ok('the adopted plan bakes instead of reviving its shell',
     L.prebakeStep(cx, cz, 1e9) && L.isBaked(cx, cz) && L.chunkInfo(cx, cz).quantum.hash === plan.hash);
-
-  const model = wire(load(), SEEDS[0]), region = model.prepare(cx, cz, 0);
-  const hashes = new Set(), arrangements = new Set();
-  const doors = '14,9;14,10;9,9;9,10;3,6;4,6';
-  let valid = true;
-  for (let k = 0; k < region.K; k++) {
-    region.lastK = k;
-    const layout = model.layout(id), verified = model.verify(id);
-    hashes.add(layout.hash);
-    arrangements.add(layout.landmark.variant);
-    valid &&= verified.components === 1 && verified.border.length === 0 &&
-      layout.maxFaces <= 24 && layout.doors.every(({ lx, lz }) => !layout.solid[lz * 16 + lx]) &&
-      layout.doors.map(({ lx, lz }) => lx + ',' + lz).join(';') === doors;
-  }
-  ok('all six complete arrangements keep the same entry cells, seam and face budget',
-    valid && hashes.size === 6 && arrangements.size === 6);
 }
-if (process.argv.includes('--landmark')) process.exit(fail ? 1 : 0);
 
 /* ---------- CUTOVER ---------- */
-section('CUTOVER  orthogonal sections, finishes and fixtures copy byte for byte');
+section('CUTOVER  plan geometry and fixtures copy byte for byte');
 {
-  const materialNames = ['concrete', 'coping', 'fascia', 'planks', 'skirting', 'siding', 'blueSiding',
-    'roof', 'door', 'brass', 'glass', 'frost', 'gallery', 'partition', 'uprightDoor',
-    'brick', 'poolTile', 'clinicWall', 'redFrost', 'greenFrost'];
   const grids = {
     solid: 'solid', ce: 'ceil', ceGx: 'ceilGx', ceGz: 'ceilGz', fl: 'fl', flGx: 'flGx', flGz: 'flGz',
-    vari: 'vari', tint: 'tint', uv: 'uv', dark: 'dark', lamp: 'lamp',
+    tint: 'tint', lamp: 'lamp',
   };
-  let checked = 0, shell = 0, solid = 0, metadata = 0, negative = 0, ramps = 0, tint = 0, uv = 0, dark = 0, lit = 0;
-  let segments = 0, bounded = 0, materials = 0, wallpaper = 0, badSegments = 0, maxPerCell = 0;
-  let onWall = 0, underHeader = 0, darkEmitters = 0, deadHousings = 0;
+  let checked = 0, shell = 0, solid = 0, metadata = 0, nonClassic = 0;
+  let segments = 0, bounded = 0, badSegments = 0, maxPerCell = 0;
+  let onWall = 0, underHeader = 0, lit = 0;
   const mismatches = Object.fromEntries(Object.keys(grids).map((k) => [k, 0]));
   for (const seed of SEEDS) {
     const L = load();
@@ -190,9 +156,9 @@ section('CUTOVER  orthogonal sections, finishes and fixtures copy byte for byte'
         const ci = L.chunkInfo(cx, cz);
         checked++;
         if (ci.kind !== 'quantum' || !ci.quantum || !plan) { shell++; continue; }
-        if (ci.mood !== plan.mood || ci.quantum.area !== plan.area || ci.quantum.hash !== plan.hash ||
+        if (ci.mood !== plan.mood || ci.quantum.hash !== plan.hash ||
           ci.quantum.skeleton !== plan.skeleton || ci.quantum.recallTier !== plan.recallTier ||
-          ci.quantum.recallLoss !== plan.recallLoss || JSON.stringify(ci.quantum.echo) !== JSON.stringify(plan.echo)) metadata++;
+          ci.quantum.recallLoss !== plan.recallLoss) metadata++;
         for (const [chunkKey, planKey] of Object.entries(grids)) {
           const a = ci[chunkKey], b = plan[planKey];
           if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b) ||
@@ -202,81 +168,46 @@ section('CUTOVER  orthogonal sections, finishes and fixtures copy byte for byte'
         }
         const doors = new Set(plan.doors.map(({ lx, lz }) => lz * 16 + lx));
         const slots = new Uint8Array(256), boundedSlots = new Uint8Array(256);
-        // Walk the order actually written into each cell; duplicate endpoints
-        // can still carry distinct heights, materials, or both.
+        // Walk the order actually written into each cell; duplicate endpoints can carry distinct heights.
         for (const s of plan.segs) {
-          const authored = s.y0 !== undefined && s.y0 !== -1 || !!s.material;
-          const mat = s.material ? materialNames.indexOf(s.material) + 1 : 0;
+          const authored = s.y0 !== undefined && s.y0 !== -1;
           for (const i of s.cells) {
             const slot = slots[i]++, o = i * 96 + slot * 4, x = i % 16, z = i / 16 | 0;
             segments++;
-            if (authored) { bounded++; boundedSlots[i]++; if (mat) materials++; else wallpaper++; }
+            if (authored) { bounded++; boundedSlots[i]++; }
             if (slot >= ci.segN[i] ||
               ci.seg[o] !== Math.fround(s.ax - x) || ci.seg[o + 1] !== Math.fround(s.az - z) ||
               ci.seg[o + 2] !== Math.fround(s.bx - x) || ci.seg[o + 3] !== Math.fround(s.bz - z) ||
               ci.segLean[o] !== Math.fround(authored ? s.y0 : -1) ||
               ci.segLean[o + 1] !== Math.fround(authored ? s.y1 : -1) ||
               ci.segLean[o + 2] !== Math.fround(authored ? s.kx || 0 : -1) ||
-              ci.segLean[o + 3] !== Math.fround(authored ? s.kz || 0 : -1) ||
-              (ci.segMat?.[o >> 2] ?? 0) !== mat || (s.material && !mat)) badSegments++;
+              ci.segLean[o + 3] !== Math.fround(authored ? s.kz || 0 : -1)) badSegments++;
           }
         }
         for (let i = 0; i < 256; i++) {
-          const lamp = ci.lamp[i], emitter = lamp === 1 || lamp === 3 || lamp === 4;
-          solid += ci.solid[i]; negative += ci.fl[i] < 0; ramps += !!(ci.flGx[i] || ci.flGz[i]);
-          tint += !!ci.tint?.[i]; uv += !!ci.uv?.[i]; dark += !!ci.dark[i]; lit += emitter;
+          const lamp = ci.lamp[i];
+          solid += ci.solid[i]; nonClassic += ci.vari[i] !== 0;
+          lit += lamp === 1 || lamp === 3;
           maxPerCell = Math.max(maxPerCell, ci.segN[i]);
           if (ci.segN[i] !== slots[i] || (ci.boundedN?.[i] ?? 0) !== boundedSlots[i]) badSegments++;
           if (lamp && ci.segN[i]) onWall++;
           if (lamp && doors.has(i)) underHeader++;
-          if (emitter && ci.dark[i]) darkEmitters++;
-          if (lamp === 2 && ci.dark[i]) deadHousings++;
         }
       }
     }
   }
   ok('every sampled eigenlayout is a quantum chunk with no solid-cell shell', checked > 0 && shell === 0 && solid === 0,
     `${checked} layouts, ${shell} shells, ${solid} solid cells`);
-  ok('all plan grids and mood/Area metadata copy exactly',
-    Object.values(mismatches).every((n) => n === 0) && metadata === 0 &&
-      negative > 0 && ramps > 0 && tint > 0 && uv > 0 && dark > 0 && lit > 0,
-    `${Object.entries(mismatches).map(([k, n]) => `${k}=${n}`).join(' ')}, metadata=${metadata}; ` +
-    `${negative} sunken, ${ramps} ramp, ${tint} tinted, ${uv} UV-glitched, ${dark} dark, ${lit} lit cells`);
-  ok('every face, height and material reaches its exact Float32/byte renderer slot',
-    badSegments === 0 && maxPerCell <= 24 && materials > 0 && wallpaper > 0,
-    `${segments} copies, ${bounded} bounded (${materials} material, ${wallpaper} wallpaper), ` +
-    `${badSegments} mismatches, max ${maxPerCell}/cell`);
-  ok('fixtures avoid walls and headers; dark pockets allow only dead housings',
-    onWall === 0 && underHeader === 0 && darkEmitters === 0 && deadHousings > 0,
-    `${onWall} on walls, ${underHeader} under headers, ${darkEmitters} glowing and ${deadHousings} dead in darkness`);
+  ok('all plan grids and metadata copy exactly, with classic textures',
+    Object.values(mismatches).every((n) => n === 0) && metadata === 0 && nonClassic === 0,
+    `${Object.entries(mismatches).map(([k, n]) => `${k}=${n}`).join(' ')}, metadata=${metadata}, nonclassic=${nonClassic}`);
+  ok('every face and height reaches its exact Float32/byte renderer slot',
+    segments > 0 && badSegments === 0 && maxPerCell <= 24,
+    `${segments} copies, ${bounded} bounded, ${badSegments} mismatches, max ${maxPerCell}/cell`);
+  ok('fluorescent fixtures avoid walls and headers',
+    lit > 0 && onWall === 0 && underHeader === 0,
+    `${lit} emitters, ${onWall} on walls, ${underHeader} under headers`);
 
-  const L = load(), sys = wire(L, SEEDS[0]), candidates = {};
-  // Extend south into the back-theme neighbourhood for a dark Area.
-  for (let cz = 5; cz < 19 && !(candidates.common && candidates.dark); cz++) {
-    for (let cx = 7; cx < 20 && !(candidates.common && candidates.dark); cx++) {
-      const r = sys.prepare(cx, cz, 0);
-      r.lastK = 0;
-      const p = sys.layout(r.id);
-      if ((p.area === 'common' || p.area === 'dark') && !candidates[p.area]) candidates[p.area] = { cx, cz, p };
-    }
-  }
-  const light = {};
-  for (const [area, { cx, cz, p }] of Object.entries(candidates)) {
-    const walls = new Set(p.segs.flatMap((s) => s.cells));
-    L.focus(cx * 16 + 8, cz * 16 + 8);
-    settle(L);
-    let n = 0, sum = 0;
-    for (let z = 3; z < 13; z++) for (let x = 3; x < 13; x++) {
-      const i = z * 16 + x;
-      if (walls.has(i) || p.dark[i] !== +(area === 'dark')) continue;
-      sum += L.lightAt(cx * 16 + x + 0.5, cz * 16 + z + 0.5); n++;
-    }
-    light[area] = { n, mean: sum / n, baked: L.isBaked(cx, cz) };
-  }
-  ok('baked floor light in a dark pocket is less than half the lit common bay',
-    light.dark?.baked && light.common?.baked && light.dark.n >= 20 && light.common.n >= 20 &&
-      light.dark.mean < 0.5 * light.common.mean,
-    Object.entries(light).map(([a, v]) => `${a} ${v.mean.toFixed(4)} (${v.n} cells)`).join(', '));
   // A level view should use the column path without overflowing its event budget.
   {
     const L2 = load(), s2 = wire(L2, SEEDS[0]);
@@ -531,124 +462,6 @@ section('VIEWSTRESS  20 off-frustum collapses leave the visible frame byte-ident
   }
   ok('20 off-frustum collapses leave the visible still byte-identical', changed === 0 && tried === 20,
     same + '/' + tried + ' identical, ' + changed + ' changed');
-}
-
-/* ---------- FURNITURE ---------- */
-section('FURNITURE  props are wired into the window, collide, and never move while visible');
-{
-  const L = load(), sys = wire(L, SEEDS[0]);
-  // A concrete deep plan that carries furniture, taken through the real model.
-  let chosen = null;
-  for (let cz = 3; cz <= 10 && !chosen; cz++) for (let cx = 3; cx <= 10 && !chosen; cx++) {
-    const r = sys.prepare(cx, cz, 0);
-    if (!r) continue;
-    sys.measure(r.id, 0, null);
-    const plan = sys.layout(r.id);
-    if (plan && plan.props && plan.props.length) chosen = { cx, cz, plan, prop: plan.props[0] };
-  }
-  ok('a deep plan carries furniture', !!chosen, chosen ? chosen.cx + ',' + chosen.cz + ': ' + chosen.plan.props.map((p) => p.kind).join(', ') : 'none');
-  if (chosen) {
-    const pose = { x: chosen.cx * 16 + 8, z: chosen.cz * 16 + 8, ey: 1.6, yaw: 0, pitch: 0 };
-    const firstView = sys.view({ x: pose.x, z: pose.z, ey: pose.ey, yaw: 0, pitch: 0, w: 1440, h: 900 }, 0);
-    for (const c of firstView.changed) {
-      const [cx, cz] = c.id.split(',').map(Number);
-      L.invalidate(cx, cz);
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) L.invalidateBake(cx + dx, cz + dz);
-    }
-    L.refresh();
-    L.focus(pose.x, pose.z);
-    settle(L);
-    const wp = L.windowProps();
-    ok('the render window carries prop boxes', wp.count > 0, wp.count + ' boxes, mats ' + wp.mats.join(','));
-    // The column and per-pixel paths agree at a pose through furniture.
-    const size = { w: 520, h: 325, kf: 0.5 * Math.sqrt(520 * 325) / Math.tan(37 * DEG) / 520 };
-    L.setRotation(0, 0, 0);
-    const M = Float64Array.from(L.R);
-    const Ta = L.makeTarget(size.w, size.h), Tb = L.makeTarget(size.w, size.h);
-    L.render(Ta, [pose.x, pose.ey, pose.z], M, 0, size.h, size.kf);
-    L.renderPixels(Tb, [pose.x, pose.ey, pose.z], M, 0, size.h, size.kf);
-    const A = new Uint32Array(Ta.img.data.buffer), B = new Uint32Array(Tb.img.data.buffer);
-    let diff = 0;
-    for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) diff++;
-    ok('the two render paths agree with furniture in view', diff <= 8, diff + ' of ' + A.length + ' pixels');
-    // Collision: a body at the anchor of an above-floor box is pushed out, not admitted.
-    const prop = chosen.prop;
-    const box = prop.boxes.reduce((a, b) => ((b.y1 - b.y0) * b.hx * b.hz > (a.y1 - a.y0) * a.hx * a.hz ? b : a), prop.boxes[0]);
-    const yMid = Math.max(box.y0, Math.min(box.y1, 0.9));
-    const ca = Math.cos(prop.yaw), sa = Math.sin(prop.yaw);
-    const qx = box.lx - box.kx * yMid, qz = box.lz - box.kz * yMid;
-    const wx = chosen.cx * 16 + prop.x + ca * qx - sa * qz;
-    const wz = chosen.cz * 16 + prop.z + sa * qx + ca * qz;
-    const pushed = L.segPush(wx, wz, 0.3);
-    ok('a prop footprint pushes the body out', Math.hypot(pushed[0] - wx, pushed[1] - wz) > 0.15 || pushed[2] === 1,
-      'moved ' + Math.hypot(pushed[0] - wx, pushed[1] - wz).toFixed(2) + ' m');
-    ok('depth <= 2 still has no props', (() => {
-      for (let cz = -2; cz <= 3; cz++) for (let cx = -2; cx <= 4; cx++) if (L.chunkInfo(cx, cz).props) return false;
-      return true;
-    })(), 'core/ring/guard');
-    // No visible mutation: collapse 20 off-frustum regions with the prop in view.
-    const base = renderStill(L, pose, STILL);
-    const beforeProps = JSON.stringify(L.chunkInfo(chosen.cx, chosen.cz).props);
-    const observed = new Set(firstView.observed);
-    // A collapse whose chunk shares a bake neighbourhood with a visible chunk can legitimately
-    // move that chunk's light (the site's bake radius is one chunk). Keep the furniture
-    // immutability sweep to regions outside that radius; VIEWSTRESS owns the 20/20 near case.
-    const behind = [];
-    for (let cz = chosen.cz - 5; cz <= chosen.cz + 5; cz++) for (let cx = chosen.cx - 5; cx <= chosen.cx + 5; cx++) {
-      if (Arch.level0.depthAt(cx, cz) < 3) continue;
-      const id = cx + ',' + cz;
-      if (observed.has(id)) continue;
-      let near = false;
-      for (const oid of observed) {
-        const [ox, oz] = oid.split(',').map(Number);
-        if (Math.max(Math.abs(ox - cx), Math.abs(oz - cz)) <= 2) { near = true; break; }
-      }
-      if (!near) behind.push([cx, cz, id]);
-    }
-    let same = 0, changed = 0, tried = 0;
-    for (let i = 0; i < 20 && i < behind.length; i++) {
-      const [cx, cz, id] = behind[i];
-      sys.prepare(cx, cz, 1000 + i * 500);
-      const k = sys.measure(id, 1000 + i * 500, null);
-      if (k === null) continue;
-      tried++;
-      L.invalidate(cx, cz);
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) L.invalidateBake(cx + dx, cz + dz);
-      L.refresh();
-      settle(L);
-      if (renderStill(L, pose, STILL) === base) same++; else changed++;
-    }
-    ok('20/20 off-frustum collapses leave a furniture view identical', tried === 20 && changed === 0,
-      same + '/' + tried + ' identical, ' + changed + ' changed');
-    ok('the visible prop list never mutated', JSON.stringify(L.chunkInfo(chosen.cx, chosen.cz).props) === beforeProps, '');
-  }
-}
-
-/* ---------- DEADEND ---------- */
-section('DEADEND  deep drawing anchors point at actual wall faces');
-{
-  const seed = 20261109, L = load();
-  L.setSeed(seed, true);
-  const sys = wire(L, seed), S = L.CS;
-  const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-  let found = 0, invalid = 0;
-  for (const [i, [cx, cz]] of DEEP.slice(0, 6).entries()) {
-    const x0 = cx * S, z0 = cz * S, x = x0 + S / 2, z = z0 + S / 2;
-    observe(L, sys, { x, z }, i * 50, true);
-    L.focus(x, z);
-    settle(L);
-    for (let dz = 0; dz < S; dz++) for (let dx = 0; dx < S; dx++) {
-      const ex = x0 + dx + 0.5, ez = z0 + dz + 0.5;
-      const end = L.deadEndAt(ex, ez);
-      if (!end) continue;
-      found++;
-      const [vx, vz] = dirs[end.k];
-      const { hit, t } = L.probeRay(ex, 1.2, ez, vx, 0, vz);
-      if (hit !== 3 || t > 1) invalid++;
-    }
-  }
-  ok('deep chunks have dead ends', found >= 3, found + ' found in six chunks');
-  ok('each dead-end face is a real wall within 1 m', invalid === 0, invalid + '/' + found + ' invalid');
 }
 
 /* ---------- COST ---------- */
