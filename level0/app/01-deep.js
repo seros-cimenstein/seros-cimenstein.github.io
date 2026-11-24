@@ -151,6 +151,16 @@
           list.push([dx * dx + dz * dz - 1.5 * ahead, nx, nz]);
         }
       }
+      // A connector here leads into another storey: its twin's window is planned and lit
+      // before the walk can reach the move, the twin chunk itself first of all.
+      const Storeys = window.Arch && window.Arch.level0;
+      const con = Storeys && Storeys.connectorAt ? Storeys.connectorAt(cx, cz, L.seed()) : null;
+      if (con) {
+        for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+          const nx = cx + con.dcx + dx, nz = cz + dz;
+          if (!L.isBaked(nx, nz)) list.push([dx || dz ? 2 + dx * dx + dz * dz : -100, nx, nz]);
+        }
+      }
       list.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
       state.prewarmQ = list.map(([, x, z]) => [x, z]);
       state.prebakeQ = [];

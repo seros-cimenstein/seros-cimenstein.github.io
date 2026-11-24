@@ -236,7 +236,7 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
     for (let cz = -3; cz <= 9; cz++) for (let cx = -3; cx <= 9; cx++) {
       const depth = Arch.level0.depthAt(cx, cz), r = sys.prepare(cx, cz, 0);
       if (!r) continue;
-      const regionGrammars = new Set(), regionTiers = new Set(), regionHashes = new Set(), regionRelief = new Set();
+      const regionGrammars = new Set(), regionTiers = new Set(), regionHashes = new Set(), regionRelief = new Set(), regionFloor = new Set();
       for (let k = 0; k < r.K; k++) {
         r.lastK = k;
         const L = sys.layout(r.id);
@@ -283,19 +283,21 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
           }
           if (k === 0 && (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceil[i] !== 2.6 || L.ceilGx[i] || L.ceilGz[i])) reliefCells++;
         }
-        // The relief belongs to the place: every layout of a region shares it.
-        regionRelief.add(L.relief.join() + '|' + Array.from(L.ceil).join() + '|' + (L.wallRepairs ? '' : Array.from(L.fl).join()));
+        // The relief belongs to the place: every layout of a region shares it (a layout whose
+        // reachability repair laid treads keeps out of the floor comparison).
+        regionRelief.add(L.relief.join() + '|' + Array.from(L.ceil).join());
+        if (!L.wallRepairs) regionFloor.add(Array.from(L.fl).join());
         if (k === 0) {
           modules++;
-          if (!L.relief.some((kind) => /^(steps|ramp|tilt)/.test(kind))) flatFloors++;
-          for (const kind of L.relief) reliefKinds.set(kind.replace('+ceiling', ''), (reliefKinds.get(kind.replace('+ceiling', '')) ?? 0) + 1);
+          if (!L.relief.length) flatFloors++;
+          for (const kind of L.relief) reliefKinds.set(kind, (reliefKinds.get(kind) ?? 0) + 1);
         }
         if (!L.amp || L.amp.length !== 256 || Math.max(...L.amp) < 0.99 ||
           L.amp.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) ampBad++;
         else ampSum += L.amp.reduce((a, v) => a + v, 0);
       }
       if (regionGrammars.size !== 1 || regionHashes.size !== r.K || !recallTiers.every((tier) => regionTiers.has(tier))) memoryBad++;
-      if (regionRelief.size !== 1) placeBad++;
+      if (regionRelief.size !== 1 || regionFloor.size > 1) placeBad++;
     }
   }
   const axis = axisLength / wallLength;
@@ -306,12 +308,13 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
     `${headBad} low cells, ${gradeBad} steep cells`);
   ok('every layout of a region stands on the same relief', placeBad === 0, `${placeBad} regions differ`);
   {
-    // No repetition: all ten kinds occur, none dominates, and plain floor stays common.
+    // No repetition: every kind (three connectors, two rooms) occurs, none dominates, and most
+    // modules stay plain open floor.
     const total = [...reliefKinds.values()].reduce((a, n) => a + n, 0), top = Math.max(...reliefKinds.values());
     const flatShare = flatFloors / modules;
-    ok('relief is varied and sparing: every kind occurs, none over 25%, 30-70% of floors plain',
-      reliefKinds.size === 10 && top / total <= 0.25 && flatShare >= 0.3 && flatShare <= 0.7 && reliefCells > 0,
-      `${reliefKinds.size} kinds, top ${(100 * top / total).toFixed(0)}%, ${(100 * flatShare).toFixed(0)}% plain floors over ${modules} modules`);
+    ok('relief is varied and sparing: every kind occurs, none over 40%, 60-90% of modules plain',
+      reliefKinds.size === Q.RELIEF_KINDS.length && top / total <= 0.4 && flatShare >= 0.6 && flatShare <= 0.9 && reliefCells > 0,
+      `${reliefKinds.size} kinds (${[...reliefKinds].map(([k, n]) => k + ' ' + n).join(', ')}), top ${(100 * top / total).toFixed(0)}%, ${(100 * flatShare).toFixed(0)}% plain over ${modules} modules`);
   }
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
   ok('both grammars occur, every plan has rooms, and only the deep fog tint is used',
@@ -563,7 +566,11 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
         const L = sys.layout(r.id);
         for (const s of L.segs) {
           faces++;
-          if (!(s.len > 0) || s.y0 !== undefined) invalid++;
+          // Every face is a full-height wall but a ladder's rail, run on 1.1 m above the floor
+          // at its head (in the ladder's cell).
+          const c = s.cells[0], rail = s.y0 !== undefined && L.vari && L.vari[c] === 3 &&
+            Math.abs(s.y0 - L.fl[c]) < 1e-9 && Math.abs(s.y1 - s.y0 - 1.1) < 1e-9;
+          if (!(s.len > 0) || s.y0 !== undefined && !rail) invalid++;
           const x0 = Math.min(s.ax, s.bx), x1 = Math.max(s.ax, s.bx), z0 = Math.min(s.az, s.bz), z1 = Math.max(s.az, s.bz);
           const x = Math.floor((x0 + x1) / 2), z = Math.floor((z0 + z1) / 2);
           if (x < 0 || z < 0 || x >= 16 || z >= 16 || s.cells.length !== 1 || s.cells[0] !== z * 16 + x ||
@@ -575,7 +582,7 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
       }
     }
   }
-  ok('all clipped faces are full-height walls with a nonempty footprint',
+  ok('all clipped faces are full-height walls (or a ladder\'s rails) with a nonempty footprint',
     invalid === 0 && faces > 0, `${faces} faces, ${invalid} invalid`);
   ok('faces fit their own cells and vertical faces avoid DDA grid planes',
     attribution === 0 && edgeAligned === 0, `${attribution} ownership errors, ${edgeAligned} grid-plane faces`);

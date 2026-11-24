@@ -54,6 +54,17 @@ function load() {
   if (!win.Level0) throw new Error('render.js did not define window.Level0');
   return win.Level0;
 }
+// Whether a wall face in cell i crosses the fixture panel (cell-local x 0.23–0.77, z 0.03–0.97).
+function fixtureMeetsWall(ci, i) {
+  for (let s = 0; s < ci.segN[i]; s++) {
+    const o = i * 96 + s * 4, ax = ci.seg[o], az = ci.seg[o + 1], bx = ci.seg[o + 2], bz = ci.seg[o + 3];
+    for (let k = 0; k <= 32; k++) {
+      const x = ax + (bx - ax) * k / 32, z = az + (bz - az) * k / 32;
+      if (x > 0.23 && x < 0.77 && z > 0.03 && z < 0.97) return true;
+    }
+  }
+  return false;
+}
 function wire(L, seed) {
   const sys = Q.create({ seed, edgeOf: (cx, cz, side) => L.edgeFor(cx, cz, side), far: 52 });
   L.setPlanSource((cx, cz) => sys.layout(cx + ',' + cz));
@@ -183,13 +194,18 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
               ci.segLean[o + 3] !== Math.fround(authored ? s.kz || 0 : -1)) badSegments++;
           }
         }
+        // Texture variants belong to a connector only (the ladder, a pit, a chimney above it).
+        const con = Arch.level0.connectorAt(cx, cz, seed), conCells = new Set(con ? con.cells.map((c) => c.i) : []);
         for (let i = 0; i < 256; i++) {
           const lamp = ci.lamp[i];
-          solid += ci.solid[i]; nonClassic += ci.vari[i] !== 0;
+          solid += ci.solid[i]; nonClassic += ci.vari[i] !== 0 && !conCells.has(i);
           lit += lamp === 1 || lamp === 3;
           maxPerCell = Math.max(maxPerCell, ci.segN[i]);
           if (ci.segN[i] !== slots[i] || (ci.boundedN?.[i] ?? 0) !== boundedSlots[i]) badSegments++;
-          if (lamp && ci.segN[i]) onWall++;
+          // A fixture's panel (0.54 × 0.94 m, long along z, centred in its cell) meets no wall face.
+          // A connector's rooms are two metres wide, so their lamps may share a cell with a wall
+          // face, never with a fixture; the planner's own lamps keep clear of any face.
+          if (lamp && (conCells.has(i) ? fixtureMeetsWall(ci, i) : ci.segN[i])) onWall++;
         }
       }
     }

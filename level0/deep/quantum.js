@@ -32,10 +32,10 @@
     links.push(install(S));
   }
   for (const link of links) link();
-  const { create, restore, layoutHash, edgeOpenings, camera, boxVisible, eigSym, unitary, CS, NC, DEFAULTS, VERSION } = S;
+  const { create, restore, layoutHash, edgeOpenings, camera, boxVisible, eigSym, unitary, CS, NC, DEFAULTS, VERSION, RELIEF_KINDS } = S;
 
   return {
     create, restore, layoutHash, edgeOpenings, camera, boxVisible, eigSym, unitary,
-    CS, NC, DEFAULTS, VERSION,
+    CS, NC, DEFAULTS, VERSION, RELIEF_KINDS,
   };
 });

@@ -10,6 +10,10 @@
       FOG_LUT, VAR_CARPET, VAR_CEIL } = S;
 
     const CEIL_EVENTS = 32;   // ceiling/floor span events per column (per-cell terraces/room steps)
+    // A sloped plane meets its neighbour to within float32 rounding of its gradient: a step under
+    // SEAM metres is the same surface, so a ray reaching it there hits that floor or ceiling
+    // rather than a hairline face, and a ray rounded past both planes still hits one.
+    const SEAM = 1e-5;
     // Any open cell whose ceiling is not the default sends the window down the ceiling-aware
     // column path. Any floor that is not 0 m sends it to the per-pixel volume path (a floor
     // height makes the closed-form floor distance in the column path wrong, so those windows
@@ -158,6 +162,9 @@
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
             else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
             detail = foot * 64 / Math.max(0.15, -dy / len);
+          } else if (hit === 6 && vv === 3) {
+            // The top of a ladder's rail, standing above the floor at its head.
+            r = 0.34; g = 0.34; b = 0.31; lit = 0.27 + 0.5 * sampleMap(wFloor, hx, hz);
           } else {
             const lk = cell >= 0 && hit !== 6 ? wLamp[cell] : 0;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
@@ -194,6 +201,7 @@
               if (hit === 6) lit *= 0.78;   // a horizontal face without a light fixture
             }
           }
+          if (vv >= 5) lit *= pitFade(vv, ey + dy * t);
         }
         if (tex) {
           // Fade texture contrast once a texel is smaller than a pixel (cheap mip).
@@ -220,6 +228,18 @@
       if (bi > 1023) bi = 1023; else if (bi < 0) bi = 0;
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
     }
+
+    // A pit (texture variant 5) goes dark with depth below its storey's floor, and the shaft over
+    // a hole in a lower storey's ceiling (variant 6) with height above that room's ceiling: no
+    // lamp reaches into either, so you see the edge and then nothing.
+    function pitFade(vv, y) {
+      const f = vv === 5 ? 1 + y / 2.4 : vv === 6 ? 1 - (y - CEIL) / 1.4 : 1;
+      return f > 1 ? 1 : f < 0.04 ? 0.04 : f;
+    }
+    const varAt = (x, z) => {
+      const ix = Math.floor(x), iz = Math.floor(z);
+      return iz >= 0 && ix >= 0 && iz < WW && ix < WW ? wVar[iz * WW + ix] : 0;
+    };
 
     // Wall data at a hit: light sampled just in front of the wall, stain, texture column.
     function wallAt(hx, hz, side, stepX, stepZ, res, i) {
@@ -393,14 +413,35 @@
         lit = litW * (0.8 + 0.28 * vf) * (side === 0 ? 0.93 : 1) * (1 - 0.22 * snW * (1 - vf));
       }
       let r, g, b;
-      if ((hit === 3 && bottom === 0 || hit === 5 && span > 0.35) && yy < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
+      // Every wall face stands on a floor, whatever its height: a storey up or a sunken room
+      // down shades its foot exactly as the ground floor does.
+      if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
       else {
         const i = idx * 3;
         r = tex.mean[0] + (tex.tex[i] - tex.mean[0]) * k;
         g = tex.mean[1] + (tex.tex[i + 1] - tex.mean[1]) * k;
         b = tex.mean[2] + (tex.tex[i + 2] - tex.mean[2]) * k;
       }
-      if ((hit === 3 && bottom === 0 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * yy / 0.35;
+      if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * yy / 0.35;
+      // A short face in the ladder's cell is its rail, run on above the floor at its head: steel.
+      if (hit === 3 && span < 1.5 && varAt(hx, hz) === 3) {
+        r = 0.34; g = 0.34; b = 0.31;
+        lit = (0.3 + 0.6 * sampleMap(wFloor, hx, hz)) * (side === 0 ? 0.93 : 1) * (0.85 + 0.2 * vf);
+      }
+      if (hit >= 4) {
+        // The ladder (variant 3 on the cell above a riser) is painted steel: two rails 0.5 m
+        // apart and a rung every 0.3 m, with a narrow shadow on the wall beside each rail.
+        if (hit === 5 && span > 0.35 && varAt(hx + dx * 1e-3, hz + dz * 1e-3) === 3) {
+          const along = side === 0 ? hz : hx, a = Math.abs(along - Math.floor(along) - 0.5);
+          const rail = a >= 0.2 && a <= 0.25, rung = a < 0.2 && yy > 0.2 && yy % 0.3 < 0.035;
+          if (rail || rung) {
+            r = 0.34; g = 0.34; b = 0.31;
+            lit = litW * (rail ? 1.05 : 0.95) * (side === 0 ? 0.93 : 1);
+          } else if (a > 0.25 && a < 0.28 || a < 0.2 && yy > 0.2 && yy % 0.3 < 0.05) lit *= 0.78;
+        }
+        const vv = varAt(hx - dx * 1e-3, hz - dz * 1e-3);
+        if (vv >= 5) lit *= pitFade(vv, y);
+      }
       const tn = wHasTint ? tintAt(hx, hz) : null;
       const lR = tn ? tn[0] : LAMP_TINT[0], lG = tn ? tn[1] : LAMP_TINT[1], lB = tn ? tn[2] : LAMP_TINT[2];
       if (hit === 4) {
@@ -499,8 +540,14 @@
         const ncx = wHasSlope ? wCeGx[k] : 0, ncz = wHasSlope ? wCeGz[k] : 0;
         const hFarF = planeH(nfl, ngx, ngz, mx, mz, bx, bz), hFarC = planeH(nce, ncx, ncz, mx, mz, bx, bz);
         const yb = ey + dy * leave;
-        if (hFarC < hNearC && yb >= hFarC && yb <= hNearC) { hit = 4; t = leave; bottom = hFarC; top = hNearC; break; }
-        if (hFarF > hNearF && yb >= hNearF && yb <= hFarF) { hit = 5; t = leave; bottom = hNearF; top = hFarF; break; }
+        if (yb >= hFarC) {
+          if (yb <= hNearC && hNearC - hFarC >= SEAM) { hit = 4; t = leave; bottom = hFarC; top = hNearC; break; }
+          hit = 2; t = leave; bottom = fl; top = ce; break;
+        }
+        if (yb <= hFarF) {
+          if (yb >= hNearF && hFarF - hNearF >= SEAM) { hit = 5; t = leave; bottom = hNearF; top = hFarF; break; }
+          hit = 1; t = leave; bottom = fl; top = ce; break;
+        }
         fl = nfl; ce = nce; enter = leave;
       }
       out[0] = hit; out[1] = t; out[2] = bottom; out[3] = top; out[4] = side;
@@ -804,11 +851,16 @@
                 if (leave >= lim) break;
                 const nce = T.ceAfter[k], nfl = T.ceFlAfter[k], y = ey + sy * leave;
                 const nf = T.ceNearF[k], ff = T.ceFarF[k], nc = T.ceNearC[k], fc = T.ceFarC[k];
-                if (fc < nc && y >= fc && y <= nc) {
-                  hit = 4; t = leave; bottom = fc; top = nc; side = T.ceSide[k]; lit = T.ceLit[k]; sn = T.ceSn[k]; u = T.ceU[k]; break;
+                // A ray at or past the far plane here has met a surface: a soffit or riser when
+                // the step is real, else the plane itself (rounding can carry a ray hitting the
+                // ceiling or floor right on the boundary past both spans' plane tests).
+                if (y >= fc) {
+                  if (y <= nc && nc - fc >= SEAM) { hit = 4; t = leave; bottom = fc; top = nc; side = T.ceSide[k]; lit = T.ceLit[k]; sn = T.ceSn[k]; u = T.ceU[k]; break; }
+                  hit = 2; t = leave; break;
                 }
-                if (ff > nf && y >= nf && y <= ff) {
-                  hit = 5; t = leave; bottom = nf; top = ff; side = T.ceSide[k]; lit = T.ceLit[k]; sn = T.ceSn[k]; u = T.ceU[k]; break;
+                if (y <= ff) {
+                  if (y >= nf && ff - nf >= SEAM) { hit = 5; t = leave; bottom = nf; top = ff; side = T.ceSide[k]; lit = T.ceLit[k]; sn = T.ceSn[k]; u = T.ceU[k]; break; }
+                  hit = 1; t = leave; break;
                 }
                 ce = nce; fl = nfl; enter = leave;
                 flgx = T.ceFlGx[k]; flgz = T.ceFlGz[k]; cegx = T.ceCeGx[k]; cegz = T.ceCeGz[k];

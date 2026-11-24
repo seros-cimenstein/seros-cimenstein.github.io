@@ -29,7 +29,8 @@
       const recallTier = r.recallOrder[k];
       const finish = finishOf(depth);
       // The floor and ceiling belong to the place; this layout's walls keep off its ramps.
-      const { fl, flGx, flGz, ceil, ceilGx, ceilGz, clear, walls, kinds } = reliefOf(r);
+      const R = reliefOf(r);
+      const { fl, flGx, flGz, ceil, ceilGx, ceilGz, clear, walls, kinds } = R;
       const onRamp = (p) => {
         for (let z = Math.floor(p.z0); z < Math.ceil(p.z1); z++) for (let x = Math.floor(p.x0); x < Math.ceil(p.x1); x++) {
           if (x >= 0 && z >= 0 && x < CS && z < CS && clear[z * CS + x]) return true;
@@ -60,10 +61,11 @@
       const rect = (a, b, c, d) => turn ? { x0: b, z0: a, x1: d, z1: c } : { x0: a, z0: b, x1: c, z1: d };
       const crosses = (p) => lane && (turn ? p.x0 < lane[1] && p.x1 > lane[0] : p.z0 < lane[1] && p.z1 > lane[0]);
       const bodyHit = (p) => bodyPoint && rectDistanceSq(p, bodyPoint.x, bodyPoint.z) < bodyPoint.r ** 2;
-      // A ramp's own side walls stand on its clear cells; every other partition keeps off them.
-      const place = (p, ramp) => {
-        if (bodyHit(p)) { guardCut++; return; }
-        if (!ramp && (crosses(p) || onRamp(p))) return;
+      // The place's own walls (a connector's, a room's) stand the same in every layout, so the
+      // body can never be inside one; every other partition keeps off their clear cells.
+      const place = (p, own) => {
+        if (!own && bodyHit(p)) { guardCut++; return; }
+        if (!own && (crosses(p) || onRamp(p))) return;
         countFaces(budget, p, 1);
         if (!withinFaceBudget(budget, p, limit)) { countFaces(budget, p, -1); return; }
         slabs.push(p);
@@ -101,7 +103,7 @@
             { x0: a, z0: SE, x1: i, z1: SE + SEAM_T, side });
         }
       }
-      const walk = repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doorCells, guardedCell, budget);
+      const walk = repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doorCells, guardedCell, budget, R.void);
       const mesh = makeFaces(slabs, seams);
       for (let i = 0; i < CS; i++) {
         if (seam.W[i]) doorCells.add(i * CS);
@@ -111,8 +113,20 @@
       }
       const rooms = extractRooms(mesh.segN, doorCells);
       planLights({ lamp, segN: mesh.segN, ceil, fl, turn, r, finish, tier: recallTier, rooms, amp });
+      // A connector fixes its own lamps, the same in both storeys and every layout; a two-cell
+      // fixture of the layout's that it cuts in half goes as a whole.
+      const step = turn ? CS : 1;
+      for (let i = 0; i < NC; i++) {
+        if (R.lamp[i] < 0) continue;
+        if (lamp[i] === 4 && i - step >= 0 && R.lamp[i - step] < 0) lamp[i - step] = 0;
+        else if (lamp[i] && i + step < NC && lamp[i + step] === 4 && R.lamp[i + step] < 0) lamp[i + step] = 0;
+        lamp[i] = R.lamp[i];
+      }
+      // Recall loss dims a module; a connector keeps its storeys' light the same on both sides.
+      const twin = R.connector && R.connector.kind !== 'pits';
       return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp, relief: kinds,
-        mood: finish.mood * (r.recallLoss >= 3 ? 0.85 : 1), recallTier, guardCut,
+        vari: R.vari, conn: R.conn, voidCells: R.void, connector: R.connector ? R.connector.kind : null,
+        mood: finish.mood * (r.recallLoss >= 3 && !twin ? 0.85 : 1), recallTier, guardCut,
         repairs: walk.repairs, pockets: walk.pockets };
     }
 

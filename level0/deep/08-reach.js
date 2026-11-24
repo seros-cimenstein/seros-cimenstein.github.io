@@ -47,7 +47,9 @@
       }
     }
 
-    function repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doors, guardedCell, budget) {
+    // voidCells: cells the proof leaves out, a connector's own inside (reached from its doorway,
+    // proved by the storey check) and pits; its walls can then never be cut.
+    function repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doors, guardedCell, budget, voidCells) {
       // The quarter-metre raster excludes the border line itself. Start just inside
       // a real seam opening, and compare the floor planes at the nodes being crossed.
       const S = WALK_STEP, R = WALK_RADIUS, N = WALK_SIDE, N2 = N * N;
@@ -105,7 +107,7 @@
           const n = j * N + i, dx = x - ix, dz = z - iz;
           const f = fl[c] + dx * flGx[c] + dz * flGz[c];
           height[n] = f;
-          state[n] = ceil[c] + dx * ceilGx[c] + dz * ceilGz[c] - f >= 1.75 &&
+          state[n] = !(voidCells && voidCells[c]) && ceil[c] + dx * ceilGx[c] + dz * ceilGz[c] - f >= 1.75 &&
             flGx[c] ** 2 + flGz[c] ** 2 <= 0.36 ? 1 : 0;
         }
         for (const p of seams) mask(p);

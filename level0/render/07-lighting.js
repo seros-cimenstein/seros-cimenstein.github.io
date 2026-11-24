@@ -347,6 +347,19 @@
           }
         }
       }
+      // A connector (a ramp hall, a ladder shaft) is built the same in two storeys and the jump
+      // between them happens inside it, so its light must come out the same on both sides: its
+      // texels see only its own lamps and take no diffusion or ambient from the storey around.
+      let connGrid = null;
+      if (quantum) {
+        for (let n = 0; n < 9; n++) {
+          const nb = neighbours[n];
+          if (!nb.conn) continue;
+          connGrid ||= new Uint8Array(GW * GW);
+          const ox = (n % 3) * CS, oz = ((n / 3) | 0) * CS;
+          for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) if (nb.conn[z * CS + x]) connGrid[(oz + z) * GW + ox + x] = n + 1;
+        }
+      }
       const gSolid = (x, z) => { const lx = x - gx0, lz = z - gz0; return lx < 0 || lz < 0 || lx >= GW || lz >= GW || grid[lz * GW + lx] === 1; };
       // Skip the per-cell face test when the bake window has no thin walls.
       let gAnySeg = false;
@@ -414,6 +427,12 @@
       const lamps = thinWalls ? bakeLampsNear(ch.cx, ch.cz, PAD + 8, neighbours) : lampsNear(ch.cx, ch.cz, PAD + 8);
       const firstCell = (z0 - gz0) * GW + x0 - gx0;
       const lampBins = thinWalls ? bakeLampBins(lamps, grid, GW, firstCell, PW, x0, z0) : null;
+      const zoneOf = (x, z) => {
+        const lx = Math.floor(x) - gx0, lz = Math.floor(z) - gz0;
+        return lx >= 0 && lz >= 0 && lx < GW && lz < GW ? connGrid[lz * GW + lx] : 0;
+      };
+      const lampZone = thinWalls && connGrid ? new Uint8Array(lamps.length >> 2) : null;
+      if (lampZone) for (let l = 0; l < lamps.length; l += 4) lampZone[l >> 2] = zoneOf(lamps[l], lamps[l + 1]);
       const contact = thinWalls ? bakeContactCells(grid, segGrid, GW, firstCell, PW) : null;
       const open = new Uint8Array(PL * PL), direct = new Float32Array(PL * PL), occl = new Float32Array(PL * PL), amb = new Float32Array(PL * PL);
       if (thinWalls) yield;
@@ -427,9 +446,10 @@
           const flr = gFloorAt(x, z);
           let e = 0;
           if (thinWalls) {
-            const c = (czl - gz0) * GW + cxl - gx0, bin = (czl - z0) * PW + cxl - x0;
+            const c = (czl - gz0) * GW + cxl - gx0, bin = (czl - z0) * PW + cxl - x0, zone = lampZone ? connGrid[c] : 0;
             for (let p = lampBins.start[bin], end = lampBins.start[bin + 1]; p < end; p++) {
               const l = lampBins.ids[p];
+              if (zone && lampZone[l >> 2] !== zone) continue;
               const bx = lamps[l], bz = lamps[l + 1], by = lamps[l + 2];
               const dx = bx - x, dz = bz - z, d2 = dx * dx + dz * dz;
               if (d2 > 64) continue;
@@ -462,6 +482,9 @@
             const bin = (czl - z0) * PW + cxl - x0;
             near = bakeSolidNear(contact.solid[bin], i % LR, j % LR);
             let nearSq = near * near;
+            // A connector texel's contact shadow comes from its own walls only (a sealed
+            // doorway's panel stands outside it in one storey and not in the other).
+            const zone = lampZone ? zoneOf(x, z) : 0;
             for (let p = contact.start[bin], end = contact.start[bin + 1]; p < end; p += 3) {
               const c = contact.slots[p], mx = cxl + contact.slots[p + 1], mz = czl + contact.slots[p + 2];
               for (let s = 0; s < segGrid[c]; s++) {
@@ -469,6 +492,11 @@
                 if (y !== -1 && (y > flr + 0.1 || segLeanData[o + 1] < flr + 0.5)) continue;
                 const ax = segData[o], az = segData[o + 1];
                 const dx = segData[o + 2] - ax, dz = segData[o + 3] - az;
+                if (zone) {
+                  // A face on the connector's edge (the panel's) counts as outside: test 1 cm either side.
+                  const mx2 = mx + ax + dx / 2, mz2 = mz + az + dz / 2, n = 0.01 / (Math.hypot(dx, dz) || 1);
+                  if (zoneOf(mx2 - dz * n, mz2 + dx * n) !== zone || zoneOf(mx2 + dz * n, mz2 - dx * n) !== zone) continue;
+                }
                 const qx = x - mx - ax, qz = z - mz - az, lenSq = dx * dx + dz * dz;
                 const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, (qx * dx + qz * dz) / lenSq));
                 const ex = qx - t * dx, ez = qz - t * dz;
@@ -535,16 +563,20 @@
           }
           if ((j & 2) === 2) yield;
         }
-        // Cache allowed cardinal links and the diffusion divisor for all 40 passes.
+        // Cache allowed cardinal links and the diffusion divisor for all 40 passes. A connector
+        // texel takes nothing from outside its connector (the outside still takes from it).
         links = new Uint8Array(PL * PL);
+        const zoneT = lampZone ? new Uint8Array(PL * PL) : null;
+        if (zoneT) for (let j = 0; j < PL; j++) for (let i = 0; i < PL; i++) zoneT[j * PL + i] = zoneOf(x0 + (i + 0.5) / LR, z0 + (j + 0.5) / LR);
+        const apart = (k, kk) => zoneT && zoneT[k] && zoneT[kk] !== zoneT[k];
         for (let j = 0; j < PL; j++) for (let i = 0; i < PL; i++) {
           const k = j * PL + i;
           if (!open[k]) continue;
           let mask = 0, n = 2;
-          if (i > 0 && open[k - 1] && !(cut[k - 1] & 1)) { mask |= 1; n++; }
-          if (i < PL - 1 && open[k + 1] && !(cut[k] & 1)) { mask |= 2; n++; }
-          if (j > 0 && open[k - PL] && !(cut[k - PL] & 2)) { mask |= 4; n++; }
-          if (j < PL - 1 && open[k + PL] && !(cut[k] & 2)) { mask |= 8; n++; }
+          if (i > 0 && open[k - 1] && !(cut[k - 1] & 1) && !apart(k, k - 1)) { mask |= 1; n++; }
+          if (i < PL - 1 && open[k + 1] && !(cut[k] & 1) && !apart(k, k + 1)) { mask |= 2; n++; }
+          if (j > 0 && open[k - PL] && !(cut[k - PL] & 2) && !apart(k, k - PL)) { mask |= 4; n++; }
+          if (j < PL - 1 && open[k + PL] && !(cut[k] & 2) && !apart(k, k + PL)) { mask |= 8; n++; }
           links[k] = mask | n << 4;
         }
       }

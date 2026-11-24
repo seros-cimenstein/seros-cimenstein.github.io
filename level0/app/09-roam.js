@@ -240,6 +240,55 @@
       if (k >= 1) state.roam.intro = null;
     }
 
+    /* ---------- Storeys ---------- */
+    // Level 0 has storeys above and below (shared/arch.js connectorAt). A ramp hall, a ladder
+    // shaft or a pit room is built cell for cell the same in two storeys, and the walk moves
+    // from one to the other inside it, out of sight of either storey's doorways, so the frame
+    // before and after the move is the same picture.
+    const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
+    const CLIMB = 0.9;   // m/s on a ladder
+    function connectorHere(x, z) {
+      if (!Storeys) return null;
+      const cx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
+      const s = Storeys.connectorAt(cx, cz, L.seed());
+      if (!s) return null;
+      const lx = x - cx * L.CS, lz = z - cz * L.CS;
+      return { s, lx, lz, role: s.role[Math.floor(lz) * L.CS + Math.floor(lx)] };
+    }
+    // In a ladder shaft and in front of its ladder: the ladder's normal (shaft to the hole), the
+    // distance to its face, and the floors at its foot and at its head.
+    function ladderHere(x, z) {
+      const h = connectorHere(x, z);
+      if (!h || !h.s.ladder || h.role !== 2) return null;
+      const { nx, nz, u } = h.s.ladder;
+      const face = u - h.s.local(h.lx, h.lz)[0];
+      const along = (h.lx - h.s.ladder.x) * -nz + (h.lz - h.s.ladder.z) * nx;
+      if (Math.abs(along) > 0.6 || face > 0.8) return null;
+      return { nx, nz, face, bottom: floorAt(x, z), top: floorAt(x + nx * (face + 0.3), z + nz * (face + 0.3)) };
+    }
+    // The move into the other storey: along the chunk x axis by a storey span, and the eye by
+    // a storey's height. A fall into a pit glitches the tape on the way down.
+    function crossStorey() {
+      const h = connectorHere(state.roam.x, state.roam.z);
+      if (!h || !h.role) return;
+      const { s } = h, sw = s.sw, upper = s.map === 1;
+      let go = false;
+      if (sw.type === 'line' && h.role === 4) {
+        const v = s.local(h.lx, h.lz)[1] - sw.at;
+        go = upper ? v > 0.15 : v < -0.15;
+      } else if (sw.type === 'height' && h.role === 2) {
+        go = upper ? state.roam.ey < sw.at - 0.15 : state.roam.ey > sw.at + 0.15;
+      } else if (sw.type === 'fall' && h.role === 3 && upper) go = state.roam.ey < sw.at;
+      if (!go) return;
+      state.roam.x += s.dcx * L.CS;
+      state.roam.ey += s.dy;
+      if (sw.type === 'fall' && !reducedMotion()) { vhs.roll = 7; vhs.rollAge = 0; }
+      // The twin was prewarmed while the walk was in the connector; if its light is not ready
+      // yet, finish it now rather than show a frame of provisional light.
+      const cx = Math.floor(state.roam.x / L.CS), cz = Math.floor(state.roam.z / L.CS);
+      if (!L.isBaked(cx, cz)) L.prebakeStep(cx, cz, 1000);
+    }
+
     function stepRoam(dt) {
       if (held.size && camCaption && !camCaption.hidden) hideRoamHint();
       // The opening glide plays out; a fresh key press cuts it (keydown, dpad).
@@ -257,42 +306,69 @@
       state.roam.vx += (tx - state.roam.vx) * k;
       state.roam.vz += (tz - state.roam.vz) * k;
       if (!held.size && Math.abs(state.roam.vx) + Math.abs(state.roam.vz) < 0.02) state.roam.vx = state.roam.vz = 0;
-      const x0 = state.roam.x, z0 = state.roam.z;
-      if (state.roam.vx || state.roam.vz) {
+      const x0 = state.roam.x, z0 = state.roam.z, feet = state.roam.ey - L.EYE;
+      // On a ladder the push towards it climbs and the push away climbs down; at its head the
+      // push towards it steps off onto the floor above, at its foot the push away walks off.
+      let mvx = state.roam.vx, mvz = state.roam.vz, climb = 0;
+      const lad = ladderHere(x0, z0);
+      if (lad) {
+        const vn = mvx * lad.nx + mvz * lad.nz, atTop = feet >= lad.top - 0.02 && vn > 0;
+        if (!state.roam.climb && vn > 0.1 && !atTop && feet < lad.top - 0.3) state.roam.climb = true;
+        if (state.roam.climb && feet <= lad.bottom + 0.01 && vn <= 0) state.roam.climb = false;
+        if (state.roam.climb) {
+          climb = clamp(vn / 1.6, -1, 1) * CLIMB;
+          if (!atTop) { mvx -= vn * lad.nx; mvz -= vn * lad.nz; }
+        }
+      } else state.roam.climb = false;
+      if (mvx || mvz) {
         // Move, then push the body out of any wall it overlaps. The body is a 0.3 m circle,
         // so it slides along walls and round corners instead of snagging on them.
-        const p = resolveCircle(state.roam.x + state.roam.vx * dt, state.roam.z + state.roam.vz * dt);
+        const p = resolveCircle(state.roam.x + mvx * dt, state.roam.z + mvz * dt);
         // A step higher than 0.35 m is a wall, not a stair, and a continuous ramp is only
         // climbable up to 0.6 m/m; a steeper plane is a wall even though its cells are open.
         // The body also needs 1.7 m of headroom over its footprint at the new position, and a
         // leaning wall it cannot be pushed clear of (its full ankle..head sweep) vetoes the move
-        // instead of letting the body tunnel through the overhang.
-        const rise = floorAt(p[0], p[1]) - floorAt(state.roam.x, state.roam.z);
+        // instead of letting the body tunnel through the overhang. On a ladder the rise counts
+        // from the feet.
+        const rise = floorAt(p[0], p[1]) - (state.roam.climb ? feet : floorAt(state.roam.x, state.roam.z));
         const climbable = rise <= STEP_UP && !(rise > 0.02 && L.floorSlope(p[0], p[1]) > WALK_GRADE);
         const fits = headroomOK(p[0], p[1]) || !headroomOK(state.roam.x, state.roam.z);
         if (climbable && fits && (!p[2] || state.roam.segOverlap)) {
+          // Walking over the head of a ladder takes hold of it instead of dropping down the shaft.
+          const into = !state.roam.climb && ladderHere(p[0], p[1]);
+          if (into && feet > into.bottom + STEP_UP && mvx * into.nx + mvz * into.nz < 0) state.roam.climb = true;
           state.roam.x = p[0]; state.roam.z = p[1];
           state.roam.segOverlap = p[2];
         }
       }
-      // The eye rides the floor plane. A drop deeper than a step is a fall: gravity, then a
-      // landing exactly on the floor; a ramp is followed by the easing so it stays smooth.
-      const target = floorAt(state.roam.x, state.roam.z) + L.EYE;
       let impact = 0;
-      // A fall, once started, keeps its speed until the floor: the landing is a real impact.
-      if (target < state.roam.ey - 0.3 || (state.roam.vy < 0 && target < state.roam.ey)) {
-        state.roam.vy -= 9.8 * dt;
-        state.roam.ey += state.roam.vy * dt;
-        if (state.roam.ey <= target) { state.roam.ey = target; impact = Math.max(0, -state.roam.vy); state.roam.vy = 0; }
-      } else {
+      if (state.roam.climb) {
+        const on = ladderHere(state.roam.x, state.roam.z);
         state.roam.vy = 0;
-        const ease = target < state.roam.ey ? 12 : 18;
-        state.roam.ey += (target - state.roam.ey) * Math.min(1, dt * ease);
-        if (Math.abs(target - state.roam.ey) < 0.002) state.roam.ey = target;
+        if (on) state.roam.ey = clamp(state.roam.ey + climb * dt, on.bottom + L.EYE, on.top + L.EYE);
+        else state.roam.climb = false;   // stepped off at the head (or the side: then a fall)
+      } else {
+        // The eye rides the floor plane. A drop deeper than a step is a fall: gravity, then a
+        // landing exactly on the floor; a ramp is followed by the easing so it stays smooth.
+        const target = floorAt(state.roam.x, state.roam.z) + L.EYE;
+        // A fall, once started, keeps its speed until the floor: the landing is a real impact.
+        if (target < state.roam.ey - 0.3 || (state.roam.vy < 0 && target < state.roam.ey)) {
+          state.roam.vy -= 9.8 * dt;
+          state.roam.ey += state.roam.vy * dt;
+          if (state.roam.ey <= target) { state.roam.ey = target; impact = Math.max(0, -state.roam.vy); state.roam.vy = 0; }
+        } else {
+          state.roam.vy = 0;
+          const ease = target < state.roam.ey ? 12 : 18;
+          state.roam.ey += (target - state.roam.ey) * Math.min(1, dt * ease);
+          if (Math.abs(target - state.roam.ey) < 0.002) state.roam.ey = target;
+        }
       }
+      const sx0 = state.roam.x;
+      crossStorey();
+      const shifted = state.roam.x - sx0;
       // The body walks the distance actually covered: pushing into a wall takes no steps, and
       // the collision's push-out cannot add any.
-      const dx = state.roam.x - x0, dz = state.roam.z - z0;
+      const dx = state.roam.x - shifted - x0, dz = state.roam.z - z0;
       gaitIn.dt = dt;
       gaitIn.moved = Math.min(Math.hypot(dx, dz), Math.hypot(state.roam.vx, state.roam.vz) * dt);
       gaitIn.fwd = (dx * sy + dz * cy) / dt;

@@ -11,14 +11,16 @@ const visitRect = (x0, z0, x1, z1, visit) => {
   }
 };
 
+// A connector's inside and its pits (plan.voidCells) join two storeys; the storey check walks
+// them across both, so a single storey's flood leaves them out.
 function checkReachability(plan) {
   const free = new Uint8Array(SIZE), floor = new Float64Array(SIZE);
-  const { fl, flGx, flGz, ceil, ceilGx, ceilGz } = plan;
+  const { fl, flGx, flGz, ceil, ceilGx, ceilGz } = plan, voidCells = plan.voidCells;
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
     const x = i * STEP, z = j * STEP, xx = clampCell(x), zz = clampCell(z), c = zz * 16 + xx, n = j * SIDE + i;
     const f = fl[c] + flGx[c] * (x - xx) + flGz[c] * (z - zz);
     floor[n] = f;
-    free[n] = +(ceil[c] + ceilGx[c] * (x - xx) + ceilGz[c] * (z - zz) - f >= 1.75 &&
+    free[n] = +(!(voidCells && voidCells[c]) && ceil[c] + ceilGx[c] * (x - xx) + ceilGz[c] * (z - zz) - f >= 1.75 &&
       Math.hypot(flGx[c], flGz[c]) <= 0.6);
   }
   const r2 = RADIUS ** 2 - 1e-9;

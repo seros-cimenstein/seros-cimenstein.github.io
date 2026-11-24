@@ -165,8 +165,18 @@
 
   /* ---------- Level 0: 16 m chunks around the tour core, and the deep seam contract ---------- */
   const CS = 16;
+  // Storeys: the deep level has floors above and below the tour's. Storey s is the same endless
+  // plane shifted s * STOREY_SPAN chunks along x in engine coordinates, so the chunk store, the
+  // quantum regions, the light bakes and the 5 x 5 window need no extra dimension. A storey stands
+  // STOREY_H above the one below it. Storey 0 holds the tour; every other storey is deep
+  // everywhere, at its physical position's depth (never under 3), so finishes and fog agree
+  // between two storeys at one physical place.
+  const STOREY_SPAN = 4096, STOREY_H = 3.5, STOREY_LO = -3, STOREY_HI = 3;
+  const storeyOf = (cx) => Math.round(cx / STOREY_SPAN);
+  const coreDepth = (cx, cz) => Math.max(0, -cx, cx - 2, -cz, cz - 1);
   function depthAt(cx, cz) {
-    return Math.max(0, -cx, cx - 2, -cz, cz - 1);
+    const s = storeyOf(cx);
+    return s ? Math.max(3, coreDepth(cx - s * STOREY_SPAN, cz)) : coreDepth(cx, cz);
   }
 
   // Bays: a building's room grid, world-aligned per building (one pitch for the whole cluster,
@@ -236,11 +246,309 @@
     return true;
   }
 
+  /* ---------- Level 0 connectors: the ways between two storeys ---------- */
+  // A connector joins storey l (lower) and l + 1 (upper) at one physical module. Both storeys'
+  // plans stamp the same cells, walls and lamps inside its footprint (the lower storey sees them
+  // STOREY_H higher, in its own frame); each opens only its own doorway and seals the other's.
+  // The jump between the two storeys happens deep inside, where no doorway can be seen: on the
+  // ramp hall's turning landing, or in the ladder shaft between the two floors. A pit room is
+  // the one way that is not seamless: you fall through the floor, the tape glitches and you land
+  // below, under a ceiling with holes in it; a two-way connector is always within three modules.
+  // Templates are in local cells (u across [0, W), v across [0, D)), heights in the upper
+  // storey's frame. A cell's floor and ceiling are planes a + bu * u + bv * v; maps: 1 upper,
+  // 2 lower, 3 both. Cells of one group are open to each other, linked groups too; every other
+  // edge of the footprint is a 0.45 m wall, except the doorway of the storey being stamped.
+  const CEIL0 = 2.6, WALL0 = 0.45, RAIL_H = 1.1;
+  const PAIR_ODDS = 120;                 // per mille of the modules that can host a pair
+  const linkKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  const template = (W, D, voidAll = true) =>
+    ({ W, D, cells: new Map(), links: new Set(), doors: [], walls: 3, voidAll, sw: null, ladder: null });
+  function area(t, g, u0, v0, u1, v1, o = {}) {
+    const fl = o.fl || [0, 0, 0], ce = o.ce || [fl[0] + CEIL0, fl[1], fl[2]];
+    for (let v = v0; v < v1; v++) for (let u = u0; u < u1; u++) {
+      t.cells.set(u * 64 + v, { u, v, g, fl, ce, maps: o.maps || 3, role: o.role || 1, vari: o.vari || 0,
+        lamp: o.lamp !== undefined ? o.lamp : t.voidAll ? 0 : undefined,
+        void: o.void !== undefined ? o.void : t.voidAll ? 3 : 0 });
+    }
+  }
+  const link = (t, ...groups) => { for (let i = 1; i < groups.length; i++) t.links.add(linkKey(groups[i - 1], groups[i])); };
+  const lampCode = (rand) => { const p = rand(); return p < 0.7 ? 1 : p < 0.9 ? 3 : 2; };
+  const setLamp = (t, u, v, code) => { const c = t.cells.get(u * 64 + v); if (c) c.lamp = code; };
+
+  // A ramp hall: two seven-metre flights at 1 in 4 either side of a turning landing. Each end
+  // landing is reached from a side passage whose doorway faces back along the flight, so no
+  // line of sight from the landing leaves the hall. The jump is the line between the two
+  // flights' halves of the landing.
+  function rampHall(rand) {
+    const H = STOREY_H, lt = 3, run = 7, w = 3, g = H / 2 / run;
+    const W = lt + run + 2, D = 4 + 2 * w, t = template(W, D);
+    const a = 2, b = 2 + w, c = 2 + 2 * w;
+    area(t, 'PT', 0, 0, lt, a);
+    area(t, 'T', 0, a, lt, b);
+    area(t, 'F1', lt, a, lt + run, b, { fl: [g * lt, -g, 0] });
+    area(t, 'M', lt + run, a, W, c, { fl: [-H / 2, 0, 0], role: 4 });
+    area(t, 'F2', lt, b, lt + run, c, { fl: [-H - g * lt, g, 0] });
+    area(t, 'X', 0, b, lt, c, { fl: [-H, 0, 0] });
+    area(t, 'PX', 0, c, lt, D, { fl: [-H, 0, 0] });
+    link(t, 'PT', 'T', 'F1', 'M', 'F2', 'X', 'PX');
+    t.doors.push({ line: 'u', at: lt, from: 0, to: a, map: 1 }, { line: 'u', at: lt, from: c, to: D, map: 2 });
+    for (const [u, v] of [[1, a + 1], [lt + 3, a + 1], [lt + run + (rand() < 0.5 ? 0 : 1), b - (rand() < 0.5 ? 1 : 0)],
+      [lt + 3, b + 1], [1, b + 1]]) setLamp(t, u, v, lampCode(rand));
+    if (rand() < 0.5) setLamp(t, 1, rand() < 0.5 ? 0 : 1, lampCode(rand));
+    if (rand() < 0.5) setLamp(t, 1, c + (rand() < 0.5 ? 0 : 1), lampCode(rand));
+    t.sw = { type: 'line', at: b };
+    return t;
+  }
+
+  // A ladder shaft: a base room in the lower storey, the shaft, and a hole in its wall one storey
+  // up that opens into a closet of the upper storey. Both rooms turn before their doorways (which
+  // face each other across a small alcove outside), so the shaft never sees out. The ladder
+  // stands in the middle of the shaft's three metres, so its rails can run on at its head. The
+  // jump is a height in the shaft, between the two floors.
+  function ladderShaft(rand) {
+    const H = STOREY_H, t = template(6, 5);
+    area(t, 'B', 0, 0, 2, 3, { fl: [-H, 0, 0] });
+    area(t, 'PB', 0, 3, 2, 5, { fl: [-H, 0, 0] });
+    area(t, 'S', 2, 0, 4, 3, { fl: [-H, 0, 0], ce: [CEIL0, 0, 0], role: 2 });
+    area(t, 'C', 4, 0, 6, 3);
+    area(t, 'PC', 4, 3, 6, 5);
+    link(t, 'PB', 'B', 'S', 'C', 'PC');
+    t.doors.push({ line: 'u', at: 2, from: 3, to: 5, map: 2 }, { line: 'u', at: 4, from: 3, to: 5, map: 1 });
+    t.cells.get(4 * 64 + 1).vari = 3;   // the ladder, under the hole in the wall
+    t.ladder = { u: 4 };                 // its face: the shaft's +u edge
+    setLamp(t, rand() < 0.5 ? 0 : 1, 3 + (rand() < 0.5 ? 0 : 1), lampCode(rand));
+    setLamp(t, rand() < 0.5 ? 4 : 5, 3 + (rand() < 0.5 ? 0 : 1), lampCode(rand));
+    setLamp(t, 3, Math.floor(rand() * 3), rand() < 0.75 ? 1 : 3);
+    t.sw = { type: 'height', at: 0.6 };
+    return t;
+  }
+
+  // A pit room: a walled room of the upper storey, its floor a grid of 2 m pits between 1 m
+  // beams, two or three wide openings. Below, the pits are holes in the lower storey's ceiling.
+  function pitRoom(rand) {
+    const H = STOREY_H, n = 2 + (rand() < 0.5 ? 1 : 0), m = 2 + (rand() < 0.4 ? 1 : 0);
+    const W = 3 * n + 1, D = 3 * m + 1, t = template(W, D, false);
+    t.walls = 1;
+    area(t, 'R', 0, 0, W, D, { maps: 1 });
+    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
+      area(t, 'P', 1 + 3 * i, 1 + 3 * j, 3 + 3 * i, 3 + 3 * j,
+        { fl: [-H, 0, 0], ce: [CEIL0, 0, 0], role: 3, void: 1, vari: { 1: 5, 2: 6 }, lamp: { 2: 0 } });
+    }
+    link(t, 'R', 'P');
+    const sides = [0, 1, 2, 3];
+    for (let i = 3; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [sides[i], sides[j]] = [sides[j], sides[i]]; }
+    for (let k = 0, doors = 2 + (rand() < 0.4 ? 1 : 0); k < doors; k++) {
+      const side = sides[k], along = side < 2 ? W : D, at = 1 + Math.floor(rand() * (along - 3));
+      t.doors.push({ line: side < 2 ? 'v' : 'u', at: side === 0 || side === 2 ? 0 : side === 1 ? D : W, from: at, to: at + 2, map: 1 });
+    }
+    t.sw = { type: 'fall', at: -0.6 };
+    return t;
+  }
+
+  // Which pair a module can host, and what: the pair's parity checkerboard keeps a module of
+  // storey s from hosting both the pair below it and the pair above it. Storey 0 keeps its tour
+  // core and the ring around it clear.
+  function connectorBase(pcx, pcz, l, seed) {
+    if (((pcx + pcz + l) & 1) !== 0 || l < STOREY_LO || l + 1 > STOREY_HI) return null;
+    if ((l === 0 || l === -1) && coreDepth(pcx, pcz) < 4) return null;
+    const h = hash(pcx, pcz, 0x5701 + l * 7919, seed);
+    if (h % 1000 >= PAIR_ODDS) return null;
+    const k = (h >>> 10) % 100;
+    return k < 40 ? 'ramp' : k < 70 ? 'ladder' : 'pits';
+  }
+  // A pit room is one way down: it needs a ramp or ladder of its pair within three modules.
+  function connectorKind(pcx, pcz, l, seed) {
+    const k = connectorBase(pcx, pcz, l, seed);
+    if (k !== 'pits') return k;
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+      const n = (dx || dz) && connectorBase(pcx + dx, pcz + dz, l, seed);
+      if (n && n !== 'pits') return 'pits';
+    }
+    return 'ramp';
+  }
+  // The spine lane of a storey's module (plus a cell either side): connectors keep off it.
+  function laneBox(cx, cz, seed) {
+    const cluster = clusterOf(cx, cz, seed), macro = macroOf(cx, cz, seed, cluster);
+    if (macro.role === 'wing') return null;
+    const { lane, width, alongX } = macro.spine;
+    return alongX ? { x0: 0, z0: lane - 1, x1: CS, z1: lane + width + 1 } : { x0: lane - 1, z0: 0, x1: lane + width + 1, z1: CS };
+  }
+
+  const connectorCache = new Map();
+  function connectorOf(pcx, pcz, l, seed) {
+    const key = seed + ':' + pcx + ':' + pcz + ':' + l;
+    if (connectorCache.has(key)) return connectorCache.get(key);
+    if (connectorCache.size > 4096) connectorCache.clear();
+    const kind = connectorKind(pcx, pcz, l, seed);
+    let c = null;
+    if (kind) {
+      const rand = rng(hash(pcx, pcz, 0x5702 + l * 31, seed));
+      const t = kind === 'ramp' ? rampHall(rand) : kind === 'ladder' ? ladderShaft(rand) : pitRoom(rand);
+      // Orientation and place vary per connector; both storeys' spine lanes are avoided when
+      // any placement can, else the least overlap stands.
+      const lanes = [laneBox(pcx + (l + 1) * STOREY_SPAN, pcz, seed), laneBox(pcx + l * STOREY_SPAN, pcz, seed)].filter(Boolean);
+      let cost = Infinity;
+      for (let tries = 0; tries < 24 && cost > 0; tries++) {
+        const rot = Math.floor(rand() * 4), mir = rand() < 0.5;
+        const X = rot & 1 ? t.D : t.W, Z = rot & 1 ? t.W : t.D;
+        const ox = 2 + Math.floor(rand() * (13 - X)), oz = 2 + Math.floor(rand() * (13 - Z));
+        let k = 0;
+        for (const b of lanes) k += Math.max(0, Math.min(ox + X, b.x1) - Math.max(ox, b.x0)) * Math.max(0, Math.min(oz + Z, b.z1) - Math.max(oz, b.z0));
+        if (k < cost) { cost = k; c = { kind, l, t, rot, mir, ox, oz, X, Z, stamps: [null, null, null] }; }
+      }
+    }
+    connectorCache.set(key, c);
+    return c;
+  }
+
+  // One storey's stamp of a connector, in module-local cells and metres.
+  function stampOf(c, map) {
+    if (c.stamps[map]) return c.stamps[map];
+    const { t, rot, mir, ox, oz } = c, NC = CS * CS, lift = map === 2 ? STOREY_H : 0;
+    // Local (u, v) to module (x, z): mirror v, turn rot quarter turns, offset.
+    const P = (u, v) => {
+      const w = mir ? t.D - v : v;
+      const q = rot === 0 ? [u, w] : rot === 1 ? [t.D - w, u] : rot === 2 ? [t.W - u, t.D - w] : [w, t.W - u];
+      return [ox + q[0], oz + q[1]];
+    };
+    const p0 = P(0, 0), pu = P(1, 0), pv = P(0, 1);
+    const eu = [pu[0] - p0[0], pu[1] - p0[1]], ev = [pv[0] - p0[0], pv[1] - p0[1]];
+    const local = (x, z) => [(x - p0[0]) * eu[0] + (z - p0[1]) * eu[1], (x - p0[0]) * ev[0] + (z - p0[1]) * ev[1]];
+    const plane = (f, X, Z) => {
+      const [u, v] = local(X, Z);
+      return [f[0] + f[1] * u + f[2] * v + lift, f[1] * eu[0] + f[2] * ev[0], f[1] * eu[1] + f[2] * ev[1]];
+    };
+    const pick = (o) => (o !== null && typeof o === 'object' ? o[map] : o);
+    const s = {
+      kind: c.kind, map, lower: c.l, storey: map === 1 ? c.l + 1 : c.l, ox, oz, X: c.X, Z: c.Z,
+      cells: [], walls: [], clear: new Uint8Array(NC), void: new Uint8Array(NC), role: new Uint8Array(NC),
+      conn: new Uint8Array(NC), local, sw: null, ladder: null,
+      // Into the other storey: engine chunks along x, and the eye's height in the new frame.
+      dcx: (map === 1 ? -1 : 1) * STOREY_SPAN, dy: map === 1 ? STOREY_H : -STOREY_H,
+    };
+    const seamless = c.kind !== 'pits';
+    for (const cell of t.cells.values()) {
+      if (!(cell.maps & map)) continue;
+      const q = P(cell.u + 0.5, cell.v + 0.5), X = Math.floor(q[0]), Z = Math.floor(q[1]), i = Z * CS + X;
+      const f = plane(cell.fl, X, Z), e = plane(cell.ce, X, Z), lamp = pick(cell.lamp);
+      s.cells.push({ i, fl: f[0], flGx: f[1], flGz: f[2], ce: e[0], ceGx: e[1], ceGz: e[2],
+        lamp: lamp === undefined ? -1 : lamp, vari: pick(cell.vari) || 0 });
+      s.role[i] = cell.role;
+      if (cell.void & map) s.void[i] = 1;
+      if (seamless) s.conn[i] = 1;
+    }
+    const has = (u, v) => { const n = t.cells.get(u * 64 + v); return n && (n.maps & map) ? n : null; };
+    const half = WALL0 / 2;
+    if (t.walls & map) {
+      const runs = new Map();
+      const doorAt = (line, at, s0) => t.doors.find((d) => d.line === line && d.at === at && s0 >= d.from && s0 < d.to);
+      for (const cell of t.cells.values()) {
+        if (!(cell.maps & map)) continue;
+        for (const [du, dv] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const n = has(cell.u + du, cell.v + dv);
+          if (n && (n.g === cell.g || t.links.has(linkKey(n.g, cell.g)) || du < 0 || dv < 0)) continue;
+          const line = du ? 'u' : 'v', at = du ? cell.u + (du > 0 ? 1 : 0) : cell.v + (dv > 0 ? 1 : 0), s0 = du ? cell.v : cell.u;
+          // A doorway is no part of a run: the other storey's is sealed apart, outside (below).
+          if (!n && doorAt(line, at, s0)) continue;
+          const k = line + at;
+          if (!runs.has(k)) runs.set(k, { line, at, list: [] });
+          runs.get(k).list.push(s0);
+        }
+      }
+      // Collinear edges merge into one wall, each end run on by half a thickness so corners close.
+      const slab = (line, a0, a1, c0, c1) => {
+        const A = line === 'u' ? P(c0, a0) : P(a0, c0), B = line === 'u' ? P(c1, a1) : P(a1, c1);
+        s.walls.push({ x0: Math.min(A[0], B[0]), z0: Math.min(A[1], B[1]), x1: Math.max(A[0], B[0]), z1: Math.max(A[1], B[1]) });
+      };
+      for (const { line, at, list } of runs.values()) {
+        list.sort((a, b) => a - b);
+        for (let i = 0; i < list.length;) {
+          let j = i;
+          while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
+          slab(line, list[i] - half, list[j] + 1 + half, at - half, at + half);
+          i = j + 1;
+        }
+      }
+      // A troffer is a 0.54 × 0.94 m panel, long along z, centred in its cell: a lamp whose panel
+      // would run into a wall moves to a free cell of its own room, or is left out. The runs are
+      // the same in both storeys, so both decide alike.
+      const cellAt = (cell) => { const q = P(cell.u + 0.5, cell.v + 0.5); return Math.floor(q[1]) * CS + Math.floor(q[0]); };
+      const entry = new Map(s.cells.map((q) => [q.i, q]));
+      const blocked = (i) => {
+        const x = i % CS, z = Math.floor(i / CS);
+        return s.walls.some((w) => w.x0 < x + 0.77 && w.x1 > x + 0.23 && w.z0 < z + 0.97 && w.z1 > z + 0.03);
+      };
+      for (const cell of t.cells.values()) {
+        if (!(cell.maps & map)) continue;
+        const a = entry.get(cellAt(cell));
+        if (a.lamp <= 0 || !blocked(a.i)) continue;
+        let to = null;
+        for (const o of t.cells.values()) {
+          if (o.g !== cell.g || !(o.maps & map)) continue;
+          const b = entry.get(cellAt(o));
+          if (b.lamp === 0 && !blocked(b.i)) { to = b; break; }
+        }
+        if (to) to.lamp = a.lamp;
+        a.lamp = 0;
+      }
+      // The other storey's doorway is filled by a half-thick panel set wholly outside the
+      // footprint, between the jambs: every wall face and light sample inside the connector
+      // stays the same in both storeys, and the panel's outer face is flush with the wall's.
+      for (const d of t.doors) {
+        if (d.map === map) continue;
+        const inside = d.line === 'u' ? has(d.at - 1, d.from) : has(d.from, d.at - 1);
+        slab(d.line, d.from + half, d.to - half, inside ? d.at : d.at - half, inside ? d.at + half : d.at);
+      }
+      // A fixed ladder's rails run on 1.1 m above the floor at its head, flared apart to walk
+      // through: from the floor above they show where it goes down.
+      if (t.ladder) {
+        const lv = [...t.cells.values()].find((q) => q.vari === 3).v + 0.5;
+        for (const side of [-1, 1]) {
+          const A = P(t.ladder.u + 0.01, lv + side * 0.36), B = P(t.ladder.u + 0.07, lv + side * 0.42);
+          s.walls.push({ x0: Math.min(A[0], B[0]), z0: Math.min(A[1], B[1]), x1: Math.max(A[0], B[0]), z1: Math.max(A[1], B[1]),
+            y0: lift, y1: lift + RAIL_H });
+        }
+      }
+    }
+    // Other partitions keep off the footprint, a cell around it and two cells before each doorway.
+    const clearAt = (x, z) => { if (x >= 0 && z >= 0 && x < CS && z < CS) s.clear[z * CS + x] = 1; };
+    for (let z = oz - 1; z <= oz + c.Z; z++) for (let x = ox - 1; x <= ox + c.X; x++) clearAt(x, z);
+    for (const d of t.doors) {
+      if (d.map !== map) continue;
+      for (let s0 = d.from; s0 < d.to; s0++) {
+        const inside = d.line === 'u' ? has(d.at - 1, s0) : has(s0, d.at - 1);
+        for (let k = 0; k < 2; k++) {
+          const o = inside ? d.at + k : d.at - 1 - k;
+          const q = d.line === 'u' ? P(o + 0.5, s0 + 0.5) : P(s0 + 0.5, o + 0.5);
+          clearAt(Math.floor(q[0]), Math.floor(q[1]));
+        }
+      }
+    }
+    s.sw = t.sw.type === 'line' ? { type: 'line', at: t.sw.at } : { type: t.sw.type, at: t.sw.at + lift };
+    if (t.ladder) {
+      // The ladder's face (template u) and its cell's centre, in module metres.
+      const lc = s.cells.find((q) => q.vari === 3);
+      s.ladder = { nx: eu[0], nz: eu[1], u: t.ladder.u, x: lc.i % CS + 0.5, z: Math.floor(lc.i / CS) + 0.5 };
+    }
+    c.stamps[map] = s;
+    return s;
+  }
+
+  // The connector stamped in engine chunk (cx, cz), or null.
+  function connectorAt(cx, cz, seed) {
+    const s = storeyOf(cx), pcx = cx - s * STOREY_SPAN;
+    const l = ((pcx + cz + s) & 1) === 0 ? s : s - 1;
+    if (l < STOREY_LO || l + 1 > STOREY_HI) return null;
+    const c = connectorOf(pcx, cz, l, seed);
+    return c ? stampOf(c, s === l + 1 ? 1 : 2) : null;
+  }
+
   return {
     hash, rng,
     ZONES, ZONE, CIRCULATION, PACE, pace, structuralChance,
     clusterOf, spineOf, onSpine, macroOf, sectionOf,
     fingerOf, quietOf, setPieceOf, THEMES, themeOf, zoneOf,
-    level0: { CS, depthAt, deepEdgeOpenings, bayOf, bayLines },
+    level0: { CS, depthAt, deepEdgeOpenings, bayOf, bayLines, STOREY_SPAN, STOREY_H, STOREY_LO, STOREY_HI,
+      storeyOf, connectorAt },
   };
 });

@@ -19,7 +19,7 @@
 │   │   ├── 02-finishes.js — yellow office finish and depth-based fog tint
 │   │   ├── 04-walls.js — layout geometry pipeline, wall helpers and face budgets
 │   │   ├── 05-skeleton.js — open floors of free-standing partitions, their crowding field, and pillared halls
-│   │   ├── 06-relief.js — ramps, small steps, tilted floor and dropped, raised, sloped, pitched and stepped ceilings, varied per place and building
+│   │   ├── 06-relief.js — the connector a module shares with the storey above or below (ramp hall, ladder shaft, pit room), or an enclosed low or sunken room
 │   │   ├── 07-faces-lights.js — faces clipped to metre cells and lamp plans
 │   │   ├── 08-reach.js — room extraction, walkable flood and reachability repair
 │   │   ├── 09-linalg.js — eigensolver, unitary evolution and matrix products
@@ -131,6 +131,7 @@ Run from the repo root. Browser commands expect a local server on port 8417 and 
 | --- | --- |
 | `node tools/level0/golden.js --check` | 152 identical images across 60 poses; also compares baked light maps. |
 | `node tools/level0/quantum-check.js` | Deep geometry, seams, reachability, lighting plans and quantum simulation rules. |
+| `node tools/level0/storey-check.js` | Connectors match across storeys, headroom, a way back up from every pit room, and an invisible storey move. |
 | `node tools/level0/quantum-integration.js` | Plan-to-renderer agreement, protected tour, visibility and cost. |
 | `node tools/level0/map-check.js` | Eleven deep-map gates for rooms, circulation, light and continuity. |
 | `node tools/level0/boxiness.js` | Axis alignment, face budgets, sealed plans and traps. |

@@ -49,6 +49,8 @@
         if (side === 'W') { if (z0 > 0) z0 += 0.0005; if (z1 < CS) z1 -= 0.0005; }
         if (side === 'N') { if (x0 > 0) x0 += 0.0005; if (x1 < CS) x1 -= 0.0005; }
         const flags = { thick: true, link: !!side || Math.min(x0, z0, CS - x1, CS - z1) < 0.55 };
+        // A slab with a height span (a ladder's rail) stands only from y0 to y1.
+        if (p.y0 !== undefined) { flags.y0 = p.y0; flags.y1 = p.y1; }
         const group = [];
         // A seam run's ends are always capped, on the chunk border too: the neighbour's run may
         // not continue there, and an open end shows the slab's hollow inside.

@@ -8,7 +8,7 @@
 
     /* ---------- Chunk store (LRU) ---------- */
     const store = new Map();
-    const STORE_CAP = 96;   // 49 prewarmed + a 25-chunk window + the core; eviction keeps the live pre ring
+    const STORE_CAP = 128;  // 49 prewarmed + a 25-chunk window + the core + a 25-chunk twin storey window
     let useClock = 0;
     const key = (cx, cz) => cx + ',' + cz;
     /* ---------- Walkability over a height field ---------- */
