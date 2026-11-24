@@ -12,6 +12,7 @@
 - "i am ok with anomalies but we should keep some level of correctness as it is also the case with the original backrooms": the strangeness is in the layout, never in broken geometry. Wall corners close, wall tops run straight, nothing pokes through or floats. A rendering glitch is a bug, not an anomaly.
 - "a no beams": doorways in the deep maze run up to the ceiling, with no header beam over them.
 - "a" (asked: lean like the real 2002 photo, like now, or a mix): the deep maze leans towards the original Oshkosh photo. Big open floors with free-standing partition walls that stop short, so you see past them into more space and can't judge its size. Wide openings, not doors. Square corners, normal building. Not a maze of closed rooms and corridors.
+- "lets go with C ok" (asked: sparse like the photo, busier, or changing from place to place): how crowded the open floors are changes across the maze. Some areas are nearly empty carpet with a few walls far apart; others are dense with walls, but you can still see past and between them.
 
 ## Words
 
