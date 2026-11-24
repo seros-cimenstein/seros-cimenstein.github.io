@@ -41,13 +41,21 @@
         segs.push(s);
       };
       const slabFaces = (p) => {
-        const { x0, z0, x1, z1, side } = p;
+        const { side } = p;
+        let { x0, z0, x1, z1 } = p;
+        // A seam run stays flush on the chunk border, where it meets the neighbour's run. An end
+        // inside the chunk (at an opening) steps in by the snap offset, so the cap lands exactly
+        // on the long faces' ends and stays in the run's own span.
+        if (side === 'W') { if (z0 > 0) z0 += 0.0005; if (z1 < CS) z1 -= 0.0005; }
+        if (side === 'N') { if (x0 > 0) x0 += 0.0005; if (x1 < CS) x1 -= 0.0005; }
         const flags = { thick: true, link: !!side || Math.min(x0, z0, CS - x1, CS - z1) < 0.55 };
         const group = [];
-        if (z0 >= 0.0005) emitChord(group, x0, z0, x1, z0, side === 'N' ? { ...flags, seam: true } : flags, !!side);
-        if (z1 < CS) emitChord(group, x0, z1, x1, z1, flags, !!side);
-        if (x0 >= 0.0005) emitChord(group, x0, z0, x0, z1, side === 'W' ? { ...flags, seam: true } : flags, !!side);
-        if (x1 < CS) emitChord(group, x1, z0, x1, z1, flags, !!side);
+        // A seam run's ends are always capped, on the chunk border too: the neighbour's run may
+        // not continue there, and an open end shows the slab's hollow inside.
+        if (z0 >= 0.0005 || side) emitChord(group, x0, z0, x1, z0, side === 'N' ? { ...flags, seam: true } : flags, !!side);
+        if (z1 < CS || side) emitChord(group, x0, z1, x1, z1, flags, !!side);
+        if (x0 >= 0.0005 || side) emitChord(group, x0, z0, x0, z1, side === 'W' ? { ...flags, seam: true } : flags, !!side);
+        if (x1 < CS || side) emitChord(group, x1, z0, x1, z1, flags, !!side);
         for (const s of group) face(s);
         const from = planSegs.length;
         if (side === 'W') emitChord(planSegs, x0, z0, x0, z1, { seam: true }, true);
