@@ -40,7 +40,7 @@
       const bodyCarve = !!bodyPoint && G.guardCut > 0;
       const layout = {
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
-        fl: G.fl, flGx: G.flGx, flGz: G.flGz, wallT: SEAM_T,
+        fl: G.fl, flGx: G.flGx, flGz: G.flGz, relief: G.relief, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood,
         skeleton: r.skeleton, macro: r.macro, recallTier: G.recallTier, recallLoss: r.recallLoss,
         segs: G.segs, planSegs: G.planSegs,

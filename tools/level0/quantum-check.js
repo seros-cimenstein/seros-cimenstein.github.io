@@ -226,7 +226,9 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
   const grammars = new Set();
   const hashes = new Set();
   let plans = 0, wallLength = 0, axisLength = 0, maxFaces = 0, budgetBad = 0;
-  let planeBad = 0, tintBad = 0;
+  let planeBad = 0, tintBad = 0, headBad = 0, gradeBad = 0, placeBad = 0;
+  const reliefKinds = new Map();
+  let modules = 0, flatFloors = 0, reliefCells = 0;
   let roomBad = 0, ampBad = 0, ampSum = 0, memoryBad = 0, pocketNodes = 0;
   let wallEnds = 0, nearSeam = 0;
   for (const seed of SEEDS) {
@@ -234,7 +236,7 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
     for (let cz = -3; cz <= 9; cz++) for (let cx = -3; cx <= 9; cx++) {
       const depth = Arch.level0.depthAt(cx, cz), r = sys.prepare(cx, cz, 0);
       if (!r) continue;
-      const regionGrammars = new Set(), regionTiers = new Set(), regionHashes = new Set();
+      const regionGrammars = new Set(), regionTiers = new Set(), regionHashes = new Set(), regionRelief = new Set();
       for (let k = 0; k < r.K; k++) {
         r.lastK = k;
         const L = sys.layout(r.id);
@@ -268,21 +270,49 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         const peak = Math.max(...faces);
         maxFaces = Math.max(maxFaces, peak);
         if (peak !== L.maxFaces || peak > 24) budgetBad++;
-        // Level 0 is flat: floor 0 and ceiling 2.6 m everywhere, openings included (no headers).
+        // Relief keeps off the two outer rings of cells, so every seam meets floor 0 under 2.6 m
+        // on both sides, openings included (no headers). Inside, every cell corner keeps 2.05 m
+        // of headroom and no floor is steeper than a walkable ramp.
         for (let i = 0; i < 256; i++) {
-          if (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] || L.ceil[i] !== 2.6) planeBad++;
+          const x = i % 16, z = (i / 16) | 0, inner = x >= 2 && x < 14 && z >= 2 && z < 14;
+          if (!inner && (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] || L.ceil[i] !== 2.6)) planeBad++;
+          if (Math.hypot(L.flGx[i], L.flGz[i]) > 0.3) gradeBad++;
+          for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+            const room = L.ceil[i] + dx * L.ceilGx[i] + dz * L.ceilGz[i] - (L.fl[i] + dx * L.flGx[i] + dz * L.flGz[i]);
+            if (room < 2.05 - 1e-9) { headBad++; break; }
+          }
+          if (k === 0 && (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceil[i] !== 2.6 || L.ceilGx[i] || L.ceilGz[i])) reliefCells++;
+        }
+        // The relief belongs to the place: every layout of a region shares it.
+        regionRelief.add(L.relief.join() + '|' + Array.from(L.ceil).join() + '|' + (L.wallRepairs ? '' : Array.from(L.fl).join()));
+        if (k === 0) {
+          modules++;
+          if (!L.relief.some((kind) => /^(steps|ramp|tilt)/.test(kind))) flatFloors++;
+          for (const kind of L.relief) reliefKinds.set(kind.replace('+ceiling', ''), (reliefKinds.get(kind.replace('+ceiling', '')) ?? 0) + 1);
         }
         if (!L.amp || L.amp.length !== 256 || Math.max(...L.amp) < 0.99 ||
           L.amp.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) ampBad++;
         else ampSum += L.amp.reduce((a, v) => a + v, 0);
       }
       if (regionGrammars.size !== 1 || regionHashes.size !== r.K || !recallTiers.every((tier) => regionTiers.has(tier))) memoryBad++;
+      if (regionRelief.size !== 1) placeBad++;
     }
   }
   const axis = axisLength / wallLength;
   ok('at least 95% of measured vertical wall length is axis-aligned', axis >= 0.95,
     `${(100 * axis).toFixed(1)}% over ${plans} layouts`);
-  ok('floors are flat and ceilings 2.6 m, openings included', planeBad === 0, `${planeBad} off-plane cells`);
+  ok('seams meet flat floor under 2.6 m; relief stays inside the module', planeBad === 0, `${planeBad} off-plane edge cells`);
+  ok('every cell corner keeps 2.05 m of headroom and no floor is steeper than 0.3', headBad === 0 && gradeBad === 0,
+    `${headBad} low cells, ${gradeBad} steep cells`);
+  ok('every layout of a region stands on the same relief', placeBad === 0, `${placeBad} regions differ`);
+  {
+    // No repetition: all ten kinds occur, none dominates, and plain floor stays common.
+    const total = [...reliefKinds.values()].reduce((a, n) => a + n, 0), top = Math.max(...reliefKinds.values());
+    const flatShare = flatFloors / modules;
+    ok('relief is varied and sparing: every kind occurs, none over 25%, 30-70% of floors plain',
+      reliefKinds.size === 10 && top / total <= 0.25 && flatShare >= 0.3 && flatShare <= 0.7 && reliefCells > 0,
+      `${reliefKinds.size} kinds, top ${(100 * top / total).toFixed(0)}%, ${(100 * flatShare).toFixed(0)}% plain floors over ${modules} modules`);
+  }
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
   ok('both grammars occur, every plan has rooms, and only the deep fog tint is used',
     roomBad === 0 && tintBad === 0 && expectedGrammars.every((a) => grammars.has(a)),

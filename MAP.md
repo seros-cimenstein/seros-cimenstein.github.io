@@ -19,6 +19,7 @@
 │   │   ├── 02-finishes.js — yellow office finish and depth-based fog tint
 │   │   ├── 04-walls.js — layout geometry pipeline, wall helpers and face budgets
 │   │   ├── 05-skeleton.js — open floors of free-standing partitions, their crowding field, and pillared halls
+│   │   ├── 06-relief.js — ramps, small steps, tilted floor and dropped, raised, sloped, pitched and stepped ceilings, varied per place and building
 │   │   ├── 07-faces-lights.js — faces clipped to metre cells and lamp plans
 │   │   ├── 08-reach.js — room extraction, walkable flood and reachability repair
 │   │   ├── 09-linalg.js — eigensolver, unitary evolution and matrix products

@@ -2,9 +2,10 @@
  * Owns one eigenlayout's plan pipeline, buildWalls (skeleton, faces, lights and the reach
  * repair are called from here), the face counter and budget (countFaces, withinFaceBudget)
  * and the rect helper.
- * Needs: 01-contract (CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, unit); 02-finishes
- * (finishOf); 05-skeleton (buildSkeleton); 07-faces-lights (makeFaces, planLights); 08-reach
- * (extractRooms, repairReachability); Arch (rng, hash, level0.bayOf, level0.bayLines).
+ * Needs: 01-contract (CS, NC, WALL_T, SEAM_T, FACE_SLOTS, unit); 02-finishes
+ * (finishOf); 05-skeleton (buildSkeleton); 06-relief (reliefOf); 07-faces-lights (makeFaces,
+ * planLights); 08-reach (extractRooms, repairReachability); Arch (rng, hash, level0.bayOf,
+ * level0.bayLines).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
 'use strict';
@@ -12,8 +13,8 @@
   function install(S) {
     const Arch = S.Arch;
     const { rng, hash } = Arch;
-    const { CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, unit, snap, finishOf } = S;
-    let buildSkeleton, makeFaces, planLights, extractRooms, repairReachability;
+    const { CS, NC, WALL_T, SEAM_T, FACE_SLOTS, unit, snap, finishOf } = S;
+    let buildSkeleton, reliefOf, makeFaces, planLights, extractRooms, repairReachability;
 
     const SE = 0.0015;                // the owned seam face is just inside the DDA interval
 
@@ -27,8 +28,14 @@
       const { cx, cz, seed, depth, cluster, skeleton, macro } = r;
       const recallTier = r.recallOrder[k];
       const finish = finishOf(depth);
-      const fl = new Float64Array(NC), flGx = new Float32Array(NC), flGz = new Float32Array(NC);
-      const ceil = new Float64Array(NC).fill(CEIL), ceilGx = new Float32Array(NC), ceilGz = new Float32Array(NC);
+      // The floor and ceiling belong to the place; this layout's walls keep off its ramps.
+      const { fl, flGx, flGz, ceil, ceilGx, ceilGz, clear, walls, kinds } = reliefOf(r);
+      const onRamp = (p) => {
+        for (let z = Math.floor(p.z0); z < Math.ceil(p.z1); z++) for (let x = Math.floor(p.x0); x < Math.ceil(p.x1); x++) {
+          if (x >= 0 && z >= 0 && x < CS && z < CS && clear[z * CS + x]) return true;
+        }
+        return false;
+      };
       const tint = new Uint8Array(NC).fill(finish.tint), lamp = new Uint8Array(NC);
 
       const slabs = [], doorCells = new Set();
@@ -53,14 +60,16 @@
       const rect = (a, b, c, d) => turn ? { x0: b, z0: a, x1: d, z1: c } : { x0: a, z0: b, x1: c, z1: d };
       const crosses = (p) => lane && (turn ? p.x0 < lane[1] && p.x1 > lane[0] : p.z0 < lane[1] && p.z1 > lane[0]);
       const bodyHit = (p) => bodyPoint && rectDistanceSq(p, bodyPoint.x, bodyPoint.z) < bodyPoint.r ** 2;
-      const slab = (u0, v0, u1, v1) => {
-        if (!(u1 - u0 > 0.015 && v1 - v0 > 0.015)) return;
-        const p = rect(u0, v0, u1, v1);
+      // A ramp's own side walls stand on its clear cells; every other partition keeps off them.
+      const place = (p, ramp) => {
         if (bodyHit(p)) { guardCut++; return; }
-        if (crosses(p)) return;
+        if (!ramp && (crosses(p) || onRamp(p))) return;
         countFaces(budget, p, 1);
         if (!withinFaceBudget(budget, p, limit)) { countFaces(budget, p, -1); return; }
         slabs.push(p);
+      };
+      const slab = (u0, v0, u1, v1) => {
+        if (u1 - u0 > 0.015 && v1 - v0 > 0.015) place(rect(u0, v0, u1, v1), false);
       };
       const h = (a, b, v, t = WALL_T) => slab(a, v - t / 2, b, v + t / 2);
       const v = (a, b, u, t = WALL_T) => slab(u - t / 2, a, u + t / 2, b);
@@ -72,7 +81,8 @@
         u = move(u, 2.6, 13.4);
         slab(u - w / 2, v - w / 2, u + w / 2, v + w / 2);
       };
-      buildSkeleton(skeleton, { r, rand, lines, lane, seam, turn, h, v, pillar });
+      for (const p of walls) place(p, true);
+      buildSkeleton(skeleton, { r, rand, lines, lane, seam, turn, h, v, pillar, free: (a, b, c, d) => !onRamp(rect(a, b, c, d)) });
 
       let guardedCell = -1;
       if (bodyPoint) {
@@ -101,7 +111,7 @@
       }
       const rooms = extractRooms(mesh.segN, doorCells);
       planLights({ lamp, segN: mesh.segN, ceil, fl, turn, r, finish, tier: recallTier, rooms, amp });
-      return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp,
+      return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp, relief: kinds,
         mood: finish.mood * (r.recallLoss >= 3 ? 0.85 : 1), recallTier, guardCut,
         repairs: walk.repairs, pockets: walk.pockets };
     }
@@ -126,7 +136,7 @@
 
     Object.assign(S, { rectDistanceSq, buildWalls, countFaces, withinFaceBudget });
     return function link() {
-      ({ buildSkeleton, makeFaces, planLights, extractRooms, repairReachability } = S);
+      ({ buildSkeleton, reliefOf, makeFaces, planLights, extractRooms, repairReachability } = S);
     };
   }
   if (typeof module === 'object' && module.exports) module.exports = install;

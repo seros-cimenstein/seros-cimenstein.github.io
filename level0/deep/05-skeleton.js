@@ -34,7 +34,7 @@
     // every wall. densityOf sets how many there are, how long and how far apart. The spine lane
     // stays clear: it is the building's main route.
     function buildOpenFloor(g) {
-      const { r, rand, h, v, lines, lane, seam, turn } = g;
+      const { r, rand, h, v, lines, lane, seam, turn, free } = g;
       const edge = (s) => seam[s].every(Boolean) ? OPEN_MARGIN : MARGIN;
       const margin = turn ? { u0: edge('N'), u1: edge('S'), v0: edge('W'), v1: edge('E') }
         : { u0: edge('W'), u1: edge('E'), v0: edge('N'), v1: edge('S') };
@@ -44,7 +44,7 @@
       const pick = (list) => list[(rand() * list.length) | 0];
       const quarter = (x) => Math.round(x * 4) / 4;
       const fits = (p) => p.u0 >= margin.u0 && p.u1 <= CS - margin.u1 && p.v0 >= margin.v0 && p.v1 <= CS - margin.v1 &&
-        !(lane && p.v0 < lane[1] + MARGIN && p.v1 > lane[0] - MARGIN) &&
+        !(lane && p.v0 < lane[1] + MARGIN && p.v1 > lane[0] - MARGIN) && free(p.u0, p.v0, p.u1, p.v1) &&
         placed.every((q) => p.u0 >= q.u1 + gap || q.u0 >= p.u1 + gap || p.v0 >= q.v1 + gap || q.v0 >= p.v1 + gap);
       // A run along u stands on a v line; a run along v on a u line.
       const run = (alongU, at, a, b) => alongU ? { u0: a, v0: at - T, u1: b, v1: at + T } : { u0: at - T, v0: a, u1: at + T, v1: b };
