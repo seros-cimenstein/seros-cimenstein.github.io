@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser check for the front door: the plain recruiter page at / and the opt-in walk.
+"""Browser check for the front door: Level 0 at /, its Still mode and the CSS-room fallback.
 
 Python Playwright drives /usr/bin/chromium headless (the bundled builds do not launch here).
 Serve the repo first (python3 -m http.server 8417), then: python3 tools/page/page-check.py.
@@ -42,40 +42,27 @@ def watch(page, origin):
     return log
 
 
-async def plain(browser, url, origin, viewport, tag):
+async def front(browser, url, origin, viewport, tag):
     ctx = await browser.new_context(viewport=viewport, service_workers='block',
                                     is_mobile=viewport is PHONE, has_touch=viewport is PHONE)
     page = await ctx.new_page()
     log = watch(page, origin)
     await page.goto(url, wait_until='load')
-    await page.wait_for_timeout(500)
+    try:
+        await page.wait_for_function("document.documentElement.matches('.world.scene-ready')", timeout=30000)
+        ready = True
+    except Exception:
+        ready = False
+    check(ready, f'{tag}: html.world.scene-ready not reached in 30 s')
     engine = [u for u in log['urls'] if ENGINE.search(urllib.parse.urlparse(u).path)]
-    check(not engine, f'{tag}: engine scripts requested: {engine}')
+    check(engine, f'{tag}: no engine scripts requested')
     check(not log['foreign'](), f'{tag}: requests to other origins: {log["foreign"]()}')
     check(not log['errors'], f'{tag}: console errors: {log["errors"]}')
-    fold = await page.evaluate('''() => {
-      const q = {
-        name: '#name',
-        cv: '.ident a[href="Seref_Cimen_CV.pdf"]',
-        email: '.ident a[href^="mailto:"]',
-        github: '.ident a[href="https://github.com/seros-cimenstein"]',
-      };
-      const out = {};
-      for (const [k, s] of Object.entries(q)) {
-        const el = document.querySelector(s);
-        out[k] = !!el && el.getBoundingClientRect().top < innerHeight;
-      }
-      return out;
-    }''')
-    for k, ok in fold.items():
-        check(ok, f'{tag}: {k} not above the fold')
-    check(await page.evaluate("document.documentElement.classList.contains('plain')"), f'{tag}: html lacks class plain')
-    check(await page.evaluate("getComputedStyle(document.querySelector('.matrix')).display") == 'none',
-          f'{tag}: .matrix is displayed')
+    opt = await page.evaluate('''() => Array.from(document.querySelectorAll('a'))
+      .filter((a) => /level0|^\\.\\/$/.test(a.getAttribute('href') || '')).map((a) => a.textContent.trim())''')
+    check(not opt, f'{tag}: plain-page / opt-in links left: {opt}')
     fonts = await page.evaluate('''async () => { await document.fonts.ready; return document.fonts.check('16px "Clark Hand"'); }''')
     check(fonts, f'{tag}: Clark Hand not loaded')
-    family = await page.evaluate("getComputedStyle(document.querySelector('.card > p')).fontFamily")
-    check('system-ui' in family, f'{tag}: .card > p font is {family!r}, not sans')
     if viewport is DESKTOP:
         counts = await page.evaluate('''() => ({
           projects: document.querySelectorAll('[data-panel="project"]').length,
@@ -87,9 +74,6 @@ async def plain(browser, url, origin, viewport, tag):
         check(counts['filters'] == 0, f'{tag}: #filters still present')
         check(await page.locator(f'a[href="{LINKEDIN}"]').count() > 0, f'{tag}: no LinkedIn link')
     else:
-        dock = await page.evaluate('''() => Array.from(document.querySelectorAll('.dock > *'))
-          .filter((el) => el.getClientRects().length).map((el) => el.textContent.trim())''')
-        check(dock == ['Work', 'Profile', 'Contact', 'CV · PDF'], f'{tag}: dock items {dock}')
         check(await page.locator('#rchip-toggle').count() == 0, f'{tag}: #rchip-toggle exists')
     await ctx.close()
 
@@ -121,20 +105,22 @@ async def broken_engine(browser, url):
     ctx = await browser.new_context(viewport=DESKTOP, service_workers='block')
     page = await ctx.new_page()
     await page.route(re.compile(r'/level0/render/.+\.js(\?|$)'), lambda route: route.abort())
-    await page.goto(url + '?level0', wait_until='load')
+    await page.goto(url, wait_until='load')
     await page.wait_for_timeout(5000)
     cls = await page.evaluate('document.documentElement.className')
-    check(not re.search(r'\b(world|still)\b', cls), f'?level0 without renderer: html class {cls!r}')
-    check(await page.locator('#name').is_visible(), '?level0 without renderer: #name not visible')
+    check(not re.search(r'\b(world|still)\b', cls), f'without renderer: html class {cls!r}')
+    check(await page.locator('#name').is_visible(), 'without renderer: #name not visible')
+    check(await page.evaluate("getComputedStyle(document.querySelector('.matrix')).display") == 'none',
+          'without renderer: .matrix is displayed')
     await ctx.close()
 
 
 async def reduced(browser, url):
     ctx = await browser.new_context(viewport=DESKTOP, service_workers='block', reduced_motion='reduce')
     page = await ctx.new_page()
-    await page.goto(url + '?level0', wait_until='domcontentloaded')
+    await page.goto(url, wait_until='domcontentloaded')
     check(await page.evaluate("document.documentElement.classList.contains('still')"),
-          '?level0 with reduced motion: html lacks class still')
+          'reduced motion: html lacks class still')
     await ctx.close()
 
 
@@ -170,7 +156,7 @@ async def entry(browser, url):
     """Room 0: a held W lets the opening glide turn to the west doorway, then walks on it."""
     ctx = await browser.new_context(viewport=DESKTOP, service_workers='block')
     page = await ctx.new_page()
-    await page.goto(url + '?level0&bench', wait_until='load')
+    await page.goto(url + '?bench', wait_until='load')
     await page.wait_for_function('window.__l0 && window.__l0.settled()', timeout=30000)
     p0 = await page.evaluate('__l0.poses()[0]')
     x, z = p0['x'], p0['z']
@@ -191,7 +177,7 @@ async def roam_body(browser, url, origin):
     ctx = await browser.new_context(viewport=DESKTOP, service_workers='block')
     page = await ctx.new_page()
     log = watch(page, origin)
-    await page.goto(url + '?level0', wait_until='load')
+    await page.goto(url, wait_until='load')
     await page.wait_for_function("document.documentElement.matches('.world.scene-drawn')", timeout=30000)
     await page.focus('#scene')
     await page.keyboard.down('KeyW')
@@ -229,8 +215,8 @@ async def main():
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=CHROMIUM, headless=True)
         try:
-            await plain(browser, url, origin, DESKTOP, '/ 1440x900')
-            await plain(browser, url, origin, PHONE, '/ 390x844')
+            await front(browser, url, origin, DESKTOP, '/ 1440x900')
+            await front(browser, url, origin, PHONE, '/ 390x844')
             await bench(browser, url, origin)
             await broken_engine(browser, url)
             await reduced(browser, url)

@@ -1,7 +1,7 @@
 # Project map
 
 ```text
-├── Recruiter page (/)
+├── Front door (/)
 │   ├── index.html — content and route selection
 │   ├── page/
 │   │   ├── app.js — install button and service worker registration
@@ -12,7 +12,7 @@
 │   ├── Seref_Cimen_CV.pdf — linked CV
 │   ├── manifest.webmanifest — install metadata
 │   └── sw.js — network-first cache and offline navigation
-├── Level 0 (/?level0; shares index.html)
+├── Level 0 (/; shares index.html)
 │   ├── level0/deep/
 │   │   ├── parts.json — browser load order
 │   │   ├── 01-contract.js — constants, chunk seams, box modes, grammar selection and recall order

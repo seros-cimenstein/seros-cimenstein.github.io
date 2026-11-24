@@ -1,13 +1,12 @@
 # Portfolio: Şeref Çimen
 
-A static personal site with the CV. The default page at `/` is a plain, fast recruiter page: name, availability, CV, contact links, five featured projects and a profile, with none of the rendering engine loaded. Adding `?level0` to the URL reloads the same page as Level 0, a software-rendered Backrooms office you walk through by scrolling, with the same content hung on its walls. Plain HTML, CSS and JavaScript: no build step, no frameworks, and no fonts or scripts from other servers.
+A static personal site with the CV. The page at `/` is Level 0, a software-rendered Backrooms office you walk through by scrolling, with the name, availability, CV, contact links, featured projects and profile hung on its walls. Plain HTML, CSS and JavaScript: no build step, no frameworks, and no fonts or scripts from other servers.
 
 ## Run it
 
 ```sh
 python3 -m http.server 8417 --bind 127.0.0.1
-# plain page: http://127.0.0.1:8417/
-# the walk:   http://127.0.0.1:8417/?level0
+# the walk:   http://127.0.0.1:8417/
 # the lab:    http://127.0.0.1:8417/?lab   (redirects to lab.html; a WebGL building on the same architectural language)
 ```
 
@@ -39,8 +38,8 @@ python3 tools/lab/lab-frames.py --seed 42     # lab landmark frames in /tmp/lab-
 
 ## Files
 
-- `index.html`: all content; the inline `<head>` script loads the engine only with `?level0` (or `?bench`).
-- `page/styles.css`: the plain page, plus the `html.world` (walk) and `html.still` rules.
+- `index.html`: all content; the inline `<head>` script picks Walk or Still and loads the engine (`?bench` adds the test hooks).
+- `page/styles.css`: the CSS room (used without the renderer), plus the `html.world` (walk) and `html.still` rules.
 - `page/app.js`: install button and service worker registration.
 - `sw.js`: network-first offline cache.
 - `level0/app/`: the walk: route, panel projection, free roam, modes and HUD.

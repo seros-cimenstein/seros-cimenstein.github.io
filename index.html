@@ -16,27 +16,24 @@
 <link rel="apple-touch-icon" href="page/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="page/styles.css">
 <script>
-/* Plain recruiter page by default. ?level0 (or ?bench for the tools) opts into the
-   rendered building; the choice lasts for this tab only. No JS: the plain page. */
+/* Level 0 is the front door: the rendered building loads at / (?bench adds the test hooks).
+   Without JavaScript or a 2D canvas, the same content shows over the CSS room. */
 (function (d) {
   try {
     var q = new URLSearchParams(location.search);
     if (q.has('lab')) { location.replace('lab.html' + location.search + location.hash); return; }
-    var want = q.has('level0') || q.has('bench');
     var c = document.createElement('canvas');
-    if (!want || !(c.getContext && c.getContext('2d'))) {
-      d.className += ' plain';
+    if (!(c.getContext && c.getContext('2d'))) {
       document.addEventListener('DOMContentLoaded', function () {
         var s = document.createElement('script'); s.src = 'page/app.js'; document.body.appendChild(s);
       });
       return;
     }
-    d.classList.add('can-l0');
     var saved = null; try { saved = sessionStorage.getItem('level0-mode'); } catch (e) {}
     var calm = matchMedia('(prefers-reduced-motion: reduce)').matches ||
       !!(navigator.connection && navigator.connection.saveData);
     d.classList.add(saved === 'world' ? 'world' : saved === 'still' || calm ? 'still' : 'world');
-    // Safety net: if world.js never takes over, fall back to the plain page. The driver is the
+    // Safety net: if world.js never takes over, fall back to the CSS room. The driver is the
     // 41st of 42 ordered scripts, so judge 4 s in only once it has loaded or failed; a request
     // that never settles falls back at 15 s.
     var driverSettled = false, waited = false;
@@ -59,7 +56,7 @@
         document.body.appendChild(s);
       });
     });
-  } catch (e) { /* plain page */ }
+  } catch (e) { /* CSS room */ }
 })(document.documentElement);
 </script>
 </head>
@@ -99,7 +96,6 @@
       <a href="#contact">Contact</a>
     </nav>
     <button class="plate plate-small" id="mode-toggle" type="button" hidden>Mode: Walk</button>
-    <a class="plate plate-small leave-l0" href="./">Plain page</a>
     <button class="plate plate-small roam-btn" type="button" data-roam aria-pressed="false" aria-keyshortcuts="W A S D" hidden>Roam</button>
     <a class="exit exit-small" href="Seref_Cimen_CV.pdf" type="application/pdf">CV · PDF</a>
   </div>
@@ -143,7 +139,6 @@
           <a class="plate" href="mailto:serefcimen15@gmail.com">serefcimen15@gmail.com</a>
           <a class="plate" href="https://github.com/seros-cimenstein" rel="me">github.com/seros-cimenstein</a>
           <a class="plate plate-small" href="https://www.linkedin.com/in/%C5%9Feref-%C3%A7imen-b1bb43201">LinkedIn</a>
-          <a class="plate plate-small enter-l0" href="?level0">Walk through Level 0</a>
         </div>
         <p class="walk-hint" data-scene-ui hidden>Scroll to walk through the building<span class="kb-only">, or press W A S D to roam</span>.</p>
       </div>
@@ -239,7 +234,6 @@
           </ul>
         </details>
         <p class="stack mono">JavaScript · Canvas 2D · Service Worker · Playwright</p>
-        <p class="links"><a href="?level0">Walk through it</a></p>
       </article>
 
       <article data-panel="project" class="card">

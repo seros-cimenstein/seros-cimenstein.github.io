@@ -537,7 +537,7 @@ input[type="range"]:focus-visible { outline-offset: 0; }
 .pinned:nth-child(2) { --stain: var(--stain-tr); clip-path: var(--torn); }
 .pinned:nth-child(4) { --stain: var(--stain-br); }
 .memo { --stain: var(--stain-bl); }
-/* The walk tilts papers on the wall itself (world.js); the plain page and Still mode tilt
+/* The walk tilts papers on the wall itself (world.js); Still mode and the CSS room tilt
    them here, by under 1°. */
 html:not(.world) .card:nth-child(odd), html:not(.world) .pinned:nth-child(even) { rotate: -0.5deg; }
 html:not(.world) .card:nth-child(4n + 2), html:not(.world) .pinned:nth-child(3), html:not(.world) .memo { rotate: 0.6deg; }
@@ -746,10 +746,10 @@ html.world .office-door { max-width: none; }
 html.world .card, html.world .pinned, html.world .memo { box-shadow: 0 2px 3px rgba(40, 28, 6, 0.4); }
 html.world .walk-hint { margin-top: 12px; }
 
-/* ---- Still mode: the plain page over a rendered still of the section in view ---- */
+/* ---- Still mode: the page over a rendered still of the section in view ---- */
 html.still .walk-hint, html.still .rchip, html.still .dock-roam, html.still .roam-btn { display: none; }
 html.still main { position: relative; z-index: 1; }
-/* Still mode lays the plain page over the render, where the name would cross the ceiling:
+/* Still mode lays the page over the render, where the name would cross the ceiling:
    Clark's lettering goes on an offcut of the same wallpaper, pinned up. */
 html.still .panel-plaque, html.still .room-plaque {
   padding: 14px 16px 16px; background-color: var(--wall); border-radius: 2px; box-shadow: var(--paper-shadow);
@@ -758,10 +758,7 @@ html.still .room-plaque { background: var(--clark-underline-red) 16px bottom 8px
 html.still .room::before { display: none; }
 html.still .foot { position: relative; z-index: 1; }
 
-/* ---- Front door: the plain page by default; ?level0 opts into the walk ---- */
-.leave-l0 { display: none; }
-html.can-l0 .leave-l0 { display: inline-flex; }
-html.can-l0 .enter-l0 { display: none; }
+/* ---- Fallback: without the renderer, the CSS room hides the matrix plate ---- */
 html:not(.world):not(.still) .matrix { display: none; }
 html.world:not(.scene-ready) body::after {
   content: "Entering Level 0…"; position: fixed; inset: auto 0 50% 0; text-align: center;

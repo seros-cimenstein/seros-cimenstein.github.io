@@ -1,13 +1,13 @@
 # Level 0: engineering notes
 
-Design notes and measurement history for Level 0, the opt-in walk at `?level0`.
+Design notes and measurement history for Level 0, the walk at `/`.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
 | `index.html` | All content, in reading order: plaque and CV, availability memo, matrix plate, work, profile, contact, footer. A small inline script in `<head>` picks the mode before first paint. |
-| `page/styles.css` | The plain Level 0 page (wallpaper, ceiling, papers, carpet), plus the `html.world` and `html.still` rules. The panels use two handwriting fonts. |
+| `page/styles.css` | The CSS room (wallpaper, ceiling, papers, carpet) shown without the renderer, plus the `html.world` and `html.still` rules. The panels use two handwriting fonts. |
 | `shared/arch.js` | Shared site plan (clusters, spines, fingers and roles), circulation and depth pacing. Also holds the lab's finish and zoning rules. Its `level0` part defines depth, bay lines and the deep seam contract (`deepEdgeOpenings`), called by both `level0/deep/01-contract.js` and `level0/render/01-chunks.js`. UMD, pure and DOM-free; load it first. |
 | `level0/render/` | The renderer: the fixed core and ring, the depth ≤ 2 guard band, and at depth ≥ 3 the wall slabs, planes and fixtures of a plan supplied by `level0/deep/`. Includes procedural textures, per-chunk light bakes, ray casting, collision queries and the rotation matrix. No DOM access. |
 | `level0/deep/` | Six eigenlayouts per 16 × 16 m region, with orthogonal rooms, corridors and square pillars and energies from 2D box modes. Owns the plans and lamp fields, the heat dial (`temperature`, default 2.5), time evolution, Born-rule collapse, Zeno freezing and entanglement. Pure, DOM-free and deterministic from `(seed, observation log, temperature)`. |
@@ -15,8 +15,8 @@ Design notes and measurement history for Level 0, the opt-in walk at `?level0`.
 | `level0/feel/vhs.js` | Camcorder post pass (`VHS.apply(target, params)`) over the rendered free-roam frame. Bloom, YCbCr chroma bleed, grain, head-switching, interlace comb on fast turns, tracking errors and a warm, low-black grade inside the 4:3 pillarbox. DOM-free and deterministic from its parameters; scratch buffers are cached on the target. |
 | `level0/feel/audio.js` | Synthesized Web Audio: fluorescent ballast, dead-fixture whine and a quiet air bed through a camcorder-mic EQ and a gentle bus compressor. Footsteps pan left and right into a damped hall delay; `flicker()` dips the hum in step with a failing fixture. Reads the resident lamp field through `level0/app/09-roam.js`; no audio assets or network requests. |
 | `shared/gait.js` | The free-roam body, pure and DOM-free (`Gait.create/step/reset/settled`): a gait phase driven by distance walked (footfall at the cusp of `\|sin\|`, 0.72 m walking and 0.95 m running strides), a nod spring that tips the view on stopping, a drop spring for landings and a lean into strafes. It outputs eye height, side sway, yaw sway, roll, nod and the overscan zoom; it allocates nothing per step. `tools/level0/gait-check.js` checks it. |
-| `page/app.js` | Install button and service worker registration. On the plain page it is the only script; with `?level0` it loads after the engine. |
-| `sw.js` | Offline cache, network-first: the plain page is precached; the engine files are cached when a `?level0` visit fetches them. |
+| `page/app.js` | Install button and service worker registration. It loads after the engine; without a 2D canvas it is the only script. |
+| `sw.js` | Offline cache, network-first: the page shell is precached; the engine files are cached when a visit fetches them. |
 | `manifest.webmanifest`, `page/icons/` | Web app manifest and icons (the SVG is the source; the PNGs were rendered from it). |
 | `page/media/horus-sitl.jpg` | A Gazebo simulation frame from HORUS, 480×360, about 9 KB. |
 | `page/fonts/clark-hand.woff2`, `page/fonts/clark-hand-calm.woff2` | Clark Hand and Clark Hand Calm: single-stroke fonts, 118 glyphs each (Latin, Turkish letters, digits, arrows and the punctuation the site uses), 25 KB together. Hand is the jittery marker for headings and labels; Calm has less jitter and a lighter line, for paragraphs. |
@@ -39,11 +39,11 @@ Design notes and measurement history for Level 0, the opt-in walk at `?level0`.
 
 ## Three ways to see it
 
-The plain recruiter page is the default at `/` and loads none of the engine. `?level0` (or `?bench` for the tools) opts in, for the current tab; *Plain page* in the header goes back.
+Level 0 is the front door at `/`; there is no separate plain page. `?bench` adds the test hooks.
 
-- **Walk** (`html.world`, the default after opting in): the canvas fills the viewport, and native scroll moves the camera along a route through the building. Each content block (`[data-panel]`) has a wall slot and is projected onto that wall.
+- **Walk** (`html.world`, the default): the canvas fills the viewport, and native scroll moves the camera along a route through the building. Each content block (`[data-panel]`) has a wall slot and is projected onto that wall.
 - **Still** (`html.still`): the normal page flows over the canvas. When a different section reaches the middle of the screen, the canvas renders one still from that section's stop; the camera jumps rather than walks. Still is the default with `prefers-reduced-motion: reduce` or Save-Data, and the walk switches to Still if reduced motion turns on mid-visit. The *Mode: Walk* / *Mode: Still* button in the header switches modes and remembers the choice in `sessionStorage` for the tab. If walking cannot stay within budget even at the smallest frame size, the page switches itself to Still and says so.
-- **Plain page:** the default, and used without JavaScript or without a 2D canvas. Wallpaper, a drop ceiling, taped papers and a carpet floor, all in CSS; the matrix plate is hidden. Every project with its details is readable. If `level0/app/world.js` never takes over on a `?level0` visit, a 4-second safety net in the inline script also falls back to this page.
+- **CSS room (fallback only):** used without JavaScript or without a 2D canvas. Wallpaper, a drop ceiling, taped papers and a carpet floor, all in CSS; the matrix plate is hidden. Every project with its details is readable. If `level0/app/world.js` never takes over, a 4-second safety net in the inline script also falls back to it.
 
 ## The route
 
@@ -214,7 +214,7 @@ The recorder is optional and holds one tape in memory. Closing it keeps the tape
 
 ## Offline and install
 
-- `sw.js` is network-first (`seref-portfolio-v35`): online visits always get the current files, and each successful same-origin GET is stored as the offline copy. Install precaches the plain page: `index.html`, `page/styles.css`, `page/app.js`, the manifest, the CV PDF, both fonts, the HORUS photo and the icons. The engine files are cached only after a `?level0` visit fetches them. Offline, a request is answered from the cache; navigations fall back to `./`. Range requests (which PDF viewers make) are answered from the cached full file with `206 Partial Content`; a partial response is never stored. Online 404s pass through unchanged.
+- `sw.js` is network-first (`seref-portfolio-v35`): online visits always get the current files, and each successful same-origin GET is stored as the offline copy. Install precaches the page shell: `index.html`, `page/styles.css`, `page/app.js`, the manifest, the CV PDF, both fonts, the HORUS photo and the icons. The engine files are cached when the first online visit fetches them. Offline, a request is answered from the cache; navigations fall back to `./`. Range requests (which PDF viewers make) are answered from the cached full file with `206 Partial Content`; a partial response is never stored. Online 404s pass through unchanged.
 - **Publishing a change:** nothing to bump for content changes, since online visits fetch fresh files. Bump `VERSION` in `sw.js` only to change the precache list; activation deletes older caches with the `seref-portfolio-` prefix.
 - **Save-Data:** with Save-Data on, `page/app.js` does not register the service worker.
 - **Where it works:** service workers and installation need a secure context, meaning HTTPS or `http://localhost` / `127.0.0.1`. Over plain HTTP on the LAN (for example a phone opening `http://192.168.x.x:8417/`), the site works, but there is no offline cache and no install.

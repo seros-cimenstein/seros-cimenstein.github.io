@@ -286,7 +286,7 @@ def r1(x, n=1):
 
 def with_query(url, bench, off, on):
     if not bench:
-        return url + ('&' if '?' in url else '?') + 'level0'
+        return url
     q = 'bench'
     if off:
         q += '&off=' + urllib.parse.quote(off, safe=',')

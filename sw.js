@@ -1,5 +1,5 @@
 /* Offline support. Network-first: online visits always get the current files; the cache is the offline copy.
- * The plain page is precached on install; the Level 0 engine files are cached when a ?level0 visit fetches them. */
+ * The page shell is precached on install; the Level 0 engine files are cached when a visit fetches them. */
 'use strict';
 
 const PREFIX = 'seref-portfolio-';
