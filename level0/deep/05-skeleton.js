@@ -50,9 +50,9 @@
             if (edgeHi) hi = reach(horizontal, true, at);
             // Doors sit toward a corner, as in a real suite: centred doors line up into long through-views.
             const near = rand() < 0.5, mid = near ? lo + 1.3 + 1.2 * rand() : hi - 1.3 - 1.2 * rand();
-            const headed = rand() < 0.28;
-            const width = headed ? 1.15 + 0.25 * rand() : 1.2 + 0.8 * rand();
-            const m = opening(horizontal, lo, hi, at, mid, width, headed);
+            const framed = rand() < 0.28;
+            const width = framed ? 1.15 + 0.25 * rand() : 1.2 + 0.8 * rand();
+            const m = opening(horizontal, lo, hi, at, mid, width, framed);
             gaps.push({ horizontal, at, a: m - width / 2, b: m + width / 2 });
             if (horizontal) return [[a, b, c, at, level + 1], [a, at, c, d, level + 1]];
             return [[a, b, at, d, level + 1], [at, b, c, d, level + 1]];
@@ -210,7 +210,7 @@
         for (let i = 0; i + 1 < ends.length; i++) {
           const a = ends[i], b = ends[i + 1];
           if (t.split && splitAt !== undefined && i > 0 && i + 2 < ends.length && b - a >= 2.4 && rand() < t.split) {
-            // Headers stay on the suites' inner doors, off the corridors where they read as blocks.
+            // Framed doors stay on the suites' inner doors, off the corridors.
             opening(true, a, b, splitAt, a + (b - a) * (0.3 + 0.4 * rand()), 0.95, rand() < 0.5);
           }
           if (!walled) continue;

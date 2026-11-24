@@ -217,7 +217,7 @@ function roomPose(L, ch, room) {
   return null;
 }
 
-// Door records name only headed door cells, and don't carry widths. Recover the
+// Door records name only framed door cells, and don't carry widths. Recover the
 // gaps between collinear plan walls, and identify the room on each side by cell.
 function roomDoors(plan) {
   const roomAt = new Array(CS * CS);

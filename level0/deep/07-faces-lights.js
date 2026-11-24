@@ -73,10 +73,10 @@
     // Troffers on the finish's pitch, switched per room: a room is lit, dim or dead by its bay.
     // Recall loss kills the working lamps at low-amplitude sites.
     function planLights(o) {
-      const { lamp, segN, header, ceil, fl, turn, r, finish, tier, rooms, amp } = o;
+      const { lamp, segN, framed, ceil, fl, turn, r, finish, tier, rooms, amp } = o;
       const { cx, cz, seed, depth, macro, cluster, recallLoss } = r;
       const { pitch } = finish, shifted = tier === 'shifted-light';
-      const eligible = (i) => !segN[i] && !header.has(i) && ceil[i] - fl[i] >= 1.95;
+      const eligible = (i) => !segN[i] && !framed.has(i) && ceil[i] - fl[i] >= 1.95;
       const salt = 0x1a3, phase = shifted ? 2 : 1;
       const cellRoom = new Int16Array(NC).fill(-1);
       const spine = macro.role === 'spine' ? macro.spine : null;

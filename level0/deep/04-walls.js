@@ -2,7 +2,7 @@
  * Owns one eigenlayout's plan pipeline, buildWalls (skeleton, faces, lights and the reach
  * repair are called from here), the face counter and budget (countFaces, withinFaceBudget)
  * and the rect helper.
- * Needs: 01-contract (CS, NC, CEIL, LINTEL, WALL_T, SEAM_T, FACE_SLOTS, unit); 02-finishes
+ * Needs: 01-contract (CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, unit); 02-finishes
  * (finishOf); 05-skeleton (buildSkeleton); 07-faces-lights (makeFaces, planLights); 08-reach
  * (extractRooms, repairReachability); Arch (rng, hash, level0.bayOf, level0.bayLines).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
@@ -12,7 +12,7 @@
   function install(S) {
     const Arch = S.Arch;
     const { rng, hash } = Arch;
-    const { CS, NC, CEIL, LINTEL, WALL_T, SEAM_T, FACE_SLOTS, unit, snap, finishOf } = S;
+    const { CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, unit, snap, finishOf } = S;
     let buildSkeleton, makeFaces, planLights, extractRooms, repairReachability;
 
     const SE = 0.0015;                // the owned seam face is just inside the DDA interval
@@ -31,7 +31,7 @@
       const ceil = new Float64Array(NC).fill(CEIL), ceilGx = new Float32Array(NC), ceilGz = new Float32Array(NC);
       const tint = new Uint8Array(NC).fill(finish.tint), lamp = new Uint8Array(NC);
 
-      const slabs = [], doorCells = new Set(), header = new Set();
+      const slabs = [], doorCells = new Set(), framed = new Set();
       const budget = new Uint8Array(NC);
       const limit = FACE_SLOTS - 6;
       let guardCut = 0, cuts = 0, piece = 0;
@@ -89,20 +89,22 @@
         u = move(u, 2.6, 13.4);
         slab(u - w / 2, v - w / 2, u + w / 2, v + w / 2);
       };
-      const opening = (horizontal, lo, hi, at, mid, width, headed = false) => {
+      // A framed door is a narrow doorway centred in its metre cell. It has no header: the
+      // ceiling runs through at full height, as it does over every other opening.
+      const opening = (horizontal, lo, hi, at, mid, width, frame = false) => {
         const run = horizontal ? h : v;
         mid = move(mid, lo + width / 2 + 0.48, hi - width / 2 - 0.48);
-        // A headed door stays inside cells 2..13, clear of the threshold strip.
-        if (headed) {
+        // A framed door stays inside cells 2..13, clear of the threshold strip.
+        if (frame) {
           const a = Math.max(2.5, lo + width / 2 + 0.48), b = Math.min(13.5, hi - width / 2 - 0.48);
-          if (a > b) headed = false; else mid = Math.max(a, Math.min(b, mid));
+          if (a > b) frame = false; else mid = Math.max(a, Math.min(b, mid));
         }
-        if (headed) mid = Math.floor(mid) + 0.5;
+        if (frame) mid = Math.floor(mid) + 0.5;
         run(lo, mid - width / 2, at);
         run(mid + width / 2, hi, at);
         const i = horizontal ? cell(Math.floor(mid), Math.floor(at)) : cell(Math.floor(at), Math.floor(mid));
         doorCells.add(i);
-        if (headed) header.add(i);
+        if (frame) framed.add(i);
         cuts++;
         return mid;
       };
@@ -113,12 +115,11 @@
         const x = Math.floor(bodyPoint.x), z = Math.floor(bodyPoint.z);
         if (x >= 0 && x < CS && z >= 0 && z < CS) guardedCell = z * CS + x;
       }
-      for (const c of header) {
+      for (const c of framed) {
         const x = c % CS + 0.5, z = (c / CS | 0) + 0.5;
-        // A recursive cross-wall can run past the aperture's jamb. Only set a
-        // headed cell if its centre is still a usable standing-body doorway.
-        if (slabs.some((p) => rectDistanceSq(p, x, z) < 0.35 ** 2)) { header.delete(c); continue; }
-        ceil[c] = LINTEL;
+        // A recursive cross-wall can run past the aperture's jamb. Only record a
+        // framed cell if its centre is still a usable standing-body doorway.
+        if (slabs.some((p) => rectDistanceSq(p, x, z) < 0.35 ** 2)) framed.delete(c);
       }
 
       const seams = [];
@@ -141,11 +142,11 @@
         if (seam.S[i]) doorCells.add(NC - CS + i);
       }
       const rooms = extractRooms(mesh.segN, doorCells);
-      planLights({ lamp, segN: mesh.segN, header, ceil, fl, turn, r, finish, tier: recallTier, rooms, amp });
-      const doors = Array.from(header, (i) => ({ lx: i % CS, lz: (i / CS) | 0 }));
+      planLights({ lamp, segN: mesh.segN, framed, ceil, fl, turn, r, finish, tier: recallTier, rooms, amp });
+      const doors = Array.from(framed, (i) => ({ lx: i % CS, lz: (i / CS) | 0 }));
       return { ...mesh, doors, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp,
         mood: finish.mood * (r.recallLoss >= 3 ? 0.85 : 1), recallTier, guardCut,
-        repairs: walk.repairs, pockets: walk.pockets, cuts, wideGaps: cuts - header.size };
+        repairs: walk.repairs, pockets: walk.pockets, cuts, wideGaps: cuts - framed.size };
     }
 
     // Count the same clipped edges as makeFaces(), before allocating geometry.

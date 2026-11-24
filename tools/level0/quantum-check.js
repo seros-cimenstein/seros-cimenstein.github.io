@@ -309,11 +309,9 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         const peak = Math.max(...faces);
         maxFaces = Math.max(maxFaces, peak);
         if (peak !== L.maxFaces || peak > 24) budgetBad++;
-        // Level 0 is flat: floor 0, ceiling 2.6 m, a headed door's lintel cell 2.25 m.
-        const headed = new Set(L.doors.map(({ lx, lz }) => lz * 16 + lx));
+        // Level 0 is flat: floor 0 and ceiling 2.6 m everywhere, doorways included (no headers).
         for (let i = 0; i < 256; i++) {
-          if (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] ||
-            L.ceil[i] !== (headed.has(i) ? 2.25 : 2.6)) planeBad++;
+          if (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] || L.ceil[i] !== 2.6) planeBad++;
         }
         for (const { lx, lz } of L.doors) {
           const i = lz * 16 + lx;
@@ -329,8 +327,8 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
   const axis = axisLength / wallLength;
   ok('at least 95% of measured vertical wall length is axis-aligned', axis >= 0.95,
     `${(100 * axis).toFixed(1)}% over ${plans} layouts`);
-  ok('floors are flat, ceilings 2.6 m, headed doors 2.25 m', planeBad === 0 && doorBad === 0,
-    `${planeBad} off-plane cells, ${doorBad} invalid headed doors`);
+  ok('floors are flat and ceilings 2.6 m, doorways included', planeBad === 0 && doorBad === 0,
+    `${planeBad} off-plane cells, ${doorBad} invalid framed doors`);
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
   ok('all five grammars occur, every plan has rooms, and only the deep fog tint is used',
     roomBad === 0 && tintBad === 0 && expectedGrammars.every((a) => grammars.has(a)),

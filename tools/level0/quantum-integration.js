@@ -12,7 +12,7 @@
  *   CUTOVER   deep plan grids and wall face bounds reach the renderer byte for byte.
  *   SEAM      every depth-3/depth-2 boundary agrees cell for cell outside the corner zone;
  *             no doorway opens into a wall; recorded one-cell niches only at corners.
- *   LAMPS     fluorescent fixtures are placed away from walls and door headers.
+ *   LAMPS     fluorescent fixtures are placed away from walls and framed doorways.
  *   VISIBLE   rendering, collapsing an off-frustum region, rebuilding the window and
  *             re-baking leaves the visible buffer byte-identical (and the plan did change).
  *   TOUR      a tour still is pixel-identical with and without the quantum layer.
@@ -141,7 +141,7 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
   };
   let checked = 0, shell = 0, solid = 0, metadata = 0, nonClassic = 0;
   let segments = 0, bounded = 0, badSegments = 0, maxPerCell = 0;
-  let onWall = 0, underHeader = 0, lit = 0;
+  let onWall = 0, inDoor = 0, lit = 0;
   const mismatches = Object.fromEntries(Object.keys(grids).map((k) => [k, 0]));
   for (const seed of SEEDS) {
     const L = load();
@@ -191,7 +191,7 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
           maxPerCell = Math.max(maxPerCell, ci.segN[i]);
           if (ci.segN[i] !== slots[i] || (ci.boundedN?.[i] ?? 0) !== boundedSlots[i]) badSegments++;
           if (lamp && ci.segN[i]) onWall++;
-          if (lamp && doors.has(i)) underHeader++;
+          if (lamp && doors.has(i)) inDoor++;
         }
       }
     }
@@ -204,9 +204,9 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
   ok('every face and height reaches its exact Float32/byte renderer slot',
     segments > 0 && badSegments === 0 && maxPerCell <= 24,
     `${segments} copies, ${bounded} bounded, ${badSegments} mismatches, max ${maxPerCell}/cell`);
-  ok('fluorescent fixtures avoid walls and headers',
-    lit > 0 && onWall === 0 && underHeader === 0,
-    `${lit} emitters, ${onWall} on walls, ${underHeader} under headers`);
+  ok('fluorescent fixtures avoid walls and doorways',
+    lit > 0 && onWall === 0 && inDoor === 0,
+    `${lit} emitters, ${onWall} on walls, ${inDoor} in doorways`);
 
   // A level view should use the column path without overflowing its event budget.
   {

@@ -1,5 +1,5 @@
 /* level0/deep/01-contract.js — the deep level, layer 1: the contract.
- * Owns the shared constants (VERSION, CS, NC, CEIL, LINTEL, WALL_T, SEAM_T, FACE_SLOTS, DEG,
+ * Owns the shared constants (VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG,
  * MODE_MAX, DEFAULTS), unit hashing, the chunk-edge contract (edgeOpenings), the Dirichlet-box
  * modes (basisFor), the grammar tables and grammarOf, the recall order and snap.
  * Needs: Arch (hash, rng, level0.deepEdgeOpenings).
@@ -12,7 +12,6 @@
     const CS = 16;                    // chunk size in cells (metres)
     const NC = CS * CS;
     const CEIL = 2.6;                 // bay ceiling base (render.js's CEIL)
-    const LINTEL = 2.25;              // door header (render.js's LINTEL)
     const WALL_T = 0.45;              // partitions read as chunky, solid walls, not cardboard
     // An owned chunk seam is thinner: where four modules meet, the 1 m corner opening between two
     // seam posts must stay wide enough for the 0.30 m body on the reachability raster.
@@ -150,7 +149,7 @@
       return perm;
     }
 
-    Object.assign(S, { VERSION, CS, NC, CEIL, LINTEL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
+    Object.assign(S, { VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
       edgeOpenings, SIN, basisFor, GRAMMARS, ROOM_GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf,
       recallOrder });
     return function link() {};

@@ -36,7 +36,7 @@
     }
 
     // A 4 m emitter grid, minus a seeded few dead ones, with a non-emitting diffuser
-    // one cell along +x. No lamp is ever placed on a solid cell or under a door header.
+    // one cell along +x. No lamp is ever placed on a solid cell or under a lowered ceiling.
     function quantumLamps(ch) {
       const s = seed();
       const { lamp, solid, ce, segN } = ch;
@@ -153,8 +153,6 @@
             segN[c] = n + 1;
           }
         }
-        // The door header height is the plan's own (LINTEL above the local floor, raised by a
-        // floor step); do not overwrite it with a fixed 2.25 m here.
         if (plan.lamp) lamp.set(plan.lamp);
         else {
           quantumLamps(ch);
