@@ -194,8 +194,8 @@ section('CUTOVER  plan geometry and fixtures copy byte for byte');
               ci.segLean[o + 3] !== Math.fround(authored ? s.kz || 0 : -1)) badSegments++;
           }
         }
-        // Texture variants belong to a connector only (a pit, a chimney above it, a stair), but
-        // for the steps down into a sunken room.
+        // Texture variants belong to a connector only (a stair's treads), but for the steps down
+        // into a sunken room.
         const con = Arch.level0.connectorAt(cx, cz, seed), conCells = new Set(con ? con.cells.map((c) => c.i) : []);
         for (let i = 0; i < 256; i++) {
           const lamp = ci.lamp[i];

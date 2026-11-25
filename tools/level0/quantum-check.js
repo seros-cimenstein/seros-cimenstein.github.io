@@ -243,7 +243,7 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         plans++;
         regionGrammars.add(L.skeleton); regionTiers.add(L.recallTier); regionHashes.add(L.hash);
         grammars.add(L.skeleton);
-        if (L.tint.some((t) => t !== (depth >= 6 ? 1 : 0))) tintBad++;
+        if (L.tint.some((t) => t !== (depth >= 6 ? 1 : 2))) tintBad++;
         if (cx === 8 && cz === 8) hashes.add(L.hash);
         if (!L.rooms.length) roomBad++;
         pocketNodes += L.pockets;
@@ -318,7 +318,7 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
       `${reliefKinds.size} kinds (${[...reliefKinds].map(([k, n]) => k + ' ' + n).join(', ')}), top ${(100 * top / total).toFixed(0)}%, ${(100 * flatShare).toFixed(0)}% plain over ${modules} modules`);
   }
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
-  ok('both grammars occur, every plan has rooms, and only the deep fog tint is used',
+  ok('both grammars occur, every plan has rooms, and only the warm deep tints are used',
     roomBad === 0 && tintBad === 0 && expectedGrammars.every((a) => grammars.has(a)),
     `${grammars.size} grammars, ${roomBad} roomless plans, ${tintBad} plans with a wrong tint`);
   ok('each region remembers one grammar across its three tiers and six hashes', memoryBad === 0,

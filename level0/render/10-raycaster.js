@@ -158,10 +158,13 @@
           const ix = Math.floor(hx), iz = Math.floor(hz);
           const cell = (iz >= 0 && ix >= 0 && iz < WW && ix < WW) ? iz * WW + ix : -1;
           const vv = cell >= 0 ? wVar[cell] : 0;
+          const deep = tn && tn !== TINT_LUT[0];
           if (hit === 1) {
             lit = sampleMap(wFloor, hx, hz);
-            const sn = stain[((hz * 8 | 0) & 63) * STAIN_N + ((hx * 8 | 0) & 63)];
-            lit *= 1 - 0.3 * sn;
+            if (!deep) {
+              const sn = stain[((hz * 8 | 0) & 63) * STAIN_N + ((hx * 8 | 0) & 63)];
+              lit *= 1 - 0.3 * sn;
+            }
             tex = CARPET.tex; mean = CARPET.mean;
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
             else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
@@ -170,10 +173,28 @@
             const lk = cell >= 0 && hit !== 6 ? wLamp[cell] : 0;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
             const ax = ox < 0 ? -ox : ox, az = oz < 0 ? -oz : oz;
-            lit = 0.27 + 0.5 * sampleMap(wFloor, hx, hz);
-            // Deep chunks have a dimmer ceiling; depth <= 2 never does.
-            if (wMoodAny) { const mm = wMood[cell]; if (mm > 0) lit *= mm; }
-            if (lk && ax < 0.27 && az < 0.47) {
+            // Deep tiles pick up room bounce, not the carpet's contact shadow.
+            lit = deep ? 0.24 + 0.67 * sampleMap(wLight, hx, hz) : 0.27 + 0.5 * sampleMap(wFloor, hx, hz);
+            if (!deep && wMoodAny) { const mm = wMood[cell]; if (mm > 0) lit *= mm; }
+            if (deep && lk && ax < 0.27 && az < 0.47) {
+              const edge = Math.min(0.27 - ax, 0.47 - az);
+              const facing = Math.max(0.15, dy / len);
+              let e;
+              if (edge < 0.025) {
+                // Painted metal folded around the diffuser, with a dark inner rebate.
+                const trim = Math.min(1, 0.01 * facing / foot);
+                const rim = 0.09 + 0.73 * lit;
+                e = rim - trim * (edge < 0.005 ? 0.09 + 0.36 * lit : edge > 0.019 ? 0.09 + 0.29 * lit : 0);
+              } else {
+                const detail = Math.min(1, facing / (foot * 70));
+                const prism = 0.045 * detail * Math.cos(ox * 185) * Math.cos(oz * 220);
+                const frosted = (0.09 + 0.64 * lit) * (1 - 1.3 * ax * ax - 0.36 * az * az + prism);
+                const tubes = 1 - 18 * (ax - 0.105) ** 2 - 0.94 * az * az;
+                const glow = lk === 2 ? 0 : lk === 3 ? 0.31 : 0.74;
+                e = frosted + glow * (tubes + prism * 0.65);
+              }
+              r = e; g = e * 1.048; b = e * 1.082; lit = 1;
+            } else if (lk && ax < 0.27 && az < 0.47) {
               if (ax > 0.24 || az > 0.44) { r = g = b = 0.55; lit = 0.5 + lit * 0.5; }
               else if (lk === 1 || lk === 4) {
                 // Prismatic diffuser over two tubes.
@@ -184,11 +205,11 @@
                 r = (tn ? tn[0] : LAMP_TINT[0]) * e; g = (tn ? tn[1] : LAMP_TINT[1]) * e; b = (tn ? tn[2] : LAMP_TINT[2]) * e; lit = 1;
               } else { r = 0.44; g = 0.44; b = 0.4; }
             } else {
-              if (lk === 1 || lk === 4) {
+              if (!deep && (lk === 1 || lk === 4)) {
                 // Soft halo around a lit panel.
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.55 * Math.exp(-(qx * qx + qz * qz) * 70);
-              } else if (lk === 3) {
+              } else if (!deep && lk === 3) {
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.25 * Math.exp(-(qx * qx + qz * qz) * 70);
               }
@@ -202,7 +223,6 @@
               if (hit === 6) lit *= 0.78;   // a horizontal face without a light fixture
             }
           }
-          if (vv >= 5) lit *= pitFade(vv, ey + dy * t);
         }
         if (tex) {
           // Fade texture contrast once a texel is smaller than a pixel (cheap mip).
@@ -211,6 +231,11 @@
           r = mean[0] + (tex[i3] - mean[0]) * k;
           g = mean[1] + (tex[i3 + 1] - mean[1]) * k;
           b = mean[2] + (tex[i3 + 2] - mean[2]) * k;
+          if (tex === CEILING.tex && tn && tn !== TINT_LUT[0]) {
+            // Cream acoustic tiles: warmer than the diffuser but paler than the wallpaper.
+            g *= 1.055;
+            b *= 1.12;
+          }
         }
         r *= lit * (tn ? tn[0] : LAMP_TINT[0]); g *= lit * (tn ? tn[1] : LAMP_TINT[1]); b *= lit * (tn ? tn[2] : LAMP_TINT[2]);
         let fi = (dist * FOG_RES) | 0; if (fi > FOG_N - 1) fi = FOG_N - 1;
@@ -229,18 +254,6 @@
       if (bi > 1023) bi = 1023; else if (bi < 0) bi = 0;
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
     }
-
-    // A pit (texture variant 5) goes dark with depth below its storey's floor, and the shaft over
-    // a hole in a lower storey's ceiling (variant 6) with height above that room's ceiling: no
-    // lamp reaches into either, so you see the edge and then nothing.
-    function pitFade(vv, y) {
-      const f = vv === 5 ? 1 + y / 2.4 : vv === 6 ? 1 - (y - CEIL) / 1.4 : 1;
-      return f > 1 ? 1 : f < 0.04 ? 0.04 : f;
-    }
-    const varAt = (x, z) => {
-      const ix = Math.floor(x), iz = Math.floor(z);
-      return iz >= 0 && ix >= 0 && iz < WW && ix < WW ? wVar[iz * WW + ix] : 0;
-    };
 
     // Wall data at a hit: light sampled just in front of the wall, stain, texture column.
     function wallAt(hx, hz, side, stepX, stepZ, res, i) {
@@ -428,10 +441,6 @@
       if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * Math.max(0, yy) / 0.35;
       // A fitting in front of the face (the ladder off its wall) shades it.
       if (wHasProp && (hit === 3 || hit === 5)) lit *= propShadow(hx, y, hz, side, dx, dz);
-      if (hit >= 4) {
-        const vv = varAt(hx - dx * 1e-3, hz - dz * 1e-3);
-        if (vv >= 5) lit *= pitFade(vv, y);
-      }
       const tn = wHasTint ? tintAt(hx, hz) : null;
       const lR = tn ? tn[0] : LAMP_TINT[0], lG = tn ? tn[1] : LAMP_TINT[1], lB = tn ? tn[2] : LAMP_TINT[2];
       if (hit === 4) {

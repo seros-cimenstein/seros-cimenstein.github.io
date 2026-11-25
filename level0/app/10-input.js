@@ -148,7 +148,7 @@
         autoBtn.disabled = reducedMotion();
         if (note) note.hidden = !reducedMotion();
         if (reducedMotion() && state.auto) setAuto(false);
-        // Reduced motion drops the idle breathing and the visual flicker; the hum keeps its stutter.
+        // Reduced motion drops the moving grain and the visual flicker; the hum keeps its stutter.
         if (e && state.roam) {
           syncFlicker(state.lastField, true);
           if (roamFx() && !state.grainBuilt && camGrain) buildGrain();

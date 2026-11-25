@@ -16,7 +16,6 @@ function engineList(root = ROOT) {
     'shared/arch.js',
     ...parts(root, 'level0/deep'),
     ...parts(root, 'level0/render'),
-    'level0/feel/vhs.js',
     'level0/feel/audio.js',
     'shared/gait.js',
     ...parts(root, 'level0/app'),

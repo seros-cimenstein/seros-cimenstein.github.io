@@ -5,7 +5,7 @@
 (function (root) {
   function install(S) {
     const { CEIL, CS, SEG_STRIDE, LR, CL, store, key, chunk, windowState, inWindow, copyLight,
-      DIM_LAMP, boundedTime } = S;
+      DIM_LAMP, DEEP_DIM_LAMP, boundedTime } = S;
 
     /* ---------- Lighting ---------- */
     const h2 = CEIL * CEIL;
@@ -21,7 +21,7 @@
         const v = ch.lamp[k];
         if (v !== 1 && v !== 3) continue;
         out.push(ox + k % CS + 0.5, oz + (k / CS | 0) + 0.5,
-          ch.ce[k] + ch.ceGx[k] * 0.5 + ch.ceGz[k] * 0.5, v === 1 ? 1 : DIM_LAMP);
+          ch.ce[k] + ch.ceGx[k] * 0.5 + ch.ceGz[k] * 0.5, v === 1 ? 1 : DEEP_DIM_LAMP);
       }
       cache.set(ch, out);
       return out;
@@ -125,11 +125,11 @@
     const BAKE_FACE = 15;
     // Pack only occupied slots and precompute the fixed part of boundedTime. A face can
     // otherwise have its plane and basis rebuilt for thousands of sample-to-lamp rays.
-    function bakeFaces(grid, segGrid, segData, lean, offsets, boundedGrid, gw, gx0, gz0) {
+    function bakeFaces(grid, segGrid, segData, lean, offsets, gw, gx0, gz0) {
       let n = 0;
       const start = new Int32Array(segGrid.length + 1), cells = new Uint8Array(segGrid.length);
       for (let c = 0; c < segGrid.length; c++) {
-        cells[c] = (grid[c] === 1 ? 1 : 0) | (segGrid[c] ? 2 : 0) | (boundedGrid && boundedGrid[c] ? 4 : 0);
+        cells[c] = (grid[c] === 1 ? 1 : 0) | (segGrid[c] ? 2 : 0);
         n += segGrid[c] * BAKE_FACE;
         start[c + 1] = n;
       }
@@ -181,20 +181,47 @@
       return false;
     }
 
-    function bakeThinSee(paths, faces, gw, c, ax, az, ay, dx, dz, dy) {
+    function bakeSlopeOutside(y, sx, sz, k, ay, dy, x, z, dx, dz, lo, hi, gw, gx0, gz0, sign) {
+      const d = y - ay + sx * (x - gx0 - k % gw) + sz * (z - gz0 - (k / gw | 0));
+      const slope = sx * dx + sz * dz - dy;
+      return sign * (d + slope * (sign * slope > 0 ? hi : lo)) > 1e-5;
+    }
+
+    function bakeThinSee(paths, faces, slabs, c, ax, az, ay, dx, dz, dy, zone) {
       // Within 8 m, dx and dz are odd multiples of 1/8 m (from -7.875 to 7.875).
       // Even the longest of those paths crosses fewer than 16 cell boundaries.
+      const { gw, gx0, gz0, floor, flGx, flGz, ceil, ceGx, ceGz, conn } = slabs;
       const id = (dx * 4 + 31.5) + (dz * 4 + 31.5) * 64, base = id * 16;
-      const end = base + (paths.len[id] || bakeRayPath(paths, id, dx, dz, gw)) - 1;
+      const end = base + (paths.len[id] || bakeRayPath(paths, id, dx, dz, gw));
       const edge = paths.edge, cell = paths.cell, cells = faces.cells;
-      if ((cells[c] & 4) && bakeSegBlocks(faces, c, ax, az, dx, dz, ay, dy, 0, edge[base], true)) return false;
-      if (end === base) return true;
-      for (let q = base + 1; q < end; q++) {
-        const k = c + cell[q], flags = cells[k];
-        if ((flags & 1) || (flags & 2) && bakeSegBlocks(faces, k, ax, az, dx, dz, ay, dy, edge[q - 1], edge[q], false)) return false;
+      // Test each air span, not just its walls. This catches the solid slab between two
+      // heights, while an opening with a continuous air span still transmits light.
+      for (let q = base, lo = 0, low = ay; q < end; q++) {
+        const k = c + cell[q], hi = edge[q], flags = cells[k], high = ay + dy * hi;
+        if ((flags & 1) || (zone && conn[k] !== zone)) return false;
+        if (flGx[k] || flGz[k] ?
+          bakeSlopeOutside(floor[k], flGx[k], flGz[k], k, ay, dy, ax, az, dx, dz, lo, hi, gw, gx0, gz0, 1) :
+          floor[k] > low + 1e-5) return false;
+        if (ceGx[k] || ceGz[k] ?
+          bakeSlopeOutside(ceil[k], ceGx[k], ceGz[k], k, ay, dy, ax, az, dx, dz, lo, hi, gw, gx0, gz0, -1) :
+          ceil[k] < high - 1e-5) return false;
+        if ((flags & 2) && bakeSegBlocks(faces, k, ax, az, dx, dz, ay, dy, lo, hi, false)) return false;
+        lo = hi; low = high;
       }
-      const k = c + cell[end];
-      return !((cells[k] & 4) && bakeSegBlocks(faces, k, ax, az, dx, dz, ay, dy, edge[end - 1], 1, true));
+      return true;
+    }
+
+    function trofferFalloff(d2, height) {
+      // Finite footprint, with a cosine for the diffuser and another at the floor.
+      // Fade the outer two metres rather than painting an 8 m ring at the bake's cutoff.
+      const height2 = height * height, q = d2 + height2 + 1.25;
+      const tail = Math.min(1, (64 - d2) / 28);
+      return 1.08 * h2 * height2 / (q * q) * tail * tail * (3 - 2 * tail);
+    }
+
+    function softExposure(light) {
+      const over = light - 0.79;
+      return over > 0 ? 0.79 + over / (1 + 0.9 * over) : light;
     }
     // Each bit marks a half-metre band that is unsafe to duplicate across its two
     // fine scanlines. Full-span vertical faces are constant across the band; tips,
@@ -365,12 +392,24 @@
       let gAnySeg = false;
       for (let i = 0; i < segGrid.length; i++) if (segGrid[i]) { gAnySeg = true; break; }
       const thinWalls = quantum && gAnySeg;
-      let faces, paths;
+      let faces, paths, slabs;
       if (thinWalls) {
-        faces = bakeFaces(grid, segGrid, segData, segLeanData, offsets, boundedGrid, GW, gx0, gz0);
+        faces = bakeFaces(grid, segGrid, segData, segLeanData, offsets, GW, gx0, gz0);
         paths = bakeRayPaths || (bakeRayPaths = {
           len: new Uint8Array(64 * 64), edge: new Float64Array(64 * 64 * 16), cell: new Int16Array(64 * 64 * 16),
         });
+        const ceil = new Float64Array(GW * GW), ceGx = new Float32Array(GW * GW), ceGz = new Float32Array(GW * GW);
+        for (let n = 0; n < neighbours.length; n++) {
+          const nb = neighbours[n], base = (n / 3 | 0) * CS * GW + (n % 3) * CS;
+          for (let z = 0; z < CS; z++) {
+            const o = z * CS, t = base + z * GW;
+            ceil.set(nb.ce.subarray(o, o + CS), t);
+            ceGx.set(nb.ceGx.subarray(o, o + CS), t);
+            ceGz.set(nb.ceGz.subarray(o, o + CS), t);
+          }
+        }
+        slabs = { gw: GW, gx0, gz0, floor: floorGrid, flGx: flGxGrid, flGz: flGzGrid,
+          ceil, ceGx, ceGz, conn: connGrid };
       }
       const gMood = (x, z) => { const lx = x - gx0, lz = z - gz0; return lx >= 0 && lz >= 0 && lx < GW && lz < GW ? moodGrid[lz * GW + lx] : 1; };
       // The floor plane at a continuous point (a ramp sample, not the cell's low corner).
@@ -446,22 +485,17 @@
           const flr = gFloorAt(x, z);
           let e = 0;
           if (thinWalls) {
+            const ay = flr + 0.015;
             const c = (czl - gz0) * GW + cxl - gx0, bin = (czl - z0) * PW + cxl - x0, zone = lampZone ? connGrid[c] : 0;
             for (let p = lampBins.start[bin], end = lampBins.start[bin + 1]; p < end; p++) {
               const l = lampBins.ids[p];
               if (zone && lampZone[l >> 2] !== zone) continue;
               const bx = lamps[l], bz = lamps[l + 1], by = lamps[l + 2];
               const dx = bx - x, dz = bz - z, d2 = dx * dx + dz * dz;
-              if (d2 > 64) continue;
+              if (d2 >= 64) continue;
               const height = by - flr;
-              if (!bakeThinSee(paths, faces, GW, c, x, z, flr, dx, dz, height)) continue;
-              if (height === CEIL) {
-                const q = 1 + d2 / h2;
-                e += lamps[l + 3] / (q * Math.sqrt(q));
-              } else {
-                const q = 1 + d2 / (height * height);
-                e += lamps[l + 3] * ((h2 / (height * height)) / (q * Math.sqrt(q)));
-              }
+              if (height <= 0.035 || !bakeThinSee(paths, faces, slabs, c, x, z, ay, dx, dz, height - 0.035, zone)) continue;
+              e += lamps[l + 3] * trofferFalloff(d2, height);
             }
           } else
           for (let l = 0; l < lamps.length; l += 4) {
@@ -510,7 +544,7 @@
             const qx = Math.max(cxl + ox - x, 0, x - (cxl + ox + 1)), qz = Math.max(czl + oz - z, 0, z - (czl + oz + 1));
             near = Math.min(near, Math.hypot(qx, qz));
           }
-          occl[k] = 0.62 + 0.38 * Math.min(1, near / 0.7);
+          occl[k] = thinWalls ? 0.82 + 0.18 * Math.min(1, near / 0.53) : 0.62 + 0.38 * Math.min(1, near / 0.7);
         }
         if (thinWalls && (j & 3) === 1) yield;
         if ((j & 3) === 3) yield;
@@ -648,10 +682,11 @@
       }
       const light = new Float32Array(PL * PL);
       for (let k = 0; k < light.length; k++) {
-        // The protected tour uses its original expression at mood 1. Deep chunks
-        // trade flat fill for contrast: less ambient bounce and stronger lamp pools.
+        // Wall-aware bounce softens the direct field without filling in the shadow
+        // from an occluding partition or a run of fixtures that are off.
         const m = amb[k];
-        light[k] = quantum ? 0.62 * direct[k] * (m >= 0.3 ? m : 1) + (0.035 + 0.30 * a[k]) * m
+        light[k] = thinWalls ? softExposure((0.043 + 0.23 * direct[k] + 0.61 * a[k]) * m)
+          : quantum ? 0.62 * direct[k] * (m >= 0.3 ? m : 1) + (0.035 + 0.30 * a[k]) * m
           : m === 1 ? 0.09 + 0.56 * direct[k] + 0.36 * a[k]
           : 0.56 * direct[k] * (m >= 0.3 ? m : 1) + (0.09 + 0.36 * a[k]) * m;
       }

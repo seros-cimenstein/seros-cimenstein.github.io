@@ -11,8 +11,8 @@ const visitRect = (x0, z0, x1, z1, visit) => {
   }
 };
 
-// A connector's inside and its pits (plan.voidCells) join two storeys; the storey check walks
-// them across both, so a single storey's flood leaves them out.
+// A connector's inside (plan.voidCells) joins two storeys; the storey check walks it across
+// both, so a single storey's flood leaves it out.
 function checkReachability(plan) {
   const free = new Uint8Array(SIZE), floor = new Float64Array(SIZE);
   const { fl, flGx, flGz, ceil, ceilGx, ceilGz } = plan, voidCells = plan.voidCells;

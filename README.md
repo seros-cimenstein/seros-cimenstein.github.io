@@ -24,7 +24,6 @@ node tools/lib/engine.js --check             # inline engine list matches the ma
 node tools/level0/golden.js --check          # GOLD ok: 60 poses, 152 images identical
 node tools/level0/quantum-check.js
 node tools/level0/quantum-integration.js
-node tools/level0/vhs-check.js               # 6/6
 node tools/level0/gait-check.js              # 9/9
 node tools/level0/surface-check.js           # "ok": true
 node tools/level0/map-check.js               # MAP ok: 11/11 (deep-map experience metrics)
@@ -47,7 +46,6 @@ python3 tools/lab/lab-frames.py --seed 42     # lab landmark frames in /tmp/lab-
 - `level0/render/`: the ray-casting renderer; no DOM access.
 - `level0/deep/`: the layout model for the yellow-wallpaper maze of empty rooms, passages and fluorescent fixtures.
 - `lab.html`, `lab/`: the lab, a three.js building generated from the same language (`lab/planner/` plans it, `lab/scene/layout.js` lays out a cell, `lab/body/physics.js` walks it).
-- `level0/feel/vhs.js`: the camcorder post pass for free roam.
 - `level0/feel/audio.js`: synthesized free-roam sound.
 - `shared/gait.js`: the free-roam body (footfalls, sway, nod, landing); no DOM access.
 - `tools/`: development checks and benches; not linked from the site.

@@ -80,8 +80,10 @@
       const { cx, cz, seed, depth, macro, cluster, recallLoss } = r;
       const { pitch } = finish, shifted = tier === 'shifted-light';
       const eligible = (i) => !segN[i] && ceil[i] - fl[i] >= 1.95;
-      const salt = 0x1a3, phase = shifted ? 2 : 1;
-      const cellRoom = new Int16Array(NC).fill(-1);
+      const salt = 0x1a3, phase = shifted ? 0 : 2;
+      const { storeyOf, STOREY_SPAN } = Arch.level0;
+      const worldX = (cx - storeyOf(cx) * STOREY_SPAN) * CS, worldZ = cz * CS;
+      const first = (origin) => ((phase - origin) % pitch + pitch) % pitch;
       const spine = macro.role === 'spine' ? macro.spine : null;
       const vAt = (i) => turn ? i % CS : (i / CS) | 0;
       const inCorridor = (i) => spine && vAt(i) >= spine.lane && vAt(i) < spine.lane + spine.width;
@@ -102,27 +104,20 @@
         const state = circuit(i % CS + 0.5, (i / CS | 0) + 0.5);
         return state === 2 ? 2 : state === 1 ? 3 : 1;
       };
-      for (let j = 0; j < rooms.length; j++) {
-        const room = rooms[j];
-        room.light = circuit(room.x, room.z);
-        for (const i of room.ids) cellRoom[i] = j;
-      }
-      for (let z = phase; z < CS - 1; z += pitch) for (let x = phase; x < CS - 1; x += pitch) {
+      for (const room of rooms) room.light = circuit(room.x, room.z);
+      // A single panel per lattice point; the adjacent decorative panel was not an
+      // actual emitter. The lattice continues across module boundaries.
+      for (let z = first(worldZ); z < CS; z += pitch) for (let x = first(worldX); x < CS; x += pitch) {
         const i = z * CS + x;
         if (!eligible(i) || inCorridor(i)) continue;
         const code = codeAt(i);
-        if (code !== 1) { lamp[i] = code; continue; }
-        if (hash(cx * CS + x, cz * CS + z, salt, seed) % 100 < finish.dead / 2) { lamp[i] = 2; continue; }
-        lamp[i] = 1;
-        const j = i + (turn ? CS : 1);
-        if (pitch === 3 && eligible(j) && cellRoom[i] === cellRoom[j] && !inCorridor(j)) lamp[j] = 4;
+        lamp[i] = code === 1 && hash(cx * CS + x, cz * CS + z, salt, seed) % 100 < finish.dead / 2 ? 2 : code;
       }
       if (spine) {
-        const p = hash(cluster.gx, cluster.gz, 0x1a6 + (spine.alongX ? cx : cz), seed) % 100;
-        const code = p < 25 ? 2 : p < 45 ? 3 : 1, v = spine.lane + (spine.width >> 1);
-        for (let u = 1; u <= 13; u += 3) {
+        const v = spine.lane + (spine.width >> 1);
+        for (let u = first(turn ? worldZ : worldX); u < CS; u += pitch) {
           const i = turn ? u * CS + v : v * CS + u;
-          if (eligible(i)) lamp[i] = code;
+          if (eligible(i)) lamp[i] = codeAt(i) === 1 ? 1 : 3;
         }
       }
       for (const room of rooms) {
@@ -131,7 +126,7 @@
         for (const i of room.ids) {
           if (inCorridor(i)) continue;
           const code = lamp[i];
-          if (code === 1 || code === 3 || code === 4) { best = -1; break; }
+          if (code === 1 || code === 3) { best = -1; break; }
           if (code || !eligible(i)) continue;
           const d = (i % CS + 0.5 - room.x) ** 2 + ((i / CS | 0) + 0.5 - room.z) ** 2;
           if (d < bestD) { best = i; bestD = d; }
@@ -140,7 +135,7 @@
       }
       if (recallLoss < 1) return;
       for (let i = 0; i < NC; i++) {
-        if ((lamp[i] === 1 || lamp[i] === 3 || lamp[i] === 4) && amp[i] < 0.25) lamp[i] = 2;
+        if ((lamp[i] === 1 || lamp[i] === 3) && amp[i] < 0.25) lamp[i] = 2;
       }
     }
 

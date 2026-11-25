@@ -20,8 +20,6 @@
     const roamBtns = Array.from(document.querySelectorAll('[data-roam]'));
     const dpad = $('dpad');
     const camOverlay = $('cam-overlay');
-    const camMode = $('cam-mode');
-    const camCounter = $('cam-counter');
     const camCaption = $('cam-caption');
     const camFlicker = $('cam-flicker');
     const camGrain = $('cam-grain');
@@ -87,7 +85,7 @@
 
     Object.assign(S, {
       status, spacer, where, modeBtn, perfOut, autoBtn, resetBtn, rchip, detOuts, sliders, outputs, panels,
-      roamBtns, dpad, camOverlay, camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn,
+      roamBtns, dpad, camOverlay, camCaption, camFlicker, camGrain, roamBar, roamHudBtn,
       roamMuteBtn, tapeHud, tapeToggle, tapePanel, tapeStatus, tapeRegion, tapeReading, tapeReturn, tapeA,
       tapeB, tapeRecord, plateCells, chipCells, motionQuery, reducedMotion, saveData, coarse, bench, DEG,
       clamp, wrap, smooth, lerp, lerpAngle, FACE, SLOTS,

@@ -131,8 +131,8 @@
           if (plan.flGx) { flGx.set(plan.flGx); flGz.set(plan.flGz); }
         }
         if (plan.tint) tint.set(plan.tint);
-        // Texture variants (the ladder, a pit, the chimney above a hole) and the connector cells
-        // the light bake keeps apart from the storey around them.
+        // Texture variants (a stair's treads, a sunken room's steps) and the connector cells the
+        // light bake keeps apart from the storey around them.
         if (plan.vari) ch.vari.set(plan.vari);
         if (plan.conn && plan.conn.some((v) => v)) ch.conn = plan.conn;
         // Fittings (a ladder, handrails): sheared boxes in chunk metres, listed in every cell

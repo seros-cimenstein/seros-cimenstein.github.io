@@ -796,11 +796,6 @@ html.world:not(.scene-ready) body::after {
 .dpad [data-key="KeyA"] { grid-column: 1; grid-row: 2; }
 .dpad [data-key="KeyS"] { grid-column: 2; grid-row: 2; }
 .dpad [data-key="KeyD"] { grid-column: 3; grid-row: 2; }
-html.roaming { --frame-x: max(0px, calc((100vw - 100vh * 4 / 3) / 2)); }
-@supports (height: 100lvh) {
-  html.roaming { --frame-x: max(0px, calc((100vw - 100lvh * 4 / 3) / 2)); }
-}
-html.roaming [data-panel] { filter: saturate(.8) contrast(.92); }
 html.roaming .walk-hint { visibility: hidden; }
 html.roaming:not(.roam-hud) .ceiling { display: none; }
 html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
@@ -811,26 +806,19 @@ html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
 
 .cam-overlay[hidden], .roam-bar[hidden] { display: none; }
 .cam-overlay { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
-/* A camcorder's top and bottom edge; it also hides the idle breathing's 3 px drift. */
-.cam-overlay { box-shadow: inset 0 4px #000, inset 0 -4px #000; }
 /* A failing fixture's dip (world.js FLICKER): WAAPI animates opacity to the dip depth (at most
    1), so the room darkens by --fk x depth, never more than 14 %. */
 .cam-flicker { position: absolute; inset: 0; opacity: 0; background: rgb(10 8 3 / var(--fk, .12)); }
-.cam-grain {
-  display: none; position: absolute; top: 0; bottom: 0;
-  left: var(--frame-x, 0); right: var(--frame-x, 0); overflow: hidden;
-}
-/* The tile is full-range noise, so a low opacity is a fine tape grain, not snow. */
+.cam-grain { display: none; position: absolute; inset: 0; overflow: hidden; }
+/* The tile is full-range noise, so a very low opacity is a faint film grain, not snow. */
 .cam-grain::before {
   content: ''; position: absolute; inset: -64px;
-  background-image: var(--grain); mix-blend-mode: overlay; opacity: .07;
+  background-image: var(--grain); mix-blend-mode: overlay; opacity: .04;
 }
-/* At rest the tape keeps playing: grain and a slow breath, compositor-only (translate runs in
-   screen space before each paper's inline matrix3d, so canvas and papers move together). */
+/* At rest the grain keeps moving, compositor-only. */
 @media (prefers-reduced-motion: no-preference) {
   html.roam-idle .cam-grain { display: block; }
   html.roam-idle .cam-grain::before { animation: tape-grain .4s steps(1, end) infinite; }
-  html.roam-idle .world-canvas, html.roam-idle [data-panel]:not([data-off]) { animation: l0-breathe 4.8s ease-in-out infinite alternate; }
 }
 @keyframes tape-grain {
   0% { transform: translate(0, 0); }
@@ -839,29 +827,14 @@ html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
   60% { transform: translate(-51px, -29px); }
   80% { transform: translate(13px, 53px); }
 }
-@keyframes l0-breathe { from { translate: 0 0; } to { translate: 0 3px; } }
-@media (min-aspect-ratio: 4/3) {
-  .cam-overlay::before, .cam-overlay::after {
-    content: ''; position: absolute; top: 0; bottom: 0; width: var(--frame-x); background: #000;
-  }
-  .cam-overlay::before { left: 0; }
-  .cam-overlay::after { right: 0; }
-}
-.cam-osd, .cam-caption {
-  position: absolute; left: calc(var(--frame-x) + 26px);
-  font: 700 15px/1.2 var(--mono); letter-spacing: .12em;
-  color: rgba(240, 240, 230, .82); text-shadow: 1px 1px 0 rgba(0, 0, 0, .55);
-}
-.cam-osd-top { top: calc(22px + env(safe-area-inset-top, 0px)); }
-.cam-osd-bottom { bottom: calc(24px + var(--safe-b)); display: flex; gap: 14px; }
 .cam-caption {
-  bottom: calc(56px + var(--safe-b)); margin: 0; font-size: 13px;
-  max-width: min(520px, calc(100vw - 2 * var(--frame-x) - 52px));
+  position: absolute; left: 26px; bottom: calc(24px + var(--safe-b)); margin: 0;
+  max-width: min(520px, calc(100vw - 52px));
+  font: 600 13px/1.3 var(--mono); color: rgba(240, 240, 230, .85); text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
 }
 @media (max-width: 759px) {
   /* The d-pad reaches 166px from the bottom, before the safe-area inset. */
-  .cam-osd-bottom { bottom: calc(176px + var(--safe-b)); }
-  .cam-caption { bottom: calc(208px + var(--safe-b)); }
+  .cam-caption { bottom: calc(176px + var(--safe-b)); }
 }
 
 .roam-bar {

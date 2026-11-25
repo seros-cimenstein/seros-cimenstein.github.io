@@ -48,7 +48,7 @@
     }
 
     // voidCells: cells the proof leaves out, a connector's own inside (reached from its doorway,
-    // proved by the storey check) and pits; its walls can then never be cut.
+    // proved by the storey check); its walls can then never be cut.
     function repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doors, guardedCell, budget, voidCells) {
       // The quarter-metre raster excludes the border line itself. Start just inside
       // a real seam opening, and compare the floor planes at the nodes being crossed.

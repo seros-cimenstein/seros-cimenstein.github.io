@@ -14,9 +14,13 @@
     const FOG = [0.17, 0.14, 0.065];
     const LAMP_TINT = [1.0, 0.985, 0.9];
     const DIM_LAMP = 0.35;
+    const DEEP_DIM_LAMP = 0.45;
+    // Palette keys from finishOf: 0 is the protected tour, 1 and 2 the same warm finish
+    // with different distance haze. Local exposure is set by the bake, not by fog.
     const TINT_LUT = [
       [1.0, 0.985, 0.9, 0.17, 0.14, 0.065],
-      [1.0, 0.985, 0.9, 0.03, 0.026, 0.018],
+      [1.03, 0.975, 0.925, 0.13, 0.106, 0.047],
+      [1.03, 0.975, 0.925, 0.18, 0.148, 0.068],
     ];
     const FOG_RES = 32; // LUT entries per metre
     const FOG_N = MAX_DIST * FOG_RES + 1;
@@ -26,7 +30,7 @@
     const VAR_CARPET = [0.21, 0.37];
     const VAR_CEIL = [0.25, 0.17];
 
-    Object.assign(S, { TONE, FOG, LAMP_TINT, DIM_LAMP, TINT_LUT, FOG_RES, FOG_N, FOG_LUT,
+    Object.assign(S, { TONE, FOG, LAMP_TINT, DIM_LAMP, DEEP_DIM_LAMP, TINT_LUT, FOG_RES, FOG_N, FOG_LUT,
       VAR_CARPET, VAR_CEIL });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['09-tone'] = install;

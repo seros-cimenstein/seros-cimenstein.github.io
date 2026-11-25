@@ -19,7 +19,7 @@
 │   │   ├── 02-finishes.js — yellow office finish and depth-based fog tint
 │   │   ├── 04-walls.js — layout geometry pipeline, wall helpers and face budgets
 │   │   ├── 05-skeleton.js — open floors of free-standing partitions, their crowding field, and pillared halls
-│   │   ├── 06-relief.js — the connector a module shares with the storey above or below (ramp hall, stair, ladder room, pit room) and its fittings, or an enclosed low or sunken room (steps or a ramp)
+│   │   ├── 06-relief.js — the connector a module shares with the storey above or below (ramp hall, stair, ladder room, floor drop) and its fittings, or an enclosed low or sunken room (steps or a ramp)
 │   │   ├── 07-faces-lights.js — faces clipped to metre cells and lamp plans
 │   │   ├── 08-reach.js — room extraction, walkable flood and reachability repair
 │   │   ├── 09-linalg.js — eigensolver, unitary evolution and matrix products
@@ -50,13 +50,12 @@
 │   │   ├── 06-hud.js — pose display, quantum survey and field recorder
 │   │   ├── 07-frames.js — frame budgets, stills and light-bake scheduling
 │   │   ├── 08-modes.js — Walk and Still modes, relayout and seed control
-│   │   ├── 09-roam.js — free-roam movement, controls, sound and camcorder effects
+│   │   ├── 09-roam.js — free-roam movement, controls, sound and fixture flicker
 │   │   ├── 10-input.js — tour input, visibility, resize and motion preferences
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   └── world.js — installs layers and starts the page driver
 │   └── level0/feel/
-│       ├── audio.js — synthesized roam sound
-│       └── vhs.js — camcorder image effects
+│       └── audio.js — synthesized roam sound
 ├── Lab (/?lab)
 │   ├── lab.html — lab page, HUD and import map
 │   ├── lab/app/
@@ -115,7 +114,7 @@
 
 ## How Level 0 loads
 
-The inline engine list in `index.html` loads classic scripts in order: shared architecture, deep parts, renderer parts, VHS/audio/gait, page-driver parts, then `page/app.js`. Each split folder follows its `parts.json`, entry last. Each numbered script registers an installer in `QuantumParts`, `Level0Parts` or `WorldParts`. The entry calls the installers with a shared object, runs their returned `link()` functions after installation, then builds the public API or starts the page driver.
+The inline engine list in `index.html` loads classic scripts in order: shared architecture, deep parts, renderer parts, audio/gait, page-driver parts, then `page/app.js`. Each split folder follows its `parts.json`, entry last. Each numbered script registers an installer in `QuantumParts`, `Level0Parts` or `WorldParts`. The entry calls the installers with a shared object, runs their returned `link()` functions after installation, then builds the public API or starts the page driver.
 
 To add a part, create an `NN-name.js` layer, register its installer, add it before the entry in that folder’s `parts.json`, and update the entry’s installer list. Paste the output of `node tools/lib/engine.js --print` into the inline engine list in `index.html`, then run `node tools/lib/engine.js --check`.
 
@@ -131,13 +130,12 @@ Run from the repo root. Browser commands expect a local server on port 8417 and 
 | --- | --- |
 | `node tools/level0/golden.js --check` | 152 identical images across 60 poses; also compares baked light maps. |
 | `node tools/level0/quantum-check.js` | Deep geometry, seams, reachability, lighting plans and quantum simulation rules. |
-| `node tools/level0/storey-check.js` | Connectors match across storeys, headroom, a way back up from every pit room, and an invisible storey move. |
+| `node tools/level0/storey-check.js` | Connectors match across storeys, headroom, a way back up from every floor drop, and an invisible storey move. |
 | `node tools/level0/quantum-integration.js` | Plan-to-renderer agreement, protected tour, visibility and cost. |
 | `node tools/level0/map-check.js` | Eleven deep-map gates for rooms, circulation, light and continuity. |
 | `node tools/level0/boxiness.js` | Axis alignment, face budgets, sealed plans and traps. |
 | `node tools/level0/surface-check.js` | Synthetic fixture for render-path agreement at floor and ceiling changes and wall faces. |
 | `node tools/level0/ceiling-check.js` | Render paths match an independent ceiling march; column events are preallocated. |
-| `node tools/level0/vhs-check.js` | Tape pass determinism, motion preference, pillarbox, bloom, reuse and cost. |
 | `node tools/level0/gait-check.js` | Strides, footfalls, camera motion, landing and reduced motion. |
 | `node tools/lab/lab-check.mjs` | Lab palettes, circulation, reachability, pacing, lights and layout cost. |
 | `python3 tools/page/page-check.py` | Recruiter and Level 0 behavior, fallbacks, offline cache and idle roam. |

@@ -1,16 +1,16 @@
 'use strict';
 // Level 0 storeys (shared/arch.js connectorAt): a ramp hall, a stair (straight or dog-leg), a
-// ladder room or a pit room joins two storeys. This proves, for every connector in the sampled
-// modules of three storey pairs:
+// ladder room or a pit room (a floor drop) joins two storeys. This proves, for every connector in
+// the sampled modules of three storey pairs:
 //   footprint   both storeys' renderers hold the same floor, ceiling and solid cells inside it,
 //               the lower storey's exactly STOREY_H higher;
-//   headroom    every cell a body stands in clears 2.05 m (a pit is fallen through, not stood in);
+//   headroom    every cell clears 2.05 m;
 //   way back    a pit room (one way down) has another connector of its pair within 3 modules;
-//   seam        for one ramp hall, stair and ladder room in four, the move is invisible: from
-//               points on it, in eight headings (and up and down the ladder), the two storeys
-//               render the same picture: no channel off by more than 4, but for at most 4 pixels
-//               a frame of float ties. A doorway, a sealed doorway's panel or light from outside
-//               in sight would differ by far more.
+//   seam        for one connector of each kind in four, the move is invisible: from points on
+//               it, in eight headings (and up and down in the ladder's shaft and the drop's
+//               fall), the two storeys render the same picture: no channel off by more than 4,
+//               but for at most 4 pixels a frame of float ties. A doorway, a sealed doorway's
+//               panel or light from outside in sight would differ by far more.
 // Usage: node tools/level0/storey-check.js [seed]
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
@@ -102,7 +102,6 @@ for (const f of found) {
   }
   for (const s of [up, lo]) {
     for (const c of s.cells) {
-      if (s.void[c.i] && s.kind === 'pits') continue;
       if (c.ce - c.fl < HEAD - 1e-9) { ok = false; fail(`${tag}: map ${s.map} cell ${c.i} has ${(c.ce - c.fl).toFixed(2)} m of headroom`); }
     }
   }
@@ -115,7 +114,8 @@ for (const f of found) {
       back = !!n && n.kind !== 'pits' && n.lower === up.lower;
     }
     if (!back) { ok = false; fail(`${tag} (module ${pcx},${cz}): no other connector of its pair within 3 modules`); }
-  } else if ((seen[up.kind] = (seen[up.kind] || 0) + 1) % SEAM_EVERY === 1) {
+  }
+  if ((seen[up.kind] = (seen[up.kind] || 0) + 1) % SEAM_EVERY === 1) {
     // Points on the move, in the upper storey's frame: eye x, z (module metres) and height. They
     // sit just off the switch line at no round distance from any edge, as a walking body does:
     // an eye a round number of metres from a lamp or tile edge lines pixel centres up exactly on
@@ -129,11 +129,19 @@ for (const f of found) {
         const [x, z] = up.sw.axis === 0 ? moduleOf(up, b, a) : moduleOf(up, a, b);
         pts.push([x, z, stampFloor(up, x, z) + 1.6, [0]]);
       }
-    } else {
+    } else if (up.sw.type === 'height') {
       // In the shaft at the foot of the ladder, the eye just under the switch height.
       for (const [u, v] of [[3.3317, 1.6729], [3.5929, 2.3811], [3.4737, 2.0613]]) {
         const [x, z] = moduleOf(up, u, v);
         pts.push([x, z, up.sw.at - 0.1537, [0, 45, -45]]);
+      }
+    } else {
+      // Falling down the drop, the eye just under the switch height, over the hall's first,
+      // middle and last cells.
+      const hall = up.cells.filter((c) => up.role[c.i] === 3);
+      for (const [k, ox, oz] of [[0, 0.3317, 0.6729], [0.5, 0.5929, 0.3811], [1, 0.4737, 0.0613]]) {
+        const c = hall[Math.round(k * (hall.length - 1))];
+        pts.push([c.i % 16 + ox, Math.floor(c.i / 16) + oz, up.sw.at - 0.1537, [0, 45, -45]]);
       }
     }
     // The walk moves x by 65536 m, so the eye lands a few 1e-12 m off its twin and an edge pixel

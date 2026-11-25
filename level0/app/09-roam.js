@@ -1,11 +1,11 @@
-/* Free-roam movement, controls, sound and camcorder effects. */
+/* Free-roam movement, controls, sound and the room's failing-fixture flicker. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
     const {
-      root, L, Gait, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, dpad, camOverlay, camMode,
-      camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, tapeHud, tapeToggle,
+      root, L, Gait, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, dpad, camOverlay,
+      camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, tapeHud, tapeToggle,
       tapePanel, reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle, layout, stopScroll,
       look, cam, shot, gait, gaitIn, roamFx, shown, clearTape, setTapeOpen, requestFrame,
       dismissNotice, notice, stepStill, setAuto, resetShotCss,
@@ -26,15 +26,14 @@
     let roamHud = false;
     let lastAudioX = NaN, lastAudioZ = NaN, lastAudioCx = NaN, lastAudioCz = NaN;
     const MOVE_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1 };
-    // Clark's tape: the camcorder state behind the VHS pass (vhs.js) and the OSD.
-    const vhs = { frame: 0, wear: 0.08, gain: 1, roll: 0, rollAge: 0, lastYaw: NaN, lastT: 0, yawRate: 0,
-      tapeMs: 0, shownSec: -1, depth: 0, recall: 0 };
+    // Moving time of the take, in ms: it spaces the phantom footstep's echoes.
+    let walkMs = 0, lastWalkT = 0;
     state.lastField = null;
     state.stepsAtStop = 0;
     let stopCount = 0, lastEchoMs = -Infinity, echoArmed = true, restAt = 0;
 
-    // The field under the body, at most every 0.25 m or on a chunk change: it drives the hum,
-    // the tape's wear (depth and recall) and the splice on leaving the CV behind.
+    // The field under the body, at most every 0.25 m or on a chunk change: it drives the hum
+    // and the failing-fixture flicker.
     function syncField(x, z) {
       const cx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
       if (cx === lastAudioCx && cz === lastAudioCz) {
@@ -44,11 +43,6 @@
       lastAudioX = x; lastAudioZ = z; lastAudioCx = cx; lastAudioCz = cz;
       const f = L.lampFieldAt(x, z);
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
-      const st = state.Q ? state.Q.stats(cx + ',' + cz) : null;
-      vhs.recall = (st && st.recallLoss) || 0;
-      vhs.wear = f.depth <= 2 ? 0.08 : Math.min(0.85, 0.2 + 0.09 * (f.depth - 3) + 0.06 * vhs.recall);
-      if (vhs.depth <= 2 && f.depth >= 3 && !reducedMotion()) { vhs.roll = 6; vhs.rollAge = 0; }
-      vhs.depth = f.depth;
       state.lastField = f;
       syncFlicker(f, false);
     }
@@ -90,50 +84,10 @@
       if (state.roam && state.roam.audio && state.roam.audio.flicker) state.roam.audio.flicker(null);
     }
 
-    // Pillarbox columns of a target: the roam image is 4:3 inside the wider canvas. A resting
-    // frame has no turn comb and no tracking roll.
-    function vhsParams(T, resting) {
-      const vis = Math.min(1, (4 / 3) / (state.view.w / state.view.h)), x0 = Math.round(T.w * (1 - vis) / 2);
-      return {
-        frame: bench ? 0 : vhs.frame,
-        seed: hashN(Math.floor(cam.eye[0]), Math.floor(cam.eye[2]), L.seed()),
-        wear: vhs.wear, gain: bench || reducedMotion() ? 1 : vhs.gain,
-        yawRate: bench || resting ? 0 : vhs.yawRate || 0, kf: state.view.kf,
-        still: reducedMotion(),
-        roll: bench || resting ? 0 : vhs.roll, rollAge: vhs.rollAge,
-        x0, x1: T.w - x0,
-      };
-    }
-
-    // One moving frame of tape: the operator's turn rate, auto-gain, the running counter and
-    // the odd tracking error, likelier as the tape wears.
-    function tapeFrame(t0) {
-      // A gap over 100 ms is a resume after a stop or pause: no turn rate and no tape time for it.
-      const gap = t0 - vhs.lastT, resumed = !(gap < 100);
-      vhs.yawRate = resumed || Number.isNaN(vhs.lastYaw) ? 0 : wrap(cam.yaw - vhs.lastYaw) / Math.max(0.016, gap / 1000);
-      const mean = window.VHS.apply(state.fast, vhsParams(state.fast, false));
-      if (!bench && !reducedMotion()) vhs.gain += (clamp(0.32 / Math.max(0.05, mean), 0.8, 1.15) - vhs.gain) * 0.12;
-      vhs.frame++;
-      if (!resumed) vhs.tapeMs += gap;
-      vhs.lastYaw = cam.yaw; vhs.lastT = t0;
-      if (vhs.roll > 0) { vhs.roll--; vhs.rollAge++; }
-      else if (!reducedMotion() && !bench && hashN(vhs.frame, 0x7ac, L.seed()) / 4294967296 < 0.002 + 0.012 * vhs.wear) {
-        vhs.roll = 4 + (hashN(vhs.frame, 0x7ad, L.seed()) & 3); vhs.rollAge = 0;
-      }
-      setCamMode('PLAY \u25B8');
-      showCounter();
-    }
-
-    function showCounter() {
-      const s = Math.floor(vhs.tapeMs / 1000);
-      if (s === vhs.shownSec || !camCounter) return;
-      vhs.shownSec = s;
-      const m = Math.floor(s / 60) % 60, sec = s % 60;
-      camCounter.textContent = Math.floor(s / 3600) + ':' + (m < 10 ? '0' : '') + m + ':' + (sec < 10 ? '0' : '') + sec;
-    }
-
-    function setCamMode(text) {
-      if (camMode && camMode.textContent !== text) camMode.textContent = text;
+    // One moving frame: a gap over 100 ms is a resume after a stop or pause, not walking time.
+    function walkClock(t0) {
+      if (t0 - lastWalkT < 100) walkMs += t0 - lastWalkT;
+      lastWalkT = t0;
     }
 
     function hideRoamHint() {
@@ -149,8 +103,8 @@
       state.stepsAtStop = gait.steps;
       if (walked < 2 || !state.roam.audio || !state.roam.audio.echo || !state.lastField || state.lastField.depth < 3) return;
       if (echoArmed) echoArmed = false;
-      else if (vhs.tapeMs - lastEchoMs < 30000 || hashN(++stopCount, 0xec4, L.seed()) % 3 !== 0) return;
-      lastEchoMs = vhs.tapeMs;
+      else if (walkMs - lastEchoMs < 30000 || hashN(++stopCount, 0xec4, L.seed()) % 3 !== 0) return;
+      lastEchoMs = walkMs;
       state.roam.audio.echo(state.lastField.vari, state.lastField.ceilH, (hashN(stopCount, 0xec5, L.seed()) & 1) ? 0.6 : -0.6);
     }
 
@@ -241,10 +195,10 @@
     }
 
     /* ---------- Storeys ---------- */
-    // Level 0 has storeys above and below (shared/arch.js connectorAt). A ramp hall, a stair, a
-    // ladder room or a pit room is built cell for cell the same in two storeys, and the walk
-    // moves from one to the other inside it, out of sight of either storey's doorways, so the
-    // frame before and after the move is the same picture.
+    // Level 0 has storeys above and below (shared/arch.js connectorAt), without end. A ramp hall,
+    // a stair, a ladder room or a pit room (a floor drop) is built cell for cell the same in two
+    // storeys, and the walk moves from one to the other inside it, out of sight of either
+    // storey's doorways, so the frame before and after the move is the same picture.
     const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
     const CLIMB = 0.9;   // m/s on a ladder
     function connectorHere(x, z) {
@@ -268,7 +222,8 @@
       return { nx, nz, face, along, bottom: floorAt(x, z), top: floorAt(x + nx * (face + 0.3), z + nz * (face + 0.3)) };
     }
     // The move into the other storey: along the chunk x axis by a storey span, and the eye by
-    // a storey's height. A fall into a pit glitches the tape on the way down.
+    // a storey's height. A fall down a floor drop moves low in the hall, out of sight of both
+    // storeys' doorways; the fall goes on in the lower storey.
     function crossStorey() {
       const h = connectorHere(state.roam.x, state.roam.z);
       if (!h || !h.role) return;
@@ -283,7 +238,6 @@
       if (!go) return;
       state.roam.x += s.dcx * L.CS;
       state.roam.ey += s.dy;
-      if (sw.type === 'fall' && !reducedMotion()) { vhs.roll = 7; vhs.rollAge = 0; }
       // The twin was prewarmed while the walk was in the connector; if its light is not ready
       // yet, finish it now rather than show a frame of provisional light.
       const cx = Math.floor(state.roam.x / L.CS), cz = Math.floor(state.roam.z / L.CS);
@@ -306,7 +260,8 @@
 
     // ?near=ladder (or stairs, ramp, pits; bare ?near for any kind) opens the walk at the
     // nearest such connector of the tour's storey, standing where it is first seen; ladder:3
-    // takes the third nearest. Rings of modules outwards from the camera, nearest first.
+    // takes the third nearest. A pit room counts only from above, where the room is. Rings of
+    // modules outwards from the camera, nearest first.
     function roamNear(arg) {
       if (!Storeys) return null;
       const [kind, nth] = String(arg).split(':'), want = Math.max(1, Number(nth) || 1);
@@ -316,7 +271,7 @@
         for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const s = Storeys.connectorAt(ccx + dx, ccz + dz, L.seed());
-          if (s && s.view && (!kind || kind === 'any' || s.kind === kind)) ring.push([dx * dx + dz * dz, ccx + dx, ccz + dz, s]);
+          if (s && s.view && (s.kind !== 'pits' || s.map === 1) && (!kind || kind === 'any' || s.kind === kind)) ring.push([dx * dx + dz * dz, ccx + dx, ccz + dz, s]);
         }
         ring.sort((a, b) => a[0] - b[0]);
         found.push(...ring);
@@ -502,9 +457,7 @@
       state.stepsAtStop = 0;
       echoArmed = true;
       lastAudioX = lastAudioZ = lastAudioCx = lastAudioCz = NaN;
-      // A fresh take: the counter keeps running for the session; starting deep is no splice.
-      vhs.frame = 0; vhs.roll = 0; vhs.lastYaw = NaN; vhs.shownSec = -1;
-      vhs.depth = L.lampFieldAt(cam.eye[0], cam.eye[2]).depth;
+      lastWalkT = 0;
       setRoamHud(false);
       state.roam = { x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0, intro: null };
       state.roam.audio = sound ? window.BackroomsAudio : null;
@@ -518,12 +471,10 @@
       prewarmNear();
       syncRoamUi();
       syncField(state.roam.x, state.roam.z);
-      setCamMode('PLAY \u25B8');
       if (!state.grainBuilt && roamFx() && camGrain) buildGrain();
-      // A one-shot arrival fade must not replay when the idle breathing hands the canvas back.
+      // A one-shot arrival fade must not replay when the still hands the canvas back.
       canvas.classList.remove('arrive');
       if (state.fastCanvas) state.fastCanvas.classList.remove('arrive');
-      showCounter();
       if (sound) canvas.focus({ preventScroll: true });
       if (!roamHinted) {
         roamHinted = true;
@@ -532,19 +483,19 @@
           : 'W A S D to walk · Shift to hurry · H for lab HUD · M to mute · Esc for tour.';
         const recorderHint = coarse || state.view.w < 760 ? ' HUD shows the Field recorder.' : ' T opens the field recorder.';
         const text = movementHint + (state.Q ? recorderHint : '');
-        // Announced through the status region, shown as a caption on the tape until the first step.
+        // Announced through the status region, shown as a caption until the first step.
         clearTimeout(notice.t);
         status.textContent = text;
         status.dataset.kind = 'roam-hint';
         status.hidden = false;
-        // The tape shows only the keys; the status region keeps the full text.
+        // The caption shows only the keys; the status region keeps the full text.
         if (camCaption) { camCaption.textContent = movementHint; camCaption.hidden = false; }
       }
       requestFrame();
     }
 
-    // The idle tape's grain: one seeded 96 x 96 grey tile, built on the first roam that shows it
-    // and moved by a stepped CSS animation (see .cam-grain).
+    // The idle grain: one seeded 96 x 96 grey tile, built on the first roam that shows it and
+    // moved by a stepped CSS animation (see .cam-grain).
     state.grainBuilt = false;
     function buildGrain() {
       state.grainBuilt = true;
@@ -707,7 +658,7 @@
     });
 
     Object.assign(S, {
-      held, syncField, syncFlicker, stopFlicker, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam,
+      held, syncField, syncFlicker, stopFlicker, walkClock, roamStopped, roamMoving, stepRoam,
       resolveCircle, keyStep, turn, startRoam, buildGrain, exitRoam, roamTo,
     });
   }
