@@ -241,10 +241,10 @@
     }
 
     /* ---------- Storeys ---------- */
-    // Level 0 has storeys above and below (shared/arch.js connectorAt). A ramp hall, a ladder
-    // shaft or a pit room is built cell for cell the same in two storeys, and the walk moves
-    // from one to the other inside it, out of sight of either storey's doorways, so the frame
-    // before and after the move is the same picture.
+    // Level 0 has storeys above and below (shared/arch.js connectorAt). A ramp hall, a stair, a
+    // ladder room or a pit room is built cell for cell the same in two storeys, and the walk
+    // moves from one to the other inside it, out of sight of either storey's doorways, so the
+    // frame before and after the move is the same picture.
     const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
     const CLIMB = 0.9;   // m/s on a ladder
     function connectorHere(x, z) {
@@ -255,8 +255,9 @@
       const lx = x - cx * L.CS, lz = z - cz * L.CS;
       return { s, lx, lz, role: s.role[Math.floor(lz) * L.CS + Math.floor(lx)] };
     }
-    // In a ladder shaft and in front of its ladder: the ladder's normal (shaft to the hole), the
-    // distance to its face, and the floors at its foot and at its head.
+    // In a ladder room and in front of its ladder: the ladder's normal (room to the hole), the
+    // distance to its wall, the offset along the wall from its centre, and the floors at its foot
+    // and at its head.
     function ladderHere(x, z) {
       const h = connectorHere(x, z);
       if (!h || !h.s.ladder || h.role !== 2) return null;
@@ -264,7 +265,7 @@
       const face = u - h.s.local(h.lx, h.lz)[0];
       const along = (h.lx - h.s.ladder.x) * -nz + (h.lz - h.s.ladder.z) * nx;
       if (Math.abs(along) > 0.6 || face > 0.8) return null;
-      return { nx, nz, face, bottom: floorAt(x, z), top: floorAt(x + nx * (face + 0.3), z + nz * (face + 0.3)) };
+      return { nx, nz, face, along, bottom: floorAt(x, z), top: floorAt(x + nx * (face + 0.3), z + nz * (face + 0.3)) };
     }
     // The move into the other storey: along the chunk x axis by a storey span, and the eye by
     // a storey's height. A fall into a pit glitches the tape on the way down.
@@ -274,8 +275,8 @@
       const { s } = h, sw = s.sw, upper = s.map === 1;
       let go = false;
       if (sw.type === 'line' && h.role === 4) {
-        const v = s.local(h.lx, h.lz)[1] - sw.at;
-        go = upper ? v > 0.15 : v < -0.15;
+        const d = (s.local(h.lx, h.lz)[sw.axis] - sw.at) * sw.dir;
+        go = upper ? d > 0.15 : d < -0.15;
       } else if (sw.type === 'height' && h.role === 2) {
         go = upper ? state.roam.ey < sw.at - 0.15 : state.roam.ey > sw.at + 0.15;
       } else if (sw.type === 'fall' && h.role === 3 && upper) go = state.roam.ey < sw.at;
@@ -345,8 +346,15 @@
       if (state.roam.climb) {
         const on = ladderHere(state.roam.x, state.roam.z);
         state.roam.vy = 0;
-        if (on) state.roam.ey = clamp(state.roam.ey + climb * dt, on.bottom + L.EYE, on.top + L.EYE);
-        else state.roam.climb = false;   // stepped off at the head (or the side: then a fall)
+        if (on) {
+          state.roam.ey = clamp(state.roam.ey + climb * dt, on.bottom + L.EYE, on.top + L.EYE);
+          // On the rungs the body hangs square to the ladder: centred on it and half a metre off
+          // its wall, clear of the rails; at the head it is free to step off.
+          const e = Math.min(1, dt * 6), feetNow = state.roam.ey - L.EYE;
+          const df = feetNow < on.top - 0.05 ? on.face - 0.5 : 0;
+          state.roam.x += (on.nx * df + on.nz * on.along) * e;
+          state.roam.z += (on.nz * df - on.nx * on.along) * e;
+        } else state.roam.climb = false;   // stepped off at the head (or the side: then a fall)
       } else {
         // The eye rides the floor plane. A drop deeper than a step is a fall: gravity, then a
         // landing exactly on the floor; a ramp is followed by the easing so it stays smooth.
@@ -408,7 +416,10 @@
         if (!moved) break;
       }
       const q = L.segPush(x, z, r);
-      return q;
+      // The fittings (a ladder's rails, a handrail) stop a slimmer body: arms and shoulders pass.
+      const feet = state.roam ? state.roam.ey - L.EYE : L.floorAt(q[0], q[1]);
+      const p = L.propPush(q[0], q[1], 0.12, feet + 0.05, feet + 1.7);
+      return [p[0], p[1], q[2]];
     }
 
     // Degrees per arrow-key press (Shift: a bigger step), for the tour and free roam alike.

@@ -272,11 +272,12 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         if (peak !== L.maxFaces || peak > 24) budgetBad++;
         // Relief keeps off the two outer rings of cells, so every seam meets floor 0 under 2.6 m
         // on both sides, openings included (no headers). Inside, every cell corner keeps 2.05 m
-        // of headroom and no floor is steeper than a walkable ramp.
+        // of headroom and no floor is steeper than a walkable ramp; a stair's plane (walked and
+        // drawn in whole risers) may pitch up to 0.6.
         for (let i = 0; i < 256; i++) {
           const x = i % 16, z = (i / 16) | 0, inner = x >= 2 && x < 14 && z >= 2 && z < 14;
           if (!inner && (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] || L.ceil[i] !== 2.6)) planeBad++;
-          if (Math.hypot(L.flGx[i], L.flGz[i]) > 0.3) gradeBad++;
+          if (Math.hypot(L.flGx[i], L.flGz[i]) > (L.vari[i] === Arch.level0.STAIR ? 0.6 : 0.3)) gradeBad++;
           for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
             const room = L.ceil[i] + dx * L.ceilGx[i] + dz * L.ceilGz[i] - (L.fl[i] + dx * L.flGx[i] + dz * L.flGz[i]);
             if (room < 2.05 - 1e-9) { headBad++; break; }
@@ -304,11 +305,11 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
   ok('at least 95% of measured vertical wall length is axis-aligned', axis >= 0.95,
     `${(100 * axis).toFixed(1)}% over ${plans} layouts`);
   ok('seams meet flat floor under 2.6 m; relief stays inside the module', planeBad === 0, `${planeBad} off-plane edge cells`);
-  ok('every cell corner keeps 2.05 m of headroom and no floor is steeper than 0.3', headBad === 0 && gradeBad === 0,
+  ok('every cell corner keeps 2.05 m of headroom and no floor is steeper than 0.3 (a stair 0.6)', headBad === 0 && gradeBad === 0,
     `${headBad} low cells, ${gradeBad} steep cells`);
   ok('every layout of a region stands on the same relief', placeBad === 0, `${placeBad} regions differ`);
   {
-    // No repetition: every kind (three connectors, two rooms) occurs, none dominates, and most
+    // No repetition: every kind (four connectors, two rooms) occurs, none dominates, and most
     // modules stay plain open floor.
     const total = [...reliefKinds.values()].reduce((a, n) => a + n, 0), top = Math.max(...reliefKinds.values());
     const flatShare = flatFloors / modules;
@@ -566,11 +567,7 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
         const L = sys.layout(r.id);
         for (const s of L.segs) {
           faces++;
-          // Every face is a full-height wall but a ladder's rail, run on 1.1 m above the floor
-          // at its head (in the ladder's cell).
-          const c = s.cells[0], rail = s.y0 !== undefined && L.vari && L.vari[c] === 3 &&
-            Math.abs(s.y0 - L.fl[c]) < 1e-9 && Math.abs(s.y1 - s.y0 - 1.1) < 1e-9;
-          if (!(s.len > 0) || s.y0 !== undefined && !rail) invalid++;
+          if (!(s.len > 0) || s.y0 !== undefined) invalid++;
           const x0 = Math.min(s.ax, s.bx), x1 = Math.max(s.ax, s.bx), z0 = Math.min(s.az, s.bz), z1 = Math.max(s.az, s.bz);
           const x = Math.floor((x0 + x1) / 2), z = Math.floor((z0 + z1) / 2);
           if (x < 0 || z < 0 || x >= 16 || z >= 16 || s.cells.length !== 1 || s.cells[0] !== z * 16 + x ||
@@ -582,7 +579,7 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
       }
     }
   }
-  ok('all clipped faces are full-height walls (or a ladder\'s rails) with a nonempty footprint',
+  ok('all clipped faces are full-height walls with a nonempty footprint',
     invalid === 0 && faces > 0, `${faces} faces, ${invalid} invalid`);
   ok('faces fit their own cells and vertical faces avoid DDA grid planes',
     attribution === 0 && edgeAligned === 0, `${attribution} ownership errors, ${edgeAligned} grid-plane faces`);

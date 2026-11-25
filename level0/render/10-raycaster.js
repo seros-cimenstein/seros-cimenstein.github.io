@@ -5,9 +5,10 @@
 (function (root) {
   function install(S) {
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz,
-      wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wMood, wLight, wFloor, windowState, WALL,
+      wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, WALL,
       CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG, LAMP_TINT, TINT_LUT, FOG_RES, FOG_N,
-      FOG_LUT, VAR_CARPET, VAR_CEIL } = S;
+      FOG_LUT, VAR_CARPET, VAR_CEIL, CS } = S;
+    const { STAIR, STAIR_RISE } = S.Arch.level0;
 
     const CEIL_EVENTS = 32;   // ceiling/floor span events per column (per-cell terraces/room steps)
     // A sloped plane meets its neighbour to within float32 rounding of its gradient: a step under
@@ -26,6 +27,7 @@
     let wHasSlope = false;
     let wMoodAny = false;
     let wHasTint = false;
+    let wHasProp = false;
     let colFallbacks = 0;
 
     // Recompute the path flags from the whole window after a shift + partial copy. A stale
@@ -33,13 +35,14 @@
     // a full scan rather than a conservative OR.
     function windowFlags() {
       wHasCe = false; wHasFl = false; wHasLean = false; wHasSeg = false; wHasSlope = false; wMoodAny = false;
-      wHasTint = false;
+      wHasTint = false; wHasProp = false;
       for (let i = 0; i < WW * WW; i++) {
         if (wCe[i] !== CEIL) wHasCe = true;
         if (wFl[i] !== 0) wHasFl = true;
         if (wFlGx[i] || wFlGz[i] || wCeGx[i] || wCeGz[i]) wHasSlope = true;
         if (wMood[i] !== 1) wMoodAny = true;
         if (wTint[i]) wHasTint = true;
+        if (wProp[i] !== null) wHasProp = true;
         if (wSegN[i]) {
           wHasSeg = true;
           const o = i * SEG_STRIDE;
@@ -150,6 +153,7 @@
               detail = foot * 128;
             }
           }
+          if (wHasProp) lit *= propShadow(hx, ey + dy * t, hz, side, dx, dz);
         } else {
           const ix = Math.floor(hx), iz = Math.floor(hz);
           const cell = (iz >= 0 && ix >= 0 && iz < WW && ix < WW) ? iz * WW + ix : -1;
@@ -162,9 +166,6 @@
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
             else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
             detail = foot * 64 / Math.max(0.15, -dy / len);
-          } else if (hit === 6 && vv === 3) {
-            // The top of a ladder's rail, standing above the floor at its head.
-            r = 0.34; g = 0.34; b = 0.31; lit = 0.27 + 0.5 * sampleMap(wFloor, hx, hz);
           } else {
             const lk = cell >= 0 && hit !== 6 ? wLamp[cell] : 0;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
@@ -381,19 +382,21 @@
       // cache (one constant-t wall hit per column) cannot represent it: the bounded general
       // intersection in the volume tracer is the only correct path for such a window.
       if (wHasLean) return renderVolumePixels(T, eye, M, y0, y1, kf, lens);
-      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg) return renderFlatColumns(T, eye, M, y0, y1, kf, lens);
+      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp) return renderFlatColumns(T, eye, M, y0, y1, kf, lens);
       renderSpanColumns(T, eye, M, y0, y1, kf, lens);
     }
     function renderPixels(T, eye, M, y0, y1, kf, lens = 0) {
-      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
+      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
       renderVolumePixels(T, eye, M, y0, y1, kf, lens);
     }
 
     // Vertical ceiling transitions use face-relative texture coordinates. Shallow
     // edges are ceiling tile; deeper drops are wallpaper, never a smeared baseboard.
-    function shadeFace(out, p, px, py, rowV, vxp, hit, t, len, dy, ex, ey, ez, dx, dz, invF, litW, snW, uIdx, side, bottom, top) {
+    // A wall in a stair cell has its foot (baseboard and contact shade) on the pitch line through
+    // the nosings, skirt, rather than on each tread: one straight skirting board up the flight.
+    function shadeFace(out, p, px, py, rowV, vxp, hit, t, len, dy, ex, ey, ez, dx, dz, invF, litW, snW, uIdx, side, bottom, top, skirt = NaN) {
       const y = ey + dy * t, v = Math.max(0, Math.min(top - bottom, y - bottom));
-      const span = top - bottom, vf = v / span, foot = t * len * invF, yy = y - bottom;
+      const span = top - bottom, vf = v / span, foot = t * len * invF, yy = y - (skirt === skirt ? skirt : bottom);
       const hx = ex + dx * t, hz = ez + dz * t;
       // A floor riser is carpet up to one step and a wallpapered pit wall above that.
       const edge = (hit === 4 || hit === 5) && span <= 0.35;
@@ -422,23 +425,10 @@
         g = tex.mean[1] + (tex.tex[i + 1] - tex.mean[1]) * k;
         b = tex.mean[2] + (tex.tex[i + 2] - tex.mean[2]) * k;
       }
-      if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * yy / 0.35;
-      // A short face in the ladder's cell is its rail, run on above the floor at its head: steel.
-      if (hit === 3 && span < 1.5 && varAt(hx, hz) === 3) {
-        r = 0.34; g = 0.34; b = 0.31;
-        lit = (0.3 + 0.6 * sampleMap(wFloor, hx, hz)) * (side === 0 ? 0.93 : 1) * (0.85 + 0.2 * vf);
-      }
+      if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * Math.max(0, yy) / 0.35;
+      // A fitting in front of the face (the ladder off its wall) shades it.
+      if (wHasProp && (hit === 3 || hit === 5)) lit *= propShadow(hx, y, hz, side, dx, dz);
       if (hit >= 4) {
-        // The ladder (variant 3 on the cell above a riser) is painted steel: two rails 0.5 m
-        // apart and a rung every 0.3 m, with a narrow shadow on the wall beside each rail.
-        if (hit === 5 && span > 0.35 && varAt(hx + dx * 1e-3, hz + dz * 1e-3) === 3) {
-          const along = side === 0 ? hz : hx, a = Math.abs(along - Math.floor(along) - 0.5);
-          const rail = a >= 0.2 && a <= 0.25, rung = a < 0.2 && yy > 0.2 && yy % 0.3 < 0.035;
-          if (rail || rung) {
-            r = 0.34; g = 0.34; b = 0.31;
-            lit = litW * (rail ? 1.05 : 0.95) * (side === 0 ? 0.93 : 1);
-          } else if (a > 0.25 && a < 0.28 || a < 0.2 && yy > 0.2 && yy % 0.3 < 0.05) lit *= 0.78;
-        }
         const vv = varAt(hx - dx * 1e-3, hz - dz * 1e-3);
         if (vv >= 5) lit *= pitFade(vv, y);
       }
@@ -468,12 +458,14 @@
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
     }
 
-    // [hit, t, face bottom, face top, side, tangent x, tangent z, segment kind].
+    // [hit, t, face bottom, face top, side, tangent x, tangent z, segment kind, skirting].
     // Shared scratch, never retained by callers.
     // hit: 0 fog, 1 floor, 2 ceiling, 3 wall, 4 the vertical soffit where the ceiling drops
     // (bottom = far ceiling, top = near ceiling), 5 the riser where the floor rises away from
-    // the eye (bottom = near floor, top = far floor).
-    const volumeHit = new Float64Array(8);
+    // the eye (bottom = near floor, top = far floor), 7 a fitting (its face in propOut).
+    // A stair cell (variant STAIR) has its floor plane taken in whole risers; a wall standing in
+    // one has its skirting on the pitch line through the nosings (the raw plane), else NaN.
+    const volumeHit = new Float64Array(9);
     function traceVolume(ex, ey, ez, dx, dy, dz, limit, out) {
       let mx = Math.floor(ex), mz = Math.floor(ez), enter = 0;
       let k = mz * WW + mx;
@@ -484,7 +476,7 @@
       let nx = ax > 1e-12 ? (dx > 0 ? mx + 1 - ex : ex - mx) * tx : Infinity;
       let nz = az > 1e-12 ? (dz > 0 ? mz + 1 - ez : ez - mz) * tz : Infinity;
       let hit = 0, t = limit, side = 0, bottom = fl, top = ce;
-      out[5] = 0; out[6] = 0; out[7] = 0;
+      out[5] = 0; out[6] = 0; out[7] = 0; out[8] = NaN;
       // SURFACE CONTRACT per cell interval [enter, leave]: the cell's floor plane, its ceiling
       // plane and its thin-wall segment are compared by distance and the nearest wins; the
       // boundary faces at `leave` come after all three; a solid cell entered at `leave` is a wall
@@ -493,8 +485,11 @@
         const leave = Math.min(nx, nz, limit), kk = mz * WW + mx;
         const fgx = wHasSlope ? wFlGx[kk] : 0, fgz = wHasSlope ? wFlGz[kk] : 0;
         const cgx = wHasSlope ? wCeGx[kk] : 0, cgz = wHasSlope ? wCeGz[kk] : 0;
-        let fT = Infinity, cT = Infinity;
-        if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, ey, ez, dx, dy, dz);
+        const stair = wVar[kk] === STAIR;
+        let fT = Infinity, cT = Infinity, riser = false;
+        if (stair) {
+          if (stairHit(fl, fgx, fgz, mx, mz, ex, ey, ez, dx, dy, dz, enter, Math.min(leave, limit))) { fT = stairOut[1]; riser = stairOut[0] === 5; }
+        } else if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, ey, ez, dx, dy, dz);
         else if (dy < -1e-9) fT = (fl - ey) / dy;
         if (cgx || cgz) cT = planeTime(ce, cgx, cgz, mx, mz, ex, ey, ez, dx, dy, dz);
         else if (dy > 1e-9) cT = (ce - ey) / dy;
@@ -503,42 +498,49 @@
         let planeT = Infinity, planeKind = 0;
         if (fT < Infinity && fT <= cT) { planeT = fT; planeKind = 1; }
         else if (cT < Infinity) { planeT = cT; planeKind = 2; }
-        let segT = Infinity, segKind = 0, segBot = 0, segTop2 = 0, segTx = 0, segTz = 0;
+        const propT = wProp[kk] !== null && propHit(wProp[kk], mx - mx % CS, mz - mz % CS, ex, ey, ez, dx, dy, dz, enter, Math.min(leave, limit)) ? propOut[0] : Infinity;
+        let segT = Infinity, segKind = 0, segBot = 0, segTop2 = 0, segTx = 0, segTz = 0, segSkirt = NaN;
         const nSeg = wSegN[kk], nBounded = wBounded[kk];
         if (nSeg) {
           // An authored cell often contains only bounded faces. Do not walk that list once
           // for the full-height query and a second time for the bounded query.
           if (nSeg !== nBounded && segHit(mx, mz, ex, ez, dx, dz, enter, leave)) {
             const st = segOut[0], sy2 = ey + dy * st, hx = ex + dx * st, hz = ez + dz * st;
-            const hf = planeH(fl, fgx, fgz, mx, mz, hx, hz), hc = planeH(ce, cgx, cgz, mx, mz, hx, hz);
-            if (sy2 >= hf && sy2 <= hc) { segT = st; segKind = 1; segBot = hf; segTop2 = hc; segTx = segOut[1]; segTz = segOut[2]; }
+            const P = planeH(fl, fgx, fgz, mx, mz, hx, hz), hf = stair ? tread(P) : P, hc = planeH(ce, cgx, cgz, mx, mz, hx, hz);
+            if (sy2 >= hf && sy2 <= hc) { segT = st; segKind = 1; segBot = hf; segTop2 = hc; segTx = segOut[1]; segTz = segOut[2]; segSkirt = stair ? P : NaN; }
           }
           if ((wHasLean || nBounded) && leanHit(mx, mz, ex, ey, ez, dx, dy, dz, enter, Math.min(leave, planeT)) && leanOut[0] < segT) {
             segT = leanOut[0];
             segKind = leanOut[2] - leanOut[1] > 1e-6 ? 2 : 3;   // 2 wall face, 3 horizontal cap
-            segBot = leanOut[1]; segTop2 = leanOut[2]; segTx = leanOut[3]; segTz = leanOut[4];
+            segBot = leanOut[1]; segTop2 = leanOut[2]; segTx = leanOut[3]; segTz = leanOut[4]; segSkirt = NaN;
           }
         }
-        if (planeKind && planeT <= segT) { hit = planeKind; t = planeT; bottom = fl; top = ce; break; }
+        if (propT < planeT && propT < segT) { hit = 7; t = propT; break; }
+        if (planeKind && planeT <= segT) {
+          if (riser && planeKind === 1) { hit = 5; t = planeT; bottom = stairOut[2]; top = stairOut[3]; side = Math.abs(fgx) > Math.abs(fgz) ? 0 : 1; break; }
+          hit = planeKind; t = planeT; bottom = fl; top = ce; break;
+        }
         if (segT !== Infinity) {
           hit = 3; t = segT; bottom = segBot; top = segTop2;
           side = Math.abs(segTz) > Math.abs(segTx) ? 0 : 1;
-          out[5] = segTx; out[6] = segTz; out[7] = segKind;
+          out[5] = segTx; out[6] = segTz; out[7] = segKind; out[8] = segSkirt;
           break;
         }
         if (leave >= limit) break;
         side = nx < nz ? 0 : 1;
         const bx = ex + dx * leave, bz = ez + dz * leave;
-        const hNearF = planeH(fl, fgx, fgz, mx, mz, bx, bz), hNearC = planeH(ce, cgx, cgz, mx, mz, bx, bz);
+        const pNear = planeH(fl, fgx, fgz, mx, mz, bx, bz);
+        const hNearF = stair ? treadBefore(pNear, fgx * dx + fgz * dz) : pNear, hNearC = planeH(ce, cgx, cgz, mx, mz, bx, bz);
         if (side === 0) { mx += stepX; nx += tx; } else { mz += stepZ; nz += tz; }
         if (mx < 0 || mz < 0 || mx >= WW || mz >= WW || wSolid[mz * WW + mx]) {
-          hit = 3; t = leave; bottom = hNearF; top = hNearC; break;
+          hit = 3; t = leave; bottom = hNearF; top = hNearC; if (stair) out[8] = pNear; break;
         }
         k = mz * WW + mx;
         const nfl = wFl[k], nce = wCe[k];
         const ngx = wHasSlope ? wFlGx[k] : 0, ngz = wHasSlope ? wFlGz[k] : 0;
         const ncx = wHasSlope ? wCeGx[k] : 0, ncz = wHasSlope ? wCeGz[k] : 0;
-        const hFarF = planeH(nfl, ngx, ngz, mx, mz, bx, bz), hFarC = planeH(nce, ncx, ncz, mx, mz, bx, bz);
+        const pFar = planeH(nfl, ngx, ngz, mx, mz, bx, bz), hFarC = planeH(nce, ncx, ncz, mx, mz, bx, bz);
+        const hFarF = wVar[k] === STAIR ? treadAfter(pFar, ngx * dx + ngz * dz) : pFar;
         const yb = ey + dy * leave;
         if (yb >= hFarC) {
           if (yb <= hNearC && hNearC - hFarC >= SEAM) { hit = 4; t = leave; bottom = hFarC; top = hNearC; break; }
@@ -562,6 +564,128 @@
       return Math.abs(den) < 1e-12 ? Infinity : (o + gx * ex + gz * ez - ey) / den;
     }
     const planeH = (b, gx, gz, cx, cz, x, z) => b + gx * (x - cx) + gz * (z - cz);
+
+    // A stair cell's floor: its plane taken in whole risers. Where a ray crosses a cell line at
+    // plane value P, the plane rising by Pd per unit t along the ray, the tread just past the line
+    // and the one just before it (a riser standing on the line belongs to the side it rises to).
+    const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
+    const treadAfter = (P, Pd) => STAIR_RISE * (Pd < 0 ? Math.ceil(P / STAIR_RISE - 1e-6) - 1 : Math.floor(P / STAIR_RISE + 1e-6));
+    const treadBefore = (P, Pd) => STAIR_RISE * (Pd > 0 ? Math.ceil(P / STAIR_RISE - 1e-6) - 1 : Math.floor(P / STAIR_RISE + 1e-6));
+
+    // The treads of a stair cell along the ray within [lo, hi): a tread's top is a floor hit, a
+    // tread rising away from the eye shows its riser. Writes [kind (1 floor, 5 riser), t, the
+    // riser's bottom, its top] into stairOut; returns false when the ray leaves the cell above.
+    const stairOut = new Float64Array(4);
+    function stairHit(b, gx, gz, cx, cz, ex, ey, ez, dx, dy, dz, lo, hi) {
+      const R = STAIR_RISE, P0 = planeH(b, gx, gz, cx, cz, ex + dx * lo, ez + dz * lo), Pd = gx * dx + gz * dz;
+      let n = Pd < 0 ? Math.ceil(P0 / R - 1e-6) - 1 : Math.floor(P0 / R + 1e-6);
+      for (let i = 0; i < 64; i++) {
+        const L = n * R;
+        const tb = Pd > 1e-12 ? lo + ((n + 1) * R - P0) / Pd : Pd < -1e-12 ? lo + (L - P0) / Pd : Infinity;
+        const end = tb < hi ? tb : hi;
+        if (dy < 0) {
+          const tf = (L - ey) / dy;
+          if (tf < end) { stairOut[0] = 1; stairOut[1] = tf > lo ? tf : lo; return true; }
+        }
+        if (tb >= hi) return false;
+        const n2 = Pd > 0 ? n + 1 : n - 1;
+        if (n2 > n && ey + dy * tb <= n2 * R) { stairOut[0] = 5; stairOut[1] = tb; stairOut[2] = L; stairOut[3] = n2 * R; return true; }
+        n = n2;
+      }
+      return false;
+    }
+
+    // The nearest fitting in a cell's list within [lo, hi]: a box x0..x1, z0..z1 (chunk metres;
+    // ox, oz the chunk's origin in window cells) whose bottom is the plane y0 + gx (x - x0) +
+    // gz (z - z0) and which stands h tall: a ladder's rails and rungs, a handrail on its pitch.
+    // Writes t, the face (0 x, 1 z, 2 the sloped top or bottom), its normal's sign and the
+    // material into propOut, and the box into propBox.
+    const propOut = new Float64Array(4);
+    let propBox = null;
+    function propHit(list, ox, oz, ex, ey, ez, dx, dy, dz, lo, hi) {
+      let best = hi, found = false;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i], x0 = ox + b.x0, x1 = ox + b.x1, z0 = oz + b.z0, z1 = oz + b.z1;
+        let t0 = lo, t1 = best, face = -1, sgn = 0;
+        if (dx > 1e-12 || dx < -1e-12) {
+          const a = ((dx > 0 ? x0 : x1) - ex) / dx, c = ((dx > 0 ? x1 : x0) - ex) / dx;
+          if (a >= t0) { t0 = a; face = 0; sgn = dx > 0 ? -1 : 1; }
+          if (c < t1) t1 = c;
+        } else if (ex < x0 || ex > x1) continue;
+        if (dz > 1e-12 || dz < -1e-12) {
+          const a = ((dz > 0 ? z0 : z1) - ez) / dz, c = ((dz > 0 ? z1 : z0) - ez) / dz;
+          if (a >= t0) { t0 = a; face = 1; sgn = dz > 0 ? -1 : 1; }
+          if (c < t1) t1 = c;
+        } else if (ez < z0 || ez > z1) continue;
+        // Height over the sloped bottom, linear along the ray: s0 + sd t, inside for 0..h.
+        const s0 = ey - b.y0 - b.gx * (ex - x0) - b.gz * (ez - z0), sd = dy - b.gx * dx - b.gz * dz;
+        if (sd > 1e-12 || sd < -1e-12) {
+          const a = ((sd > 0 ? 0 : b.h) - s0) / sd, c = ((sd > 0 ? b.h : 0) - s0) / sd;
+          if (a >= t0) { t0 = a; face = 2; sgn = sd > 0 ? -1 : 1; }
+          if (c < t1) t1 = c;
+        } else if (s0 < 0 || s0 > b.h) continue;
+        if (face < 0 || t0 > t1 || t0 <= 1e-6 || t0 > best || found && t0 === best) continue;
+        best = t0; found = true;
+        propOut[0] = t0; propOut[1] = face; propOut[2] = sgn; propOut[3] = b.m; propBox = b;
+      }
+      return found;
+    }
+
+    // Is window point (x, y, z) inside a fitting?
+    function inProp(x, y, z) {
+      const ix = Math.floor(x), iz = Math.floor(z);
+      if (ix < 0 || iz < 0 || ix >= WW || iz >= WW) return false;
+      const list = wProp[iz * WW + ix];
+      if (list === null) return false;
+      const ox = ix - ix % CS, oz = iz - iz % CS, lx = x - ox, lz = z - oz;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (lx < b.x0 || lx > b.x1 || lz < b.z0 || lz > b.z1) continue;
+        const s = y - b.y0 - b.gx * (lx - b.x0) - b.gz * (lz - b.z0);
+        if (s >= 0 && s <= b.h) return true;
+      }
+      return false;
+    }
+    // A wall behind a fitting: four points stepped out of the face and up towards the lamps; each
+    // one inside a fitting darkens the face, so the ladder's rails and rungs cast a soft shadow
+    // just below themselves.
+    function propShadow(hx, hy, hz, side, dx, dz) {
+      const nx = side === 0 ? (dx > 0 ? -1 : 1) : 0, nz = side === 0 ? 0 : (dz > 0 ? -1 : 1);
+      let occ = 0;
+      for (let s = 0.05; s < 0.33; s += 0.07) if (inProp(hx + nx * s, hy + 0.55 * s, hz + nz * s)) occ++;
+      return 1 - 0.13 * occ;
+    }
+
+    // A fitting's face: painted steel or varnished wood, lit by the wall light in front of a side,
+    // the floor's light on a top, a little of it under a bottom.
+    function shadeProp(out, p, px, py, rowV, vxp, t, len, ex, ey, ez, dx, dy, dz) {
+      const b = propBox, face = propOut[1], sgn = propOut[2], wood = propOut[3] === 2;
+      const hx = ex + dx * t, hy = ey + dy * t, hz = ez + dz * t;
+      let nx = 0, ny = 0, nz = 0;
+      if (face === 0) nx = sgn;
+      else if (face === 1) nz = sgn;
+      else { const k = sgn / Math.sqrt(b.gx * b.gx + 1 + b.gz * b.gz); nx = -b.gx * k; ny = k; nz = -b.gz * k; }
+      let lit;
+      if (ny > 0.5) lit = 0.15 + 1.05 * sampleMap(wFloor, hx, hz);
+      else if (ny < -0.5) lit = 0.45 * sampleMap(wFloor, hx, hz);
+      else lit = sampleMap(wLight, hx + nx * 0.3, hz + nz * 0.3) * (nx ? 0.86 : 1);
+      let r, g, bl;
+      if (wood) {
+        const along = b.x1 - b.x0 > b.z1 - b.z0 ? hx : hz;
+        const grain = 0.92 + 0.08 * Math.sin(hy * 61 + along * 7 + Math.sin(along * 23) * 1.7);
+        r = 0.44 * grain; g = 0.27 * grain; bl = 0.13 * grain;
+      } else { r = 0.5; g = 0.5; bl = 0.47; }
+      const tn = wHasTint ? tintAt(hx, hz) : null;
+      r *= lit * (tn ? tn[0] : LAMP_TINT[0]); g *= lit * (tn ? tn[1] : LAMP_TINT[1]); bl *= lit * (tn ? tn[2] : LAMP_TINT[2]);
+      let fi = (t * len * FOG_RES) | 0; if (fi >= FOG_N) fi = FOG_N - 1;
+      const fog = FOG_LUT[fi], vig = vxp * rowV;
+      const fR = tn ? tn[3] : FOG[0], fG = tn ? tn[4] : FOG[1], fB = tn ? tn[5] : FOG[2];
+      r = fR + (r - fR) * fog; g = fG + (g - fG) * fog; bl = fB + (bl - fB) * fog;
+      const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
+      let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((bl * vig + n) * 256) | 0;
+      ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
+      out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+    }
 
     // Nearest thin-wall segment inside cell (mx, mz) along the ray, within [lo, hi].
     // Writes t, the unit tangent and the axis-ish side into the scratch; returns true on a hit.
@@ -648,12 +772,13 @@
     function renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, lim, invF) {
       traceVolume(ex, ey, ez, dx, dy, dz, lim, volumeHit);
       const hit = volumeHit[0], t = volumeHit[1], side = volumeHit[4], bottom = volumeHit[2], top = volumeHit[3];
+      if (hit === 7) { shadeProp(T.px, p, px, py, T.vy[py], T.vx[px], t, len, ex, ey, ez, dx, dy, dz); return; }
       if (hit >= 3) {
         const hx = ex + dx * t, hz = ez + dz * t, kind = volumeHit[7];
         wallAt(hx, hz, side, dx > 0 ? 1 : -1, dz > 0 ? 1 : -1, tmpW, 0);
         const u = kind ? ((((hx * volumeHit[5] + hz * volumeHit[6]) * 128) | 0) & 63) : tmpW.colU[0];
         if (kind === 3) shade(T.px, p, px, py, T.vy[py], T.vx[px], 6, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
-        else if (hit >= 4 || kind === 2 || bottom !== 0 || top !== CEIL) shadeFace(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, bottom, top);
+        else if (hit >= 4 || kind === 2 || bottom !== 0 || top !== CEIL || volumeHit[8] === volumeHit[8]) shadeFace(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, bottom, top, volumeHit[8]);
         else shade(T.px, p, px, py, T.vy[py], T.vx[px], 3, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
       } else shade(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, 0, 0, 0, 0, 0, CEIL);
     }
@@ -705,7 +830,9 @@
           // boundary, and the DDA below only tests cells it enters. Test the start cell once
           // with the same interval and span contract as the loop (the per-pixel path always
           // tests its current cell; without this a camera 0.5 m from a wall end saw past it).
-          if (wBounded[mz * WW + mx]) count = 255;
+          // Bounded faces, fittings and stair treads are the volume tracer's alone.
+          const k0 = mz * WW + mx;
+          if (wBounded[k0] || wProp[k0] !== null || wVar[k0] === STAIR) count = 255;
           else if (wHasSeg && wSegN[mz * WW + mx] && segHit(mx, mz, ex, ez, dx, dz, 0, Math.min(nx, nz, limit))) {
             t = segOut[0];
             const hx = ex + dx * t, hz = ez + dz * t;
@@ -731,7 +858,7 @@
             const nk = mz * WW + mx;
             // Only columns that can reach a bounded face need the volume tracer.
             // Other columns keep the ordinary span walk.
-            if (wBounded[nk]) { count = 255; break; }
+            if (wBounded[nk] || wProp[nk] !== null || wVar[nk] === STAIR) { count = 255; break; }
             // The cell is entered at `edge`, so its ceiling/floor change belongs *at* this
             // boundary: record it before any segment inside the cell, otherwise the span walk
             // thinks the wall stands under the previous cell's ceiling.

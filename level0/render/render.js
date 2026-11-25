@@ -43,7 +43,7 @@ window.Level0 = (function () {
   const { CORE_W, CORE_H, DEG, R, setRotation, makeTarget, render, isSolid, visible, focus, bakeStep,
     baked, setSeed, seed, killLamp, setPlanSource, edgeFor, invalidate, invalidateBake, refresh,
     refreshChunk, prefetch, prebakeStep, depthOf, getPlanVersion, ceilAt, floorAt, lampFieldAt,
-    floorSlope, tiltedAt, segPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
+    floorSlope, tiltedAt, segPush, propPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
     probeRay, windowState, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
     preStats, lightStats, winStats, isCached, isBaked, previewChunk } = S;
 
@@ -51,7 +51,7 @@ window.Level0 = (function () {
     CEIL, EYE, CS, MW: CORE_W, MH: CORE_H, DEG, R, setRotation, makeTarget, render,
     isSolid, visible, focus, bakeStep, baked, setSeed, seed, killLamp,
     setPlanSource, edgeFor, invalidate, invalidateBake, refresh, refreshChunk, prefetch, prebakeStep, depthOf, planVersion: () => getPlanVersion(),
-    ceilAt, floorAt, heightAt: (x, z) => ceilAt(x, z) - floorAt(x, z), lampFieldAt, floorSlope, tiltedAt, segPush, segBlocks,
+    ceilAt, floorAt, heightAt: (x, z) => ceilAt(x, z) - floorAt(x, z), lampFieldAt, floorSlope, tiltedAt, segPush, propPush, segBlocks,
     hasSeg, visible3,
     // For tools and tests: the generator's view of one chunk.
     chunkInfo: (cx, cz) => {
@@ -59,7 +59,7 @@ window.Level0 = (function () {
       return { solid: ch.solid, lamp: ch.lamp, vari: ch.vari, tint: ch.tint, ce: ch.ce,
         kind: ch.kind || (ch.core ? 'core' : ''), mood: ch.mood, fl: ch.fl, flGx: ch.flGx, flGz: ch.flGz,
         ceGx: ch.ceGx, ceGz: ch.ceGz, segN: ch.segN, seg: ch.seg, segLean: ch.segLean,
-        boundedN: ch.boundedN || null, quantum: ch.quantum || null, baked: ch.baked };
+        boundedN: ch.boundedN || null, quantum: ch.quantum || null, baked: ch.baked, props: ch.props || null };
     },
     renderPixels: (t, e, M, y0, y1, kf, lens) => renderPixels(t, e, M, y0, y1, kf, lens),
     probeRay,

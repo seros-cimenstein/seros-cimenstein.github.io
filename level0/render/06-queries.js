@@ -4,9 +4,11 @@
 (function (root) {
   function install(S) {
     const { CEIL, CS, SEG_STRIDE, depthOf, chunk, WW, wSolid, wLamp, wVar, wTint, wCe,
-      wFl, wFlGx, wFlGz, wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wMood, windowState,
+      wFl, wFlGx, wFlGz, wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wProp, wMood, windowState,
       hasWindowTint, hasWindowSegs, hasWindowLean,
       DIM_LAMP, segOut, segHit, leanHit } = S;
+    const { STAIR, STAIR_RISE } = S.Arch.level0;
+    const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
 
     function isSolid(x, z) {
       const lx = x - windowState.wox, lz = z - windowState.woz;
@@ -15,16 +17,17 @@
       return chunk(cx, cz).solid[(z - cz * CS) * CS + (x - cx * CS)] === 1;
     }
 
-    // Height of a sloped floor or ceiling at a world point, by interpolating the cell's plane.
+    // Height of a sloped floor or ceiling at a world point, by interpolating the cell's plane; a
+    // stair cell's plane is taken in whole risers, as the renderer draws it.
     function floorAt(x, z) {
       const ix = Math.floor(x), iz = Math.floor(z), lx = ix - windowState.wox, lz = iz - windowState.woz;
       if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
-        const k = lz * WW + lx;
-        return wFl[k] + wFlGx[k] * (x - ix) + wFlGz[k] * (z - iz);
+        const k = lz * WW + lx, P = wFl[k] + wFlGx[k] * (x - ix) + wFlGz[k] * (z - iz);
+        return wVar[k] === STAIR ? tread(P) : P;
       }
       const cx = Math.floor(ix / CS), cz = Math.floor(iz / CS), ch = chunk(cx, cz);
-      const k = (iz - cz * CS) * CS + ix - cx * CS;
-      return ch.fl[k] + ch.flGx[k] * (x - ix) + ch.flGz[k] * (z - iz);
+      const k = (iz - cz * CS) * CS + ix - cx * CS, P = ch.fl[k] + ch.flGx[k] * (x - ix) + ch.flGz[k] * (z - iz);
+      return ch.vari[k] === STAIR ? tread(P) : P;
     }
 
     function lampFieldAt(x, z) {
@@ -240,13 +243,45 @@
       return true;
     }
 
+    // Pushes a body circle (world x, z, radius r, standing y0..y1) out of the fittings near it:
+    // a ladder's rails and legs, a handrail. Returns [x, z].
+    function propPush(x, z, r, y0, y1) {
+      let wx = x - windowState.wox, wz = z - windowState.woz;
+      const cx = Math.floor(wx), cz = Math.floor(wz);
+      for (let pass = 0; pass < 2; pass++) {
+        let moved = false;
+        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+          if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
+          const list = wProp[j * WW + i];
+          if (list === null) continue;
+          const ox = i - i % CS, oz = j - j % CS;
+          for (const b of list) {
+            const x0 = ox + b.x0, x1 = ox + b.x1, z0 = oz + b.z0, z1 = oz + b.z1;
+            const px = wx < x0 ? x0 : wx > x1 ? x1 : wx, pz = wz < z0 ? z0 : wz > z1 ? z1 : wz;
+            const bot = b.y0 + b.gx * (px - x0) + b.gz * (pz - z0);
+            if (bot > y1 || bot + b.h < y0) continue;
+            const dx = wx - px, dz = wz - pz, d2 = dx * dx + dz * dz;
+            if (d2 >= r * r) continue;
+            if (d2 > 1e-12) { const d = Math.sqrt(d2); wx += dx / d * (r - d); wz += dz / d * (r - d); }
+            else {
+              const l = wx - x0, rr = x1 - wx, t = wz - z0, bb = z1 - wz, m = Math.min(l, rr, t, bb);
+              if (m === l) wx = x0 - r; else if (m === rr) wx = x1 + r; else if (m === t) wz = z0 - r; else wz = z1 + r;
+            }
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+      return [wx + windowState.wox, wz + windowState.woz];
+    }
+
     const hasSeg = (x, z) => { const i = Math.floor(x) - windowState.wox, j = Math.floor(z) - windowState.woz;
         if (i >= 0 && j >= 0 && i < WW && j < WW) return wSegN[j * WW + i] !== 0;
         const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
         return chunk(cx, cz).segN[(z - cz * CS) * CS + x - cx * CS] !== 0; };
 
     Object.assign(S, { isSolid, floorAt, lampFieldAt, ceilAt, floorSlope, tiltedAt, segBlocks,
-      segPush, visible, visible3, hasSeg });
+      segPush, propPush, visible, visible3, hasSeg });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['06-queries'] = install;
 })(window);

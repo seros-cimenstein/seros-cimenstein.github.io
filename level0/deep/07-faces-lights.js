@@ -12,9 +12,12 @@
     const { CS, NC, FACE_SLOTS, snap } = S;
 
     // Draw an orthogonal chord clipped into metre cells. A same-point joint has exactly
-    // the same quantisation on either side, while a face along a grid line is nudged.
-    function emitChord(list, ax, az, bx, bz, flags, flushEnds = false) {
-      const vertical = ax === bx, p = snap(vertical ? ax : az);
+    // the same quantisation on either side, while a face along a grid line is nudged: towards
+    // its front (dir, -1 or 1) inside the chunk, so the cell it is seen from holds it and the
+    // tracers meet it with that cell's floor and ceiling, not the one behind the wall.
+    function emitChord(list, ax, az, bx, bz, flags, flushEnds = false, dir = 0) {
+      const vertical = ax === bx, c = vertical ? ax : az, q = Math.round(c * 2000) / 2000;
+      const p = dir && Number.isInteger(q) && q > 0 && q < CS ? q + dir * 0.0005 : snap(c);
       const lo = Math.min(vertical ? az : ax, vertical ? bz : bx);
       const hi = Math.max(vertical ? az : ax, vertical ? bz : bx);
       let a = flushEnds ? lo : snap(lo);
@@ -49,15 +52,13 @@
         if (side === 'W') { if (z0 > 0) z0 += 0.0005; if (z1 < CS) z1 -= 0.0005; }
         if (side === 'N') { if (x0 > 0) x0 += 0.0005; if (x1 < CS) x1 -= 0.0005; }
         const flags = { thick: true, link: !!side || Math.min(x0, z0, CS - x1, CS - z1) < 0.55 };
-        // A slab with a height span (a ladder's rail) stands only from y0 to y1.
-        if (p.y0 !== undefined) { flags.y0 = p.y0; flags.y1 = p.y1; }
         const group = [];
         // A seam run's ends are always capped, on the chunk border too: the neighbour's run may
         // not continue there, and an open end shows the slab's hollow inside.
-        if (z0 >= 0.0005 || side) emitChord(group, x0, z0, x1, z0, side === 'N' ? { ...flags, seam: true } : flags, !!side);
-        if (z1 < CS || side) emitChord(group, x0, z1, x1, z1, flags, !!side);
-        if (x0 >= 0.0005 || side) emitChord(group, x0, z0, x0, z1, side === 'W' ? { ...flags, seam: true } : flags, !!side);
-        if (x1 < CS || side) emitChord(group, x1, z0, x1, z1, flags, !!side);
+        if (z0 >= 0.0005 || side) emitChord(group, x0, z0, x1, z0, side === 'N' ? { ...flags, seam: true } : flags, !!side, -1);
+        if (z1 < CS || side) emitChord(group, x0, z1, x1, z1, flags, !!side, 1);
+        if (x0 >= 0.0005 || side) emitChord(group, x0, z0, x0, z1, side === 'W' ? { ...flags, seam: true } : flags, !!side, -1);
+        if (x1 < CS || side) emitChord(group, x1, z0, x1, z1, flags, !!side, 1);
         for (const s of group) face(s);
         const from = planSegs.length;
         if (side === 'W') emitChord(planSegs, x0, z0, x0, z1, { seam: true }, true);

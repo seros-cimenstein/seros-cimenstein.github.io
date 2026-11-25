@@ -119,7 +119,7 @@
       solid.fill(1); lamp.fill(0); tint.fill(0);
       fl.fill(0); ce.fill(CEIL); segN.fill(0);
       segLean.fill(-1);
-      ch.mood = 1; ch.vari.fill(0); ch.conn = null;
+      ch.mood = 1; ch.vari.fill(0); ch.conn = null; ch.props = null; ch.propCells = null;
       const plan = prepared || (planSource ? planSource(cx, cz) : null);
       if (plan) {
         solid.set(plan.solid);
@@ -135,6 +135,19 @@
         // the light bake keeps apart from the storey around them.
         if (plan.vari) ch.vari.set(plan.vari);
         if (plan.conn && plan.conn.some((v) => v)) ch.conn = plan.conn;
+        // Fittings (a ladder, handrails): sheared boxes in chunk metres, listed in every cell
+        // they overlap so the tracers meet them cell by cell.
+        if (plan.props && plan.props.length) {
+          ch.props = plan.props;
+          ch.propCells = new Array(CS * CS).fill(null);
+          for (const b of plan.props) {
+            for (let z = Math.max(0, Math.floor(b.z0)); z <= Math.min(CS - 1, Math.floor(b.z1)); z++) {
+              for (let x = Math.max(0, Math.floor(b.x0)); x <= Math.min(CS - 1, Math.floor(b.x1)); x++) {
+                (ch.propCells[z * CS + x] ||= []).push(b);
+              }
+            }
+          }
+        }
         ch.mood = typeof plan.mood === 'number' ? plan.mood : 1;
         const segs = plan.segs || [];
         if (segs.some((s) => s.y0 !== undefined && s.y0 !== -1)) {

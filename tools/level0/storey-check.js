@@ -1,15 +1,16 @@
 'use strict';
-// Level 0 storeys (shared/arch.js connectorAt): a ramp hall, a ladder shaft or a pit room joins
-// two storeys. This proves, for every connector in the sampled modules of three storey pairs:
+// Level 0 storeys (shared/arch.js connectorAt): a ramp hall, a stair (straight or dog-leg), a
+// ladder room or a pit room joins two storeys. This proves, for every connector in the sampled
+// modules of three storey pairs:
 //   footprint   both storeys' renderers hold the same floor, ceiling and solid cells inside it,
 //               the lower storey's exactly STOREY_H higher;
 //   headroom    every cell a body stands in clears 2.05 m (a pit is fallen through, not stood in);
-//   way back    a pit room (one way down) has a ramp or a ladder of its pair within 3 modules;
-//   seam        for one ramp hall and ladder shaft in four, the move is invisible: from points on
-//               it, in eight headings (and up and down the ladder), the two storeys render the
-//               same picture: no channel off by more than 4, but for at most 4 pixels a frame of
-//               float ties. A doorway, a sealed doorway's panel or light from outside in sight
-//               would differ by far more.
+//   way back    a pit room (one way down) has another connector of its pair within 3 modules;
+//   seam        for one ramp hall, stair and ladder room in four, the move is invisible: from
+//               points on it, in eight headings (and up and down the ladder), the two storeys
+//               render the same picture: no channel off by more than 4, but for at most 4 pixels
+//               a frame of float ties. A doorway, a sealed doorway's panel or light from outside
+//               in sight would differ by far more.
 // Usage: node tools/level0/storey-check.js [seed]
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
@@ -113,7 +114,7 @@ for (const f of found) {
       const n = (dx || dz) && L0.connectorAt(cx + dx, cz + dz, seed);
       back = !!n && n.kind !== 'pits' && n.lower === up.lower;
     }
-    if (!back) { ok = false; fail(`${tag} (module ${pcx},${cz}): no ramp or ladder of its pair within 3 modules`); }
+    if (!back) { ok = false; fail(`${tag} (module ${pcx},${cz}): no other connector of its pair within 3 modules`); }
   } else if ((seen[up.kind] = (seen[up.kind] || 0) + 1) % SEAM_EVERY === 1) {
     // Points on the move, in the upper storey's frame: eye x, z (module metres) and height. They
     // sit just off the switch line at no round distance from any edge, as a walking body does:
@@ -121,12 +122,16 @@ for (const f of found) {
     // it, and the test would measure float ties, not the seam.
     const pts = [];
     if (up.sw.type === 'line') {
-      for (const u of [10.3719, 10.9283, 11.6137]) {
-        const [x, z] = moduleOf(up, u, up.sw.at + 0.0313);
+      // Across the switch line (template u = at for axis 0, v = at for axis 1), within its span.
+      const [s0, s1] = up.sw.span;
+      for (const k of [0.1859, 0.4641, 0.8069]) {
+        const a = s0 + (s1 - s0) * k, b = up.sw.at + 0.0313;
+        const [x, z] = up.sw.axis === 0 ? moduleOf(up, b, a) : moduleOf(up, a, b);
         pts.push([x, z, stampFloor(up, x, z) + 1.6, [0]]);
       }
     } else {
-      for (const [u, v] of [[2.4317, 0.5729], [3.4129, 1.3811], [2.9737, 1.0613]]) {
+      // In the shaft at the foot of the ladder, the eye just under the switch height.
+      for (const [u, v] of [[3.3317, 1.6729], [3.5929, 2.3811], [3.4737, 2.0613]]) {
         const [x, z] = moduleOf(up, u, v);
         pts.push([x, z, up.sw.at - 0.1537, [0, 45, -45]]);
       }

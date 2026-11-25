@@ -41,7 +41,7 @@
       const layout = {
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
         fl: G.fl, flGx: G.flGx, flGz: G.flGz, relief: G.relief, wallT: SEAM_T,
-        tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, connector: G.connector,
+        tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, props: G.props, connector: G.connector,
         skeleton: r.skeleton, macro: r.macro, recallTier: G.recallTier, recallLoss: r.recallLoss,
         segs: G.segs, planSegs: G.planSegs,
         rooms: G.rooms, openCount: NC,
@@ -74,6 +74,10 @@
         plane(s.ax); plane(s.az); plane(s.bx); plane(s.bz);
         mix(+!!s.seam); mix(s.cells.length);
         for (const c of s.cells) mix(c);
+      }
+      word(L.props.length);
+      for (const b of L.props) {
+        plane(b.x0); plane(b.z0); plane(b.x1); plane(b.z1); plane(b.y0); plane(b.h); plane(b.gx); plane(b.gz); mix(b.m);
       }
       mix(L.k);
       mix(L.mode.m);

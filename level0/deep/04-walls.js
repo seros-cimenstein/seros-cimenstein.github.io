@@ -125,7 +125,7 @@
       // Recall loss dims a module; a connector keeps its storeys' light the same on both sides.
       const twin = R.connector && R.connector.kind !== 'pits';
       return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp, relief: kinds,
-        vari: R.vari, conn: R.conn, voidCells: R.void, connector: R.connector ? R.connector.kind : null,
+        vari: R.vari, conn: R.conn, voidCells: R.void, props: R.props, connector: R.connector ? R.connector.kind : null,
         mood: finish.mood * (r.recallLoss >= 3 && !twin ? 0.85 : 1), recallTier, guardCut,
         repairs: walk.repairs, pockets: walk.pockets };
     }

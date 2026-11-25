@@ -1,19 +1,21 @@
 /* level0/deep/06-relief.js — the deep level, layer 6: relief.
  * Owns the floor and ceiling of a place (reliefOf). A module either stamps the connector its
- * storey shares with the storey above or below (Arch.level0.connectorAt: a ramp hall, a ladder
- * shaft or a pit room, built cell for cell the same in both storeys), or now and then holds an
- * enclosed room of its own: a low room, whose ceiling steps down inside its doorway, or a sunken
- * room, whose floor ramps down from its doorway. Every change of height stands inside walls, so
- * no edge lies loose on an open floor. The relief belongs to the place, not to one eigenlayout,
- * so every layout of a region stands on the same floor.
- * Needs: 01-contract (CS, NC, CEIL, WALL_T); Arch (hash, rng, level0.connectorAt).
+ * storey shares with the storey above or below (Arch.level0.connectorAt: a ramp hall, a stair, a
+ * ladder room or a pit room, built cell for cell the same in both storeys, with its fittings:
+ * the ladder, handrails), or now and then holds an enclosed room of its own: a low room, whose
+ * ceiling steps down inside its doorway, or a sunken room, whose floor goes down from its doorway
+ * by a ramp or a short flight of steps. Every change of height stands inside walls, so no edge
+ * lies loose on an open floor. The relief belongs to the place, not to one eigenlayout, so every
+ * layout of a region stands on the same floor.
+ * Needs: 01-contract (CS, NC, CEIL, WALL_T); Arch (hash, rng, level0.connectorAt, STAIR,
+ * STAIR_RISE).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
 'use strict';
 (function (root) {
   function install(S) {
     const { hash, rng } = S.Arch;
-    const { connectorAt } = S.Arch.level0;
+    const { connectorAt, STAIR, STAIR_RISE } = S.Arch.level0;
     const { CS, NC, CEIL, WALL_T } = S;
     // Relief stays off the two outer rings of cells, so every seam, owned or open, meets flat
     // floor under a 2.6 m ceiling on both sides and no neighbour has to agree on anything.
@@ -21,7 +23,7 @@
     // Least ceiling-to-floor height at any cell corner: the body needs 1.75 m, a lamp 1.95 m.
     const HEADROOM = 2.05;
     const ROOM_KINDS = ['low-room', 'sunken-room'];
-    const RELIEF_KINDS = ['ramp', 'ladder', 'pits'].concat(ROOM_KINDS);
+    const RELIEF_KINDS = ['ramp', 'stairs', 'ladder', 'pits'].concat(ROOM_KINDS);
 
     // A smooth world field about P modules across, 0..1.
     function fieldAt(cx, cz, seed, salt, P) {
@@ -65,8 +67,10 @@
     // A room of one storey: 5-9 m long, 4-6 m wide, a 2 m doorway in one or both end walls.
     // low-room: inside the doorway the ceiling steps down 0.25 m once or twice (to no lower than
     // 2.1 m), back up towards a second doorway; the step faces are ceiling tile, like a bulkhead.
-    // sunken-room: the floor ramps down 1 m at 1 in 4 from the doorway wall, across the whole
-    // width, so its sides run against the walls; the ceiling stays, and the room stands tall.
+    // sunken-room: the floor goes down from the doorway wall, across the whole width, so its
+    // sides run against the walls: a ramp of four cells at 1 in 4, or (more often) a flight of
+    // 3-6 steps of STAIR_RISE (STAIR cells: the renderer and the walk take the plane in whole
+    // risers, the first at the doorway). The ceiling stays, and the room stands tall.
     function roomFeature(rand, kind, lanes) {
       for (let tries = 0; tries < 12; tries++) {
         const long = int(rand, kind === 'sunken-room' ? 6 : 5, 9), short = int(rand, 4, 6), alongX = rand() < 0.5;
@@ -99,12 +103,13 @@
             R.cells.push({ i: c.i, fl: 0, flGx: 0, flGz: 0, ce: CEIL - 0.25 * n, ceGx: 0, ceGz: 0 });
           }
         } else {
-          // The ramp runs from the doorway wall into the room: four cells at 1 in 4.
-          const sgn = ends[0] === 0 ? 1 : -1, g = 0.25 * sgn, run = 4;
+          const sgn = ends[0] === 0 ? 1 : -1;
+          const [n, run] = rand() < 0.6 ? [[3, 1], [5, 2], [6, 2]][int(rand, 0, 2)] : [0, 4];
+          const k = (n ? n * STAIR_RISE : 1) / run, g = k * sgn;
           for (const c of cells) {
-            const ramp = c.d < run, base = ends[0] === 0 ? -0.25 * c.a : -0.25 * (long - c.a);
-            R.cells.push({ i: c.i, fl: ramp ? base : -0.25 * run, flGx: ramp && alongX ? -g : 0, flGz: ramp && !alongX ? -g : 0,
-              ce: CEIL, ceGx: 0, ceGz: 0 });
+            const ramp = c.d < run, base = ends[0] === 0 ? -k * c.a : -k * (long - c.a);
+            R.cells.push({ i: c.i, fl: ramp ? base : -k * run, flGx: ramp && alongX ? -g : 0, flGz: ramp && !alongX ? -g : 0,
+              ce: CEIL, ceGx: 0, ceGz: 0, vari: ramp && n ? STAIR : 0 });
           }
         }
         return R;
@@ -116,14 +121,14 @@
     // into a copy), the walls that belong to the place (the same in every layout), the cells
     // other partitions keep off, the cells the walkability proof leaves out (a connector's own
     // inside, a pit), the lamps the place fixes (-1: the layout's choice), texture variants,
-    // the connector cells the light bake keeps apart, and the kinds it used.
+    // the connector cells the light bake keeps apart, the fittings, and the kinds it used.
     function reliefOf(r) {
       const { cx, cz, seed, cluster, macro } = r;
       const R = {
         fl: new Float64Array(NC), flGx: new Float32Array(NC), flGz: new Float32Array(NC),
         ceil: new Float64Array(NC).fill(CEIL), ceilGx: new Float32Array(NC), ceilGz: new Float32Array(NC),
         clear: new Uint8Array(NC), void: new Uint8Array(NC), lamp: new Int8Array(NC).fill(-1),
-        vari: new Uint8Array(NC), conn: new Uint8Array(NC), walls: [], kinds: [], connector: null,
+        vari: new Uint8Array(NC), conn: new Uint8Array(NC), walls: [], props: [], kinds: [], connector: null,
       };
       const paint = (cells) => {
         for (const c of cells) {
@@ -138,6 +143,7 @@
         paint(con.cells);
         R.clear.set(con.clear); R.void.set(con.void); R.conn.set(con.conn);
         R.walls.push(...con.walls);
+        R.props.push(...con.props);
         R.kinds.push(con.kind);
         R.connector = con;
         return R;

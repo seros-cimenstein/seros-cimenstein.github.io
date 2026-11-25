@@ -22,6 +22,8 @@
     const wSegLean = new Float32Array(WW * WW * SEG_STRIDE).fill(-1);
     const wBounded = new Uint8Array(WW * WW);           // authored bounded faces in this cell
     const wMood = new Float32Array(WW * WW).fill(1);
+    // Fittings per cell: the chunk's list of sheared boxes that overlap it (chunk metres), or null.
+    const wProp = new Array(WW * WW).fill(null);
     const wLight = new Float32Array(WL * WL);
     const wFloor = new Float32Array(WL * WL);
     // Window centre chunk and origin cell. Until the first focus() the origin is far away, so
@@ -62,6 +64,7 @@
         wMood.fill(ch.mood, o, o + CS);
         for (let x = 0; x < CS; x++) {
           wBounded[o + x] = ch.boundedN ? ch.boundedN[s + x] : 0;
+          wProp[o + x] = ch.propCells ? ch.propCells[s + x] : null;
           const n = ch.segN[s + x];
           if (n) {
             // Sparse: copy only this cell's faces, not the whole 24-slot row. Empty cells are
@@ -103,7 +106,7 @@
     // chunk) is a full 25-chunk build, as before.
     const cellGrids = [
       [wSolid, 1], [wLamp, 1], [wVar, 1], [wTint, 1], [wCe, 1], [wFl, 1], [wFlGx, 1], [wFlGz, 1],
-      [wCeGx, 1], [wCeGz, 1], [wSegN, 1], [wBounded, 1], [wMood, 1],
+      [wCeGx, 1], [wCeGz, 1], [wSegN, 1], [wBounded, 1], [wMood, 1], [wProp, 1],
     ];
     function shiftBlock(a, W, dx, dz, stride) {
       if (!dx && !dz) return;
@@ -237,7 +240,7 @@
     }
 
     Object.assign(S, { WW, WL, wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz,
-      wSegN, wSeg, wSegLean, wBounded, wMood, wLight, wFloor, windowState, inWindow, copyLight,
+      wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, inWindow, copyLight,
       winStats, focus, invalidate, invalidateBake, refreshChunk, refresh, bumpPlanVersion,
       getPlanVersion, resetWindow });
     return function link() { ({ windowFlags, provisional, planBakes } = S); };
