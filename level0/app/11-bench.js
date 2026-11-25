@@ -4,8 +4,8 @@
   function install(S) {
     const state = S.st;
     const {
-      L, Gait, wireQuantum, prewarmStats, panels, bench, clamp, wrap, SLOTS, stopScroll, gait, OFF, shown,
-      pumpBake, requestFrame, syncSeed, held, resolveCircle, startRoam, framesSettled,
+      L, wireQuantum, prewarmStats, panels, bench, clamp, wrap, SLOTS, stopScroll, OFF, shown,
+      pumpBake, requestFrame, syncSeed, roamTo, framesSettled,
     } = S;
 
     /* ---------- Bench hook (?bench only) ---------- */
@@ -54,18 +54,6 @@
       });
       // A 0 ms bake slice does no work; it only reports whether bake work is left.
       const settled = () => framesSettled() && !(bake0(0) & 1);
-      function roamTo(x, z, yaw, pitch) {
-        if (!state.roam) startRoam(false);
-        if (!state.roam) return null;      // Still mode, or before the first still
-        held.clear();
-        Gait.reset(gait);
-        state.stepsAtStop = 0;
-        const p = resolveCircle(+x, +z);
-        Object.assign(state.roam, { x: p[0], z: p[1], ey: L.floorAt(p[0], p[1]) + L.EYE, segOverlap: 0,
-          yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -55, 55), vx: 0, vz: 0, vy: 0, intro: null });
-        requestFrame();
-        return { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
-      }
       // Panels keyed by kind and DOM order among their kind.
       function shownCore() {
         const seen = {}, els = [];

@@ -92,9 +92,11 @@
 
     const sameStop = (a, b) => a.panel === b.panel && !!a.loop === !!b.loop;
 
-    // Keep the reader at the same place in the walk when the layout changes.
+    // Keep the reader at the same place in the walk when the layout changes. Free roam does
+    // not follow the tour: it keeps going (a late font or footer line must not end it), and
+    // leaving it lays the walk out afresh (exitRoam).
     function relayout(anchorPanel) {
-      if (state.roam) exitRoam(true);
+      if (state.roam) { requestFrame(); return; }
       if (state.mode !== 'world') {
         // Layout rebuilds the stop objects; keep pointing at the same panel.
         const p = state.stillStop && state.stillStop.panel;

@@ -290,6 +290,45 @@
       if (!L.isBaked(cx, cz)) L.prebakeStep(cx, cz, 1000);
     }
 
+    // Free roam with the body put at (x, z), world metres, an open cell; yaw and pitch in degrees.
+    function roamTo(x, z, yaw, pitch) {
+      if (!state.roam) startRoam(false);
+      if (!state.roam) return null;      // Still mode, or before the first still
+      held.clear();
+      Gait.reset(gait);
+      state.stepsAtStop = 0;
+      const p = resolveCircle(+x, +z);
+      Object.assign(state.roam, { x: p[0], z: p[1], ey: L.floorAt(p[0], p[1]) + L.EYE, segOverlap: 0,
+        yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -55, 55), vx: 0, vz: 0, vy: 0, intro: null });
+      requestFrame();
+      return { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
+    }
+
+    // ?near=ladder (or stairs, ramp, pits; bare ?near for any kind) opens the walk at the
+    // nearest such connector of the tour's storey, standing where it is first seen; ladder:3
+    // takes the third nearest. Rings of modules outwards from the camera, nearest first.
+    function roamNear(arg) {
+      if (!Storeys) return null;
+      const [kind, nth] = String(arg).split(':'), want = Math.max(1, Number(nth) || 1);
+      const ccx = Math.floor(cam.eye[0] / L.CS), ccz = Math.floor(cam.eye[2] / L.CS), found = [];
+      for (let r = 0; r <= 64 && found.length < want; r++) {
+        const ring = [];
+        for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const s = Storeys.connectorAt(ccx + dx, ccz + dz, L.seed());
+          if (s && s.view && (!kind || kind === 'any' || s.kind === kind)) ring.push([dx * dx + dz * dz, ccx + dx, ccz + dz, s]);
+        }
+        ring.sort((a, b) => a[0] - b[0]);
+        found.push(...ring);
+      }
+      const hit = found[want - 1];
+      if (!hit) return null;
+      const [, cx, cz, s] = hit;
+      return roamTo(cx * L.CS + s.view.x, cz * L.CS + s.view.z, s.view.yaw, s.view.pitch);
+    }
+    const nearArg = new URLSearchParams(location.search).get('near');
+    if (nearArg !== null) S.firstStill = () => roamNear(nearArg);
+
     function stepRoam(dt) {
       if (held.size && camCaption && !camCaption.hidden) hideRoamHint();
       // The opening glide plays out; a fresh key press cuts it (keydown, dpad).
@@ -669,7 +708,7 @@
 
     Object.assign(S, {
       held, syncField, syncFlicker, stopFlicker, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam,
-      resolveCircle, keyStep, turn, startRoam, buildGrain, exitRoam,
+      resolveCircle, keyStep, turn, startRoam, buildGrain, exitRoam, roamTo,
     });
   }
   (win.WorldParts || (win.WorldParts = {}))['09-roam'] = install;

@@ -347,6 +347,8 @@
       handrail(t, b - WALL0 / 2, -1, lt, lt + run, 0, -g);
       handrail(t, b + WALL0 / 2, 1, lt, lt + run, -H, g);
     }
+    // Where a visitor first sees it from: the head of the first flight, the foot of the second.
+    t.view = { 1: [0.6, (a + b) / 2, 1, 0, -8], 2: [0.6, (b + c) / 2, 1, 0, 6] };
     t.sw = { type: 'line', axis: 1, at: b, dir: 1, span: [lt + run, W] };
     return t;
   }
@@ -370,6 +372,7 @@
     if (rand() < 0.6) setLamp(t, rand() < 0.5 ? 8 : 9, 3, lampCode(rand));
     if (rand() < 0.5) handrail(t, WALL0 / 2, 1, 2, 8, -H, g);
     else handrail(t, 2 - WALL0 / 2, -1, 2, 8, -H, g);
+    t.view = { 1: [9.4, 1, -1, 0, -10], 2: [0.6, 1, 1, 0, 8] };
     t.sw = { type: 'line', axis: 0, at: 5, dir: -1, span: [0, 2] };
     return t;
   }
@@ -396,6 +399,8 @@
     t.flush = { at: U, from: 1, to: 3 };
     t.ladder = { u: U, v: V };
     fixedLadder(t, U, V, -H, 0);
+    // Below: across the room to the ladder. Above: at the hole's edge, looking down the shaft.
+    t.view = { 1: [4.5, 2, -1, 0, -50], 2: [0.5, 2, 1, 0, 12] };
     setLamp(t, 1, 1 + Math.floor(rand() * 2), rand() < 0.8 ? 1 : 3);
     setLamp(t, 3, rand() < 0.5 ? 0 : 3, lampCode(rand));
     setLamp(t, rand() < 0.5 ? 0 : 1, 4 + (rand() < 0.5 ? 0 : 1), lampCode(rand));
@@ -423,6 +428,11 @@
       const side = sides[k], along = side < 2 ? W : D, at = 1 + Math.floor(rand() * (along - 3));
       t.doors.push({ line: side < 2 ? 'v' : 'u', at: side === 0 || side === 2 ? 0 : side === 1 ? D : W, from: at, to: at + 2, map: 1 });
     }
+    // Above: in the first doorway, across the pits. Below: beside the first hole, looking up into it.
+    const d0 = t.doors[0], mid = d0.from + 1;
+    const into = d0.line === 'v' ? (d0.at === 0 ? [mid, 0.6, 0, 1] : [mid, D - 0.6, 0, -1])
+      : (d0.at === 0 ? [0.6, mid, 1, 0] : [W - 0.6, mid, -1, 0]);
+    t.view = { 1: [...into, -20], 2: [2, 0.4, 0, 1, 40] };
     t.sw = { type: 'fall', at: -0.6 };
     return t;
   }
@@ -506,7 +516,7 @@
     const s = {
       kind: c.kind, map, lower: c.l, storey: map === 1 ? c.l + 1 : c.l, ox, oz, X: c.X, Z: c.Z,
       cells: [], walls: [], clear: new Uint8Array(NC), void: new Uint8Array(NC), role: new Uint8Array(NC),
-      conn: new Uint8Array(NC), local, sw: null, ladder: null, props: [],
+      conn: new Uint8Array(NC), local, sw: null, ladder: null, view: null, props: [],
       // Into the other storey: engine chunks along x, and the eye's height in the new frame.
       dcx: (map === 1 ? -1 : 1) * STOREY_SPAN, dy: map === 1 ? STOREY_H : -STOREY_H,
     };
@@ -617,6 +627,12 @@
       // in module metres.
       const q = P(t.ladder.u, t.ladder.v);
       s.ladder = { nx: eu[0], nz: eu[1], u: t.ladder.u, x: q[0], z: q[1] };
+    }
+    // The visitor's first sight of it (?near= in the walk): module metres, heading and pitch in degrees.
+    const vw = t.view && t.view[map];
+    if (vw) {
+      const q = P(vw[0], vw[1]), dx = vw[2] * eu[0] + vw[3] * ev[0], dz = vw[2] * eu[1] + vw[3] * ev[1];
+      s.view = { x: q[0], z: q[1], yaw: Math.atan2(dx, dz) * 180 / Math.PI, pitch: vw[4] };
     }
     c.stamps[map] = s;
     return s;

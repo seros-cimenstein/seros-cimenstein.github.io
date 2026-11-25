@@ -286,8 +286,11 @@
         if (!state.visible) return;
         const r = L.bakeStep(8);
         if (r & 2) {
-          if (!state.baked && L.baked(cam.eye[0], cam.eye[2])) { state.baked = true; drawStill(); }
-          else if (state.baked && !state.raf && !animating()) { state.stale = true; scheduleStill(300); }
+          if (!state.baked && L.baked(cam.eye[0], cam.eye[2])) {
+            state.baked = true;
+            drawStill();
+            if (S.firstStill) S.firstStill();
+          } else if (state.baked && !state.raf && !animating()) { state.stale = true; scheduleStill(300); }
         }
         if (r & 1) pumping = setTimeout(step, 0);
       }, 0);
