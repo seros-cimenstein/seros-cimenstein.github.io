@@ -196,7 +196,7 @@ The recorder is optional and holds one tape in memory. Closing it keeps the tape
 
 ## When it draws
 
-- Nothing runs while idle: no animation loop and no timers. In free roam (not ?bench, not reduced motion) the breathing, the grain and a lamp's flicker are compositor-only CSS/Web Animations; no script runs between them. A walk's release waits for the body to settle (at most 1.0 s, `tools/level0/gait-check.js` check 5) before the sharp still.
+- Nothing runs while idle: no animation loop and no timers. In free roam (not ?bench, not reduced motion) the grain and a lamp's flicker are compositor-only CSS/Web Animations; no script runs between them. A walk's release waits for the body to settle (at most 1.0 s, `tools/level0/gait-check.js` check 5) before the sharp still.
 - **Column fast path.** With a level camera, every pixel in a column shares one horizontal ray direction. The classical window walks the grid once per column and solves wall, floor and ceiling intersections in closed form. With deep walls and door headers in the window, the span path also records changes in the planes along that ray, up to 32 events per column. When those events or bounded faces need it, a column falls back to the exact volume tracer. Pitched and rolled views use that tracer per pixel. Walking eases look pitch and roll back to level so the fast path resumes.
 - **Moving frame size.** Scroll and look input request one animation frame, rendered at reduced resolution. Every moving frame, scroll-driven or animated, is capped at about 30 fps, with a budget of 22 ms per frame (18 ms on touch devices). The base scale is **0.55** (Save-Data 0.35) and the moving cap is **0.82** of the still width (desktop 568 px, phone 249 px).
   - The size comes from the median cost per pixel of the last six frames, tracked separately for the fast and per-pixel paths.
@@ -212,7 +212,7 @@ The recorder is optional and holds one tape in memory. Closing it keeps the tape
 - The R readout and the matrix plate only rewrite text that has changed, and the plate updates only while it is on screen.
 - When movement stops for **80 ms** (or **60 ms** after a drag or auto-rotate release), a full-resolution still renders on the main thread in slices of about 10 ms. Between slices it yields so input can be handled, and new input cancels it.
 - Resolution: on desktop up to DPR 2, capped at 300 000 pixels. On touch devices 1 canvas pixel per CSS pixel, capped at 200 000. With Save-Data the cap is 120 000.
-- Light bakes run in 8 ms slices, only while chunks near the camera are unbaked. Before the first one finishes, the panels are already placed and readable over a plain background.
+- Light bakes run in 8 ms slices, only while chunks in the 5 × 5 window are unbaked: the camera's chunk first, then the near ring ahead of (or beside) the last window move, the far ring ahead, then the chunks behind. An open floor shows 30 m of carpet, so no visible chunk keeps its preview. Until its bake lands a chunk shows a preview (lamp falloff without occlusion, sampled every 0.5 m in the camera's chunk and every 1 m elsewhere, interpolated between samples so it has no blocks and no seams); a deep chunk's preview uses the bake's own lamps, falloff and exposure, so the bake adds shadow and bounce without changing the level. Before the first bake finishes, the panels are already placed and readable over a plain background.
 - Rendering stops while the tab is hidden. This was not exercised: headless Chromium always reports the page as visible.
 
 ## Offline and install

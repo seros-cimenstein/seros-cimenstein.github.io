@@ -59,27 +59,35 @@
 
     // Cheap first light for a chunk that has not been baked yet: lamp falloff without
     // occlusion or bounce. It leaks through walls a little and is replaced by the bake.
-    // A preview light map for a chunk that is not baked yet. `stride` samples every stride-th
-    // texel and fills the block: 1 = full 64x64 (8 ms on a loaded browser main thread, measured),
-    // 4 = 16x16 (1 m blocks). The bake replaces it as soon as the scheduler reaches the chunk;
-    // the preview is only ever a transient, exactly as the pre-v26 provisional map was.
+    // `stride` sets the sample spacing in texels: 2 = every 0.5 m (camera chunk), 4 = every
+    // 1 m. Samples sit on a lattice that includes the chunk's edges, and every texel is
+    // interpolated between its four samples, so the preview has no blocks and meets its
+    // neighbours' previews without a seam. A deep chunk uses the bake's own lamps, falloff
+    // and exposure, so the bake that replaces it adds shadow and bounce, not a new level.
     function provisional(ch, stride) {
-      const S = stride || 1, half = (S / 2) | 0;
+      const S = stride || 1, N = CL / S + 1, quantum = ch.kind === 'quantum';
       ch.light = new Float32Array(CL * CL);
       ch.floor = new Float32Array(CL * CL);
-      const lamps = lampsNear(ch.cx, ch.cz, 6);
-      for (let j = 0; j < CL; j += S) for (let i = 0; i < CL; i += S) {
-        const si = i + half, sj = j + half;
-        const x = ch.cx * CS + (si + 0.5) / LR, z = ch.cz * CS + (sj + 0.5) / LR;
-        const ix = Math.min(CS - 1, ((si + 0.5) / LR) | 0), iz = Math.min(CS - 1, ((sj + 0.5) / LR) | 0);
+      const lamps = quantum ? bakeLampsNear(ch.cx, ch.cz, 8, (() => {
+        const n = [];
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) n.push(chunk(ch.cx + dx, ch.cz + dz));
+        return n;
+      })()) : lampsNear(ch.cx, ch.cz, 6);
+      const reach2 = quantum ? 64 : 36, samples = new Float32Array(N * N);
+      for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
+        const lx = u * S / LR, lz = v * S / LR;
+        const x = ch.cx * CS + lx, z = ch.cz * CS + lz;
+        const ix = Math.min(CS - 1, lx | 0), iz = Math.min(CS - 1, lz | 0);
         const fk = iz * CS + ix;
-        const flr = ch.fl[fk] + ch.flGx[fk] * ((si + 0.5) / LR - ix) + ch.flGz[fk] * ((sj + 0.5) / LR - iz);
+        const flr = ch.fl[fk] + ch.flGx[fk] * (lx - ix) + ch.flGz[fk] * (lz - iz);
         let e = 0;
         for (let l = 0; l < lamps.length; l += 4) {
           const dx = lamps[l] - x, dz = lamps[l + 1] - z, d2 = dx * dx + dz * dz;
-          if (d2 > 36) continue;
+          if (d2 >= reach2) continue;
           const height = lamps[l + 2] - flr;
-          if (height === CEIL) {
+          if (quantum) {
+            if (height > 0.035) e += lamps[l + 3] * trofferFalloff(d2, height);
+          } else if (height === CEIL) {
             const q = 1 + d2 / h2;
             e += lamps[l + 3] / (q * Math.sqrt(q));
           } else {
@@ -87,12 +95,18 @@
             e += lamps[l + 3] * ((h2 / (height * height)) / (q * Math.sqrt(q)));
           }
         }
-        const v = (0.16 + 0.62 * e) * ch.mood;
-        for (let jj = 0; jj < S && j + jj < CL; jj++) {
-          for (let ii = 0; ii < S && i + ii < CL; ii++) {
-            ch.light[(j + jj) * CL + i + ii] = v;
-            ch.floor[(j + jj) * CL + i + ii] = v * 0.92;
-          }
+        // The deep bake's exposure with its bounce term taken as the direct light itself.
+        samples[v * N + u] = quantum ? softExposure((0.043 + 0.84 * e) * ch.mood) : (0.16 + 0.62 * e) * ch.mood;
+      }
+      for (let j = 0; j < CL; j++) {
+        const fv = (j + 0.5) / S, v0 = Math.min(N - 2, fv | 0), tv = fv - v0;
+        for (let i = 0; i < CL; i++) {
+          const fu = (i + 0.5) / S, u0 = Math.min(N - 2, fu | 0), tu = fu - u0, s = v0 * N + u0;
+          const top = samples[s] + (samples[s + 1] - samples[s]) * tu;
+          const bottom = samples[s + N] + (samples[s + N + 1] - samples[s + N]) * tu;
+          const value = top + (bottom - top) * tv;
+          ch.light[j * CL + i] = value;
+          ch.floor[j * CL + i] = value * 0.92;
         }
       }
     }
@@ -713,15 +727,23 @@
       ch.light = L1; ch.floor = F1; ch.baked = true;
     }
 
-    // Bake queue: the camera's chunk, then the core, then the camera's neighbours. Chunks
-    // further out keep provisional light until the camera comes closer.
+    // Bake queue: the camera's chunk, then the core, then the rest of the 5 x 5 window. An
+    // open floor shows 30 m of carpet, so no visible chunk keeps its preview: the near ring
+    // ahead of (or beside) the last window move first, then the far ring ahead, then behind.
     let queue = [], job = null, jobChunk = null;
     function planBakes() {
       const want = [];
       const add = (cx, cz) => { const ch = chunk(cx, cz); if (!ch.baked && !want.includes(ch)) want.push(ch); };
       add(windowState.wcx, windowState.wcz);
       for (let cz = 0; cz < 2; cz++) for (let cx = 0; cx < 3; cx++) if (inWindow(cx, cz)) add(cx, cz);
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) add(windowState.wcx + dx, windowState.wcz + dz);
+      const fx = windowState.wdx, fz = windowState.wdz, ring = [];
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (!dx && !dz) continue;
+        const behind = dx * fx + dz * fz < 0 ? 2 : 0;
+        ring.push([Math.max(Math.abs(dx), Math.abs(dz)) + behind + (dx * dx + dz * dz) / 100, dx, dz]);
+      }
+      ring.sort((a, b) => a[0] - b[0]);
+      for (const [, dx, dz] of ring) add(windowState.wcx + dx, windowState.wcz + dz);
       queue = want;
       if (jobChunk && !queue.includes(jobChunk)) { job = null; jobChunk = null; }
     }

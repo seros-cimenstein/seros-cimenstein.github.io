@@ -29,7 +29,8 @@
     // Window centre chunk and origin cell. Until the first focus() the origin is far away, so
     // isSolid() answers from the chunk store instead of an empty window.
     // Readers outside this layer use the live origin and version before tracing.
-    const windowState = { wcx: 1e9, wcz: 1e9, wox: -1e9, woz: -1e9, wVersion: 0 };
+    // wdx/wdz: the sign of the last window move, so bakes can start ahead of the walk.
+    const windowState = { wcx: 1e9, wcz: 1e9, wox: -1e9, woz: -1e9, wVersion: 0, wdx: 0, wdz: 0 };
     let pendingCentre = null;
     const inWindow = (cx, cz) => Math.abs(cx - windowState.wcx) <= 2 && Math.abs(cz - windowState.wcz) <= 2;
 
@@ -157,6 +158,7 @@
       const ox = windowState.wcx, oz = windowState.wcz, hadWindow = ox !== 1e9;
       const dx = cx - ox, dz = cz - oz;
       windowState.wcx = cx; windowState.wcz = cz; windowState.wox = (cx - 2) * CS; windowState.woz = (cz - 2) * CS;
+      windowState.wdx = hadWindow ? Math.sign(dx) : 0; windowState.wdz = hadWindow ? Math.sign(dz) : 0;
       // Any jump the store can serve as a translation is a true shift: the flat arrays move by
       // (dx, dz) chunks in one copyWithin pass and only the new strips are copied, so a 2-chunk
       // entry jump costs 2 x 5 chunks instead of a 25-chunk rebuild. Beyond the prewarmed ring
