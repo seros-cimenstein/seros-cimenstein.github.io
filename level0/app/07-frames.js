@@ -215,8 +215,10 @@
       if (recent.length > 3) recent.shift();
       setText(perfOut, 'moving ' + state.fast.w + '×' + state.fast.h + ' · ' + ms.toFixed(1) + ' ms' + (path === 'fast' ? '' : ' · per-pixel'));
       syncHud();
-      // If even the smallest frames are too slow, walking would stutter: switch to Still.
-      if (state.mode === 'world' && fastScale <= 0.181 && ms > 45) {
+      // If even the smallest frames are too slow, the scrolled tour would stutter: switch to Still.
+      // Never during free roam: the player chose to walk, and a slow phone still walks at the
+      // smallest frame, while Still mode ends roam and hides the Roam button.
+      if (state.mode === 'world' && !state.roam && fastScale <= 0.181 && ms > 45) {
         if (++slowFrames >= 3) {
           setMode('still', false);
           notice('Walking was too slow on this device, so the site switched to Still mode. The Walk button switches back.');
@@ -231,7 +233,7 @@
       // Build the 5 x 5 window for the still's camera *here*: a still is shown at the tour and
       // on idle, so the window is ready before free roam and the first entry focus is a shift
       // or a no-op instead of a 25-chunk build inside the walk-in frame.
-      if (L.focus(cam.eye[0], cam.eye[2])) pumpBake();
+      if (L.focus(cam.eye[0], cam.eye[2], cam.eye[1])) pumpBake();
       projectPanels();
       syncHud();
       const M = Float64Array.from(L.R);
@@ -283,7 +285,7 @@
         if (!state.visible) return;
         const r = L.bakeStep(8);
         if (r & 2) {
-          if (!state.baked && L.baked(cam.eye[0], cam.eye[2])) {
+          if (!state.baked && L.baked(cam.eye[0], cam.eye[2], cam.eye[1])) {
             state.baked = true;
             drawStill();
             if (S.firstStill) S.firstStill();

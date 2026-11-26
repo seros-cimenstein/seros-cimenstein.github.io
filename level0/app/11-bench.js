@@ -39,7 +39,7 @@
       };
       const note = (t, t0) => { const ms = performance.now() - t0; t.last = ms; t.total += ms; t.n++; };
       const focus0 = L.focus, refresh0 = L.refresh, bake0 = L.bakeStep, project0 = S.projectPanels;
-      L.focus = (x, z) => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), moved = focus0(x, z); if (moved) { note(timings.focus, t0); if (state.Q) timings.focus.plans += state.Q.planBuilds() - p0; } return moved; };
+      L.focus = (x, z, ey) => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), moved = focus0(x, z, ey); if (moved) { note(timings.focus, t0); if (state.Q) timings.focus.plans += state.Q.planBuilds() - p0; } return moved; };
       L.refresh = () => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), r = refresh0(); note(timings.refresh, t0); if (state.Q) timings.refresh.plans += state.Q.planBuilds() - p0; return r; };
       L.bakeStep = (ms) => {
         const t0 = performance.now(), r = bake0(ms);
@@ -63,11 +63,17 @@
       window.__l0 = {
         poses: () => state.stops.map(stopPose),
         // The live body, for the movement tests: position, eye, floor plane under it,
-        // headroom over it and whether it is falling.
-        roam: () => state.roam && {
-          x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch, vy: state.roam.vy,
-          floor: L.floorAt(state.roam.x, state.roam.z), ceil: L.ceilAt(state.roam.x, state.roam.z),
-          headroom: L.heightAt(state.roam.x, state.roam.z), grade: L.floorSlope(state.roam.x, state.roam.z),
+        // headroom over it, whether it is in the air and how far it is crouched.
+        roam: () => {
+          if (!state.roam) return null;
+          const feet = state.roam.ey - state.roam.eyeH;
+          const sup = L.supportAt(state.roam.x, state.roam.z, feet);
+          return {
+            x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch, vy: state.roam.vy,
+            feet, eyeH: state.roam.eyeH, crouch: state.roam.crouch, air: state.roam.air,
+            storey: sup.storey, floor: sup.floorY, ceil: sup.ceilY,
+            headroom: sup.ceilY - sup.floorY, grade: sup.slope,
+          };
         },
         stopScroll: (i, within) => (state.stops[i] ? stopScroll(state.stops[i], within) : null),
         prewarm: () => ({ built: L.prewarmStats(), lights: L.lightStats ? L.lightStats() : null, windows: L.windowStats ? L.windowStats() : null, planMisses: prewarmStats.misses, queued: state.prewarmQ.length, toBake: state.prebakeQ.length }),

@@ -48,6 +48,7 @@
         'level0/render/01-chunks.js', 'level0/render/02-deep-plan.js', 'level0/render/03-store.js', 'level0/render/04-window.js', 'level0/render/06-queries.js', 'level0/render/07-lighting.js', 'level0/render/08-textures.js', 'level0/render/09-tone.js', 'level0/render/10-raycaster.js', 'level0/render/render.js',
         'level0/feel/audio.js',
         'shared/gait.js',
+        'level0/feel/body.js',
         'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/world.js',
         'page/app.js'
       ].forEach(function (f) {
@@ -373,11 +374,12 @@
   <a class="dock-cv" href="Seref_Cimen_CV.pdf" type="application/pdf">CV · PDF</a>
 </nav>
 
-<div class="dpad" id="dpad" role="group" aria-label="Free roam movement" hidden>
-  <button type="button" data-key="KeyW" aria-label="Forward">↑</button>
-  <button type="button" data-key="KeyA" aria-label="Step left">←</button>
-  <button type="button" data-key="KeyS" aria-label="Back">↓</button>
-  <button type="button" data-key="KeyD" aria-label="Step right">→</button>
+<div class="touch-pad" id="touch-pad" hidden>
+  <div class="stick" aria-hidden="true"><span class="stick-knob"></span></div>
+  <div class="touch-acts" role="group" aria-label="Free roam actions">
+    <button type="button" data-touch="crouch" aria-pressed="false">Crouch</button>
+    <button type="button" data-touch="jump">Jump</button>
+  </div>
 </div>
 
 <section class="field-recorder" id="field-recorder" aria-label="Field recorder" hidden>

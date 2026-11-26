@@ -18,6 +18,7 @@ function engineList(root = ROOT) {
     ...parts(root, 'level0/render'),
     'level0/feel/audio.js',
     'shared/gait.js',
+    'level0/feel/body.js',
     ...parts(root, 'level0/app'),
     'page/app.js',
   ];

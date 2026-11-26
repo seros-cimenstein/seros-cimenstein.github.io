@@ -711,7 +711,7 @@ html.roaming.roam-hud .rchip { display: block; }
 
 /* ---- Walk mode panels ---- */
 html.world main { max-width: none; margin: 0; padding: 0; position: relative; z-index: 1; pointer-events: none; }
-html.world .dock { grid-template-columns: 1fr 1fr 1fr 1fr 1.2fr; }
+html.world .dock, html.still .dock { grid-template-columns: 1fr 1fr 1fr 1fr 1.2fr; }
 html.world .level0, html.world .ident, html.world .cards, html.world .board { display: block; }
 html.world .room { margin: 0; position: static; isolation: auto; }
 html.world .room::before { display: none; }
@@ -747,7 +747,7 @@ html.world .card, html.world .pinned, html.world .memo { box-shadow: 0 2px 3px r
 html.world .walk-hint { margin-top: 12px; }
 
 /* ---- Still mode: the page over a rendered still of the section in view ---- */
-html.still .walk-hint, html.still .rchip, html.still .dock-roam, html.still .roam-btn { display: none; }
+html.still .walk-hint, html.still .rchip { display: none; }
 html.still main { position: relative; z-index: 1; }
 /* Still mode lays the page over the render, where the name would cross the ceiling:
    Clark's lettering goes on an offcut of the same wallpaper, pinned up. */
@@ -782,26 +782,48 @@ html.world:not(.scene-ready) body::after {
 /* ---- Free roam ---- */
 .kb-only { display: none; }
 @media (hover: hover) and (pointer: fine) { .kb-only { display: inline; } }
-.dpad {
-  position: fixed; z-index: 26; right: calc(10px + var(--safe-r)); bottom: calc(66px + var(--safe-b));
-  display: grid; grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(2, 48px); gap: 4px;
+/* Touch roam (09-roam.js): the pad covers the room so no swipe scrolls the page. Left half:
+   a floating stick under the thumb; right half: drag to look; Jump and Crouch by the right
+   thumb. Below the R chip, dock, recorder and roam bar, so those still take taps. */
+.touch-pad {
+  --pad-b: calc(24px + var(--safe-b));
+  position: fixed; inset: 0; z-index: 14; touch-action: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
-.dpad button {
-  min-width: 48px; min-height: 48px; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none;
-  font: 800 20px/1 var(--sans); color: var(--plaque-fg); background: rgba(44, 42, 36, 0.88);
-  border: 2px solid var(--frame); border-radius: 4px; cursor: pointer;
+.touch-pad[hidden] { display: none; }
+@media (max-width: 759px) { .touch-pad { --pad-b: calc(66px + var(--safe-b)); } }
+.stick {
+  position: absolute; left: calc(28px + var(--safe-l)); bottom: calc(var(--pad-b) + 18px);
+  width: 104px; height: 104px; box-sizing: border-box; pointer-events: none;
+  border: 2px solid rgba(235, 232, 210, 0.3); border-radius: 50%; background: rgba(24, 22, 17, 0.16);
+  display: grid; place-items: center; opacity: 0.5; transition: opacity 0.15s ease;
 }
-.dpad button:active { background: #4a463c; }
-.dpad [data-key="KeyW"] { grid-column: 2; grid-row: 1; }
-.dpad [data-key="KeyA"] { grid-column: 1; grid-row: 2; }
-.dpad [data-key="KeyS"] { grid-column: 2; grid-row: 2; }
-.dpad [data-key="KeyD"] { grid-column: 3; grid-row: 2; }
+.stick.active { bottom: auto; opacity: 1; transition: none; }
+.stick-knob {
+  width: 46px; height: 46px; border-radius: 50%;
+  background: rgba(235, 232, 210, 0.5); border: 1px solid rgba(235, 232, 210, 0.7);
+}
+.stick.run .stick-knob { background: rgba(232, 197, 71, 0.85); border-color: #e8c547; }
+.touch-acts {
+  position: absolute; right: calc(22px + var(--safe-r)); bottom: calc(var(--pad-b) + 18px);
+  display: flex; align-items: flex-end; gap: 14px;
+}
+.touch-acts button {
+  width: 74px; height: 74px; padding: 0; border-radius: 50%; touch-action: none; cursor: pointer;
+  font: 700 12px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.04em;
+  color: #ebe8d2; background: rgba(24, 22, 17, 0.5); border: 1px solid rgba(235, 232, 210, 0.4);
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-acts [data-touch="crouch"] { width: 60px; height: 60px; margin-bottom: 40px; font-size: 11px; }
+.touch-acts button:active { background: rgba(74, 70, 60, 0.75); }
+.touch-acts [aria-pressed="true"] { color: #1e1e1c; background: rgba(232, 197, 71, 0.92); border-color: #e8c547; }
 html.roaming .walk-hint { visibility: hidden; }
-html.roaming:not(.roam-hud) .ceiling { display: none; }
+/* Hidden, not removed: taking the sticky ceiling out of the flow would shift the scroll, and a scroll leaves free roam. */
+html.roaming:not(.roam-hud) .ceiling { visibility: hidden; }
 html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
 @media (max-width: 759px) {
-  /* Leave the touch movement controls below the R sheet only during roam. */
-  html.roaming .rchip { bottom: calc(174px + var(--safe-b)); }
+  /* Leave the touch stick below the R sheet only during roam. */
+  html.roaming .rchip { bottom: calc(200px + var(--safe-b)); }
 }
 
 .cam-overlay[hidden], .roam-bar[hidden] { display: none; }
@@ -832,9 +854,12 @@ html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
   max-width: min(520px, calc(100vw - 52px));
   font: 600 13px/1.3 var(--mono); color: rgba(240, 240, 230, .85); text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
 }
-@media (max-width: 759px) {
-  /* The d-pad reaches 166px from the bottom, before the safe-area inset. */
-  .cam-caption { bottom: calc(176px + var(--safe-b)); }
+@media (pointer: coarse) {
+  /* Above the touch stick and buttons (about 140px over the dock or the screen edge). */
+  .cam-caption { bottom: calc(170px + var(--safe-b)); }
+}
+@media (pointer: coarse) and (max-width: 759px) {
+  .cam-caption { bottom: calc(212px + var(--safe-b)); }
 }
 
 .roam-bar {

@@ -21,15 +21,18 @@ function check(name, ok, detail) {
 }
 
 // Runs frames through one gait. speed(t) is the forward speed in m/s at time t; each frame
-// records the outputs, whether a footfall landed, and the distance walked so far.
-function run(g, seconds, { speed = () => 0, lat = () => 0, fast = false, motion = true, impact = () => 0, dt = DT, t0 = 0 } = {}) {
-  const i = { dt, moved: 0, fwd: 0, lat: 0, run: fast, impact: 0, motion, aspect: ASPECT };
+// records the outputs, whether a footfall landed, and the distance walked so far. air(t) and
+// jump(t, k) feed the airborne flag and the take-off frame, crouch the crouch amount.
+function run(g, seconds, { speed = () => 0, lat = () => 0, fast = false, motion = true, impact = () => 0, dt = DT, t0 = 0,
+  air = () => false, jump = () => false, crouch = 0 } = {}) {
+  const i = { dt, moved: 0, fwd: 0, lat: 0, run: fast, impact: 0, motion, aspect: ASPECT, air: false, jump: false, crouch };
   const rows = [];
   let dist = 0;
   const n = Math.round(seconds / dt);
   for (let k = 0; k < n; k++) {
     const t = t0 + k * dt, v = speed(t), l = lat(t);
     i.fwd = v; i.lat = l; i.moved = Math.hypot(v, l) * dt; i.impact = impact(t, k);
+    i.air = air(t); i.jump = jump(t, k);
     dist += i.moved;
     const o = Gait.step(g, i);
     rows.push({ t, dist, step: o.step, dy: o.dy, side: o.side, yaw: o.yaw, roll: o.roll, nod: o.nod, zoom: o.zoom, settled: Gait.settled(g) });
@@ -125,5 +128,48 @@ for (const dt of [0.1, 0.001, 0]) {
 }
 check('finite at dt 0.1, 0.001 and 0; identity at dt 0', finite);
 
-console.log(`PASS ${passes}/9`);
-if (passes !== 9) process.exitCode = 1;
+// Per-stride depth of the bob (dy peak to peak between successive footfalls), after the first second.
+function strideDepths(rows) {
+  const at = rows.map((r, i) => (r.step && r.t >= 1 ? i : -1)).filter((i) => i >= 0), out = [];
+  for (let n = 1; n < at.length; n++) out.push(p2p(rows.slice(at[n - 1], at[n] + 1), 'dy'));
+  return out;
+}
+const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+
+// 10. No two strides alike, but all of them one walker's.
+const d10 = strideDepths(run(Gait.create(7), 20, { speed: () => 1.6 }));
+const m10 = mean(d10), cv10 = Math.sqrt(mean(d10.map((v) => (v - m10) ** 2))) / m10;
+const step10 = mean(d10.slice(1).map((v, i) => Math.abs(v - d10[i])));
+const worst10 = Math.max(...d10.map((v) => Math.abs(v / m10 - 1)));
+check('every stride its own: bob depth varies stride to stride, within one walker',
+  cv10 >= 0.04 && step10 >= 1e-3 && worst10 <= 0.4,
+  `${d10.length} strides, mean ${(m10 * 100).toFixed(2)} cm, spread ${(cv10 * 100).toFixed(1)} %, worst ${(worst10 * 100).toFixed(0)} %, stride to stride ${(step10 * 1000).toFixed(1)} mm`);
+
+// 11. Each body is its own walker; one seed replays exactly.
+const wa = strideDepths(run(Gait.create(1), 10, { speed: () => 1.6 }));
+const wb = strideDepths(run(Gait.create(2), 10, { speed: () => 1.6 }));
+const wa2 = strideDepths(run(Gait.create(1), 10, { speed: () => 1.6 }));
+const apart = mean(wa.map((v, i) => Math.abs(v - wb[i])));
+check('two walkers move differently; one seed replays', apart > 1e-3 && wa.every((v, i) => v === wa2[i]),
+  `mean stride difference ${(apart * 1000).toFixed(1)} mm`);
+
+// 12. Jumps and landings vary: take-off at k = 60n, a 3.5 m/s landing 30 frames later.
+const r12 = run(Gait.create(11), 12.2, { jump: (t, k) => k % 60 === 0, impact: (t, k) => (k % 60 === 30 ? 3.5 : 0) });
+const lows = [];
+for (let n = 0; n < 6; n++) lows.push(Math.min(...r12.slice(n * 60 + 30, n * 60 + 60).map((r) => r.dy)));
+const lowSpread = (Math.max(...lows) - Math.min(...lows)) / Math.abs(mean(lows));
+check('landings dip a different depth each time', lowSpread >= 0.08 && lows.every((v) => v <= -0.015 && v >= -0.09),
+  `lows ${lows.map((v) => (v * 100).toFixed(1)).join(', ')} cm`);
+
+// 13. No footfalls in the air; a crouched walk bobs shallower on shorter strides.
+const r13 = run(Gait.create(), 3, { speed: () => 3.2, fast: true, air: () => true });
+const stand = run(Gait.create(5), 8, { speed: () => 1.0 });
+const crouched = run(Gait.create(5), 8, { speed: () => 1.0, crouch: 1 });
+const gapLow = mean(spacing(crouched.filter((r) => r.t >= 1)));
+const dipR = p2p(crouched.filter((r) => r.t >= 2), 'dy') / p2p(stand.filter((r) => r.t >= 2), 'dy');
+check('airborne: no steps; crouched: shallower bob, shorter stride',
+  falls(r13).length === 0 && dipR <= 0.7 && Math.abs(gapLow - 0.54) <= 0.04,
+  `crouched bob x${dipR.toFixed(2)}, stride ${gapLow.toFixed(3)} m`);
+
+console.log(`PASS ${passes}/13`);
+if (passes !== 13) process.exitCode = 1;

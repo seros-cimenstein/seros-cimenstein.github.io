@@ -40,7 +40,7 @@
       const bodyCarve = !!bodyPoint && G.guardCut > 0;
       const layout = {
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
-        fl: G.fl, flGx: G.flGx, flGz: G.flGz, relief: G.relief, wallT: SEAM_T,
+        fl: G.fl, flGx: G.flGx, flGz: G.flGz, open: G.open, relief: G.relief, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, props: G.props, connector: G.connector,
         skeleton: r.skeleton, macro: r.macro, recallTier: G.recallTier, recallLoss: r.recallLoss,
         segs: G.segs, planSegs: G.planSegs,
@@ -61,10 +61,11 @@
       const word = (n) => { mix(n); mix(n >> 8); mix(n >> 16); mix(n >> 24); };
       const plane = (v) => word(Math.round(v * 10000));
       const label = (s) => { for (let i = 0; i < s.length; i++) mix(s.charCodeAt(i)); mix(0); };
-      const { solid, ceil, ceilGx, ceilGz, fl, flGx, flGz, tint, lamp, vari, conn } = L;
+      const { solid, ceil, ceilGx, ceilGz, fl, flGx, flGz, open, tint, lamp, vari, conn } = L;
       for (let i = 0; i < NC; i++) {
         mix(solid[i]); plane(ceil[i]); plane(ceilGx[i]); plane(ceilGz[i]);
         plane(fl[i]); plane(flGx[i]); plane(flGz[i]);
+        mix(open ? open[i] : 0);
         mix(tint[i]); mix(lamp[i]); mix(vari[i]); mix(conn[i]);
       }
       word(Math.round(L.mood * 1000));
@@ -72,6 +73,7 @@
       word(L.segs.length);
       for (const s of L.segs) {
         plane(s.ax); plane(s.az); plane(s.bx); plane(s.bz);
+        if (s.y0 !== undefined) { plane(s.y0); plane(s.y1); plane(s.kx || 0); plane(s.kz || 0); }
         mix(+!!s.seam); mix(s.cells.length);
         for (const c of s.cells) mix(c);
       }

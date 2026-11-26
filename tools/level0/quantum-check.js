@@ -221,7 +221,7 @@ section('LAYOUT  definite, connected, deterministic plans');
 /* ---------- QUALITY ---------- */
 section('QUALITY  plain office plans on orthogonal canonical grammars');
 {
-  const expectedGrammars = ['open-floor', 'pillar-nave'];
+  const expectedGrammars = ['open-floor', 'pillar-nave', 'nested-chambers', 'baffle-pinch', 'twin-lanes', 'column-thicket'];
   const recallTiers = ['clear', 'shifted-plan', 'shifted-light'];
   const grammars = new Set();
   const hashes = new Set();
@@ -273,14 +273,19 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         // Relief keeps off the two outer rings of cells, so every seam meets floor 0 under 2.6 m
         // on both sides, openings included (no headers). Inside, every cell corner keeps 2.05 m
         // of headroom and no floor is steeper than a walkable ramp; a stair's plane (walked and
-        // drawn in whole risers) may pitch up to 0.6.
+        // drawn in whole risers) may pitch up to 0.6. The one exception is a stair climbing into
+        // the ceiling (stairs-ceiling): its choked top cells, outside a connector, are void to the
+        // reachability proof (an intentional dead end) and keep at least 0.55 m over the tread.
         for (let i = 0; i < 256; i++) {
           const x = i % 16, z = (i / 16) | 0, inner = x >= 2 && x < 14 && z >= 2 && z < 14;
           if (!inner && (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceilGx[i] || L.ceilGz[i] || L.ceil[i] !== 2.6)) planeBad++;
-          if (Math.hypot(L.flGx[i], L.flGz[i]) > (L.vari[i] === Arch.level0.STAIR ? 0.6 : 0.3)) gradeBad++;
+          const maxGrade = L.vari[i] === Arch.level0.CHUTE ? 0.75 : L.vari[i] === Arch.level0.STAIR ? 0.6 : 0.3;
+          const deadStair = !L.connector && L.voidCells && L.voidCells[i] && L.vari[i] === Arch.level0.STAIR;
+          const minHead = L.vari[i] === Arch.level0.CHUTE ? 1.40 : deadStair ? 0.55 : 2.05;
+          if (Math.hypot(L.flGx[i], L.flGz[i]) > maxGrade) gradeBad++;
           for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
             const room = L.ceil[i] + dx * L.ceilGx[i] + dz * L.ceilGz[i] - (L.fl[i] + dx * L.flGx[i] + dz * L.flGz[i]);
-            if (room < 2.05 - 1e-9) { headBad++; break; }
+            if (room < minHead - 1e-9) { headBad++; break; }
           }
           if (k === 0 && (L.fl[i] || L.flGx[i] || L.flGz[i] || L.ceil[i] !== 2.6 || L.ceilGx[i] || L.ceilGz[i])) reliefCells++;
         }
@@ -305,12 +310,12 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
   ok('at least 95% of measured vertical wall length is axis-aligned', axis >= 0.95,
     `${(100 * axis).toFixed(1)}% over ${plans} layouts`);
   ok('seams meet flat floor under 2.6 m; relief stays inside the module', planeBad === 0, `${planeBad} off-plane edge cells`);
-  ok('every cell corner keeps 2.05 m of headroom and no floor is steeper than 0.3 (a stair 0.6)', headBad === 0 && gradeBad === 0,
+  ok('every cell corner keeps 2.05 m of headroom (a dead-end stair top 0.55 m) and no floor is steeper than 0.3 (a stair 0.6)', headBad === 0 && gradeBad === 0,
     `${headBad} low cells, ${gradeBad} steep cells`);
   ok('every layout of a region stands on the same relief', placeBad === 0, `${placeBad} regions differ`);
   {
-    // No repetition: every kind (four connectors, two rooms) occurs, none dominates, and most
-    // modules stay plain open floor.
+    // No repetition: every kind (eight connectors, eight single-storey features) occurs, none
+    // dominates, and most modules stay plain open floor.
     const total = [...reliefKinds.values()].reduce((a, n) => a + n, 0), top = Math.max(...reliefKinds.values());
     const flatShare = flatFloors / modules;
     ok('relief is varied and sparing: every kind occurs, none over 40%, 60-90% of modules plain',
@@ -318,7 +323,7 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
       `${reliefKinds.size} kinds (${[...reliefKinds].map(([k, n]) => k + ' ' + n).join(', ')}), top ${(100 * top / total).toFixed(0)}%, ${(100 * flatShare).toFixed(0)}% plain over ${modules} modules`);
   }
   ok('every cell stays within its 24-face budget', budgetBad === 0, `max ${maxFaces}/cell, ${budgetBad} bad plans`);
-  ok('both grammars occur, every plan has rooms, and only the warm deep tints are used',
+  ok('all six grammars occur, every plan has rooms, and only the warm deep tints are used',
     roomBad === 0 && tintBad === 0 && expectedGrammars.every((a) => grammars.has(a)),
     `${grammars.size} grammars, ${roomBad} roomless plans, ${tintBad} plans with a wrong tint`);
   ok('each region remembers one grammar across its three tiers and six hashes', memoryBad === 0,
@@ -356,8 +361,9 @@ section('TEMP  heat is a documented, deterministic, physical dial');
     return [flip / N, ent / N];
   };
   const N = QUICK ? 40 : 120;
-  const c5 = rate(1, 5000, N), h5 = rate(2.5, 5000, N);
-  const c2 = rate(1, 2000, N), h2 = rate(2.5, 2000, N);
+  const T = Q.DEFAULTS.temperature;
+  const c5 = rate(1, 5000, N), h5 = rate(T, 5000, N);
+  const c2 = rate(1, 2000, N), h2 = rate(T, 2000, N);
   ok('the default heat re-collapses more often and is more mixed than the cold model',
     h5[0] > c5[0] + 0.1 && h5[1] > c5[1] + 0.1 && h2[0] > c2[0],
     '5 s: flips ' + (c5[0] * 100).toFixed(0) + '% -> ' + (h5[0] * 100).toFixed(0) + '%, entropy ' +
@@ -461,17 +467,25 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
   // Collision: a body 0.12 m from a wall's open side is pushed out to its radius. Two of a slab's
   // four faces have (-dz, dx) pointing into the slab, so the open side is found by ray parity
   // against the full-height faces running along z.
-  const plan = sys.layout('9,8');
-  const inSlab = (px, pz) => plan.segs.reduce((n, f) => n + (f.ax === f.bx && f.ax < px && (f.y0 === undefined || f.y0 === -1) &&
+  let tcx = 9, tcz = 8, plan = sys.layout('9,8');
+  let fullSegs = plan && !plan.connector ? plan.segs.filter((f) => f.y0 === undefined || f.y0 === -1) : [];
+  if (fullSegs.length < 4) {
+    for (let cz = 7; cz <= 9 && fullSegs.length < 4; cz++) for (let cx = 8; cx <= 10 && fullSegs.length < 4; cx++) {
+      const p = sys.layout(cx + ',' + cz);
+      const fs = p && !p.connector ? p.segs.filter((f) => f.y0 === undefined || f.y0 === -1) : [];
+      if (fs.length >= 4) { tcx = cx; tcz = cz; plan = p; fullSegs = fs; }
+    }
+  }
+  const inSlab = (px, pz) => fullSegs.reduce((n, f) => n + (f.ax === f.bx && f.ax < px &&
     pz >= Math.min(f.az, f.bz) && pz < Math.max(f.az, f.bz)), 0) % 2 === 1;
   let pushed = 0, pushes = 0, stillIn = 0;
-  for (const s of plan.segs.slice(0, 12)) {
+  for (const s of fullSegs.slice(0, 12)) {
     const mx = (s.ax + s.bx) / 2, mz = (s.az + s.bz) / 2;
     const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz) || 1;
     const side = inSlab(mx - dz / len * 0.12, mz + dx / len * 0.12) ? -1 : 1;
     const nx = -side * dz / len, nz = side * dx / len;
-    const q = L.segPush(9 * 16 + mx + nx * 0.12, 8 * 16 + mz + nz * 0.12, 0.3);
-    const d = Math.hypot(q[0] - (9 * 16 + mx), q[1] - (8 * 16 + mz));
+    const q = L.segPush(tcx * 16 + mx + nx * 0.12, tcz * 16 + mz + nz * 0.12, 0.3);
+    const d = Math.hypot(q[0] - (tcx * 16 + mx), q[1] - (tcz * 16 + mz));
     pushes++;
     if (d >= 0.28) pushed++;
     if (q[2]) stillIn++;
@@ -480,8 +494,8 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
     pushed + '/' + pushes + ' pushed clear, ' + stillIn + ' overlaps handed back');
   // Visibility: a sight line through a wall is blocked, one inside the room is not.
   let blocked = 0, open = 0, tries = 0;
-  for (const s of plan.segs.slice(0, 12)) {
-    const mx = 9 * 16 + (s.ax + s.bx) / 2, mz = 8 * 16 + (s.az + s.bz) / 2;
+  for (const s of fullSegs.slice(0, 12)) {
+    const mx = tcx * 16 + (s.ax + s.bx) / 2, mz = tcz * 16 + (s.az + s.bz) / 2;
     const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz) || 1;
     const nx = -dz / len, nz = dx / len;
     const ax = mx + nx * 1.2, az = mz + nz * 1.2, bx = mx - nx * 1.2, bz = mz - nz * 1.2;
@@ -492,8 +506,8 @@ section('GEOM  thin walls reach collision, visibility and the renderer');
   ok('visible3 sees through the room but not through a contour wall', tries > 0 && blocked >= tries - 1,
     blocked + '/' + tries + ' blocked, ' + open + '/' + tries + ' short sight lines clear');
   let segBlocked = 0, segTry = 0;
-  for (const s of plan.segs.slice(0, 12)) {
-    const mx = 9 * 16 + (s.ax + s.bx) / 2, mz = 8 * 16 + (s.az + s.bz) / 2;
+  for (const s of fullSegs.slice(0, 12)) {
+    const mx = tcx * 16 + (s.ax + s.bx) / 2, mz = tcz * 16 + (s.az + s.bz) / 2;
     const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz) || 1;
     const nx = -dz / len, nz = dx / len;
     segTry++;
@@ -567,13 +581,15 @@ section('BOUNDARY  every clipped face is owned and every plan is complete');
         const L = sys.layout(r.id);
         for (const s of L.segs) {
           faces++;
-          if (!(s.len > 0) || s.y0 !== undefined) invalid++;
+          const bounded = s.y0 !== undefined;
+          const cap = bounded && s.y0 === s.y1;
+          if (!(s.len > 0) || (bounded && !(s.y1 >= s.y0))) invalid++;
           const x0 = Math.min(s.ax, s.bx), x1 = Math.max(s.ax, s.bx), z0 = Math.min(s.az, s.bz), z1 = Math.max(s.az, s.bz);
           const x = Math.floor((x0 + x1) / 2), z = Math.floor((z0 + z1) / 2);
           if (x < 0 || z < 0 || x >= 16 || z >= 16 || s.cells.length !== 1 || s.cells[0] !== z * 16 + x ||
             x0 < x - 1e-9 || x1 > x + 1 + 1e-9 || z0 < z - 1e-9 || z1 > z + 1 + 1e-9) attribution++;
-          // A vertical face must sit off the DDA grid plane.
-          if (x0 === x1 && Number.isInteger(x0) || z0 === z1 && Number.isInteger(z0)) edgeAligned++;
+          // A vertical face must sit off the DDA grid plane (horizontal slab caps span their cell).
+          if (!cap && (x0 === x1 && Number.isInteger(x0) || z0 === z1 && Number.isInteger(z0))) edgeAligned++;
         }
         if (L.wallLen < minWall) { minWall = L.wallLen; minWallAt = `${seed} ${cx},${cz} k${k}`; }
       }

@@ -4,7 +4,7 @@
   function install(S) {
     const state = S.st;
     const {
-      root, canvas, $, modeBtn, autoBtn, resetBtn, sliders, panels, camGrain, motionQuery, reducedMotion,
+      root, canvas, $, modeBtn, autoBtn, resetBtn, sliders, panels, camGrain, motionQuery, reducedMotion, touchPad,
       clamp, segmentAt, stopScroll, look, roamFx, resizeTarget, pumpBake, scheduleStill, requestFrame, setMode,
       relayout, syncFlicker, stopFlicker, roamMoving, keyStep, turn, buildGrain, exitRoam, setAuto,
       scheduleStillScan,
@@ -23,8 +23,10 @@
       }
       if (state.mode !== 'world') return;
       if (state.auto) setAuto(false);
-      // Scrolling during free roam means "take me back to the tour".
-      if (state.roam) { exitRoam(false); return; }
+      // Scrolling during free roam means "take me back to the tour". With the touch pad up no
+      // finger can scroll (it covers the screen, touch-action: none), so a scroll then is the
+      // browser's toolbar or a relayout, not the player: stay in roam.
+      if (state.roam) { if (touchPad.hidden) exitRoam(false); return; }
       requestFrame();
     }, { passive: true });
 

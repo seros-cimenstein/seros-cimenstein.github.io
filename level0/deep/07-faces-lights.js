@@ -15,12 +15,16 @@
     // the same quantisation on either side, while a face along a grid line is nudged: towards
     // its front (dir, -1 or 1) inside the chunk, so the cell it is seen from holds it and the
     // tracers meet it with that cell's floor and ceiling, not the one behind the wall.
+    // A face's own ends meet the slab's faces across it, nudged the same way (the low one
+    // back, the high one forward): a low end on a grid line starts 0.5 mm before the line, or
+    // the corner keeps a 1 mm slit a grazing ray slips through.
     function emitChord(list, ax, az, bx, bz, flags, flushEnds = false, dir = 0) {
       const vertical = ax === bx, c = vertical ? ax : az, q = Math.round(c * 2000) / 2000;
       const p = dir && Number.isInteger(q) && q > 0 && q < CS ? q + dir * 0.0005 : snap(c);
       const lo = Math.min(vertical ? az : ax, vertical ? bz : bx);
       const hi = Math.max(vertical ? az : ax, vertical ? bz : bx);
-      let a = flushEnds ? lo : snap(lo);
+      const qLo = Math.round(lo * 2000) / 2000;
+      let a = flushEnds ? lo : dir && Number.isInteger(qLo) && qLo > 0 && qLo < CS ? qLo - 0.0005 : snap(lo);
       const end = flushEnds ? hi : snap(hi);
       while (a < end) {
         const b = Math.min(end, Math.floor(a) + 1), movingCell = Math.floor(a);
@@ -33,7 +37,7 @@
       }
     }
 
-    function makeFaces(slabs, seams) {
+    function makeFaces(slabs, seams, bounded) {
       const segs = [], planSegs = [], segN = new Uint8Array(NC);
       let maxFaces = 0, wallLen = 0, faceLen = 0, wallCells = 0;
       const face = (s) => {
@@ -67,8 +71,40 @@
         else emitChord(planSegs, (x0 + x1) / 2, z0, (x0 + x1) / 2, z1, flags);
         for (let i = from; i < planSegs.length; i++) wallLen += planSegs[i].len;
       };
+      // Bounded slabs: parapets, low walls, overlook sills and slot headers. Their horizontal caps
+      // are clipped cell by cell, so the slab reads solid from above and below; buildWalls
+      // counts them into the budget with countCaps().
+      const boundedFaces = (p) => {
+        const { x0, z0, x1, z1, y0, y1, cap } = p;
+        const flags = { thick: true, y0, y1, kx: 0, kz: 0 };
+        const group = [];
+        if (z0 >= 0.0005) emitChord(group, x0, z0, x1, z0, flags, false, -1);
+        if (z1 < CS) emitChord(group, x0, z1, x1, z1, flags, false, 1);
+        if (x0 >= 0.0005) emitChord(group, x0, z0, x0, z1, flags, false, -1);
+        if (x1 < CS) emitChord(group, x1, z0, x1, z1, flags, false, 1);
+        for (const s of group) face(s);
+        if (cap) {
+          const caps = [];
+          if (y1 < 2.59) caps.push(y1);
+          if (y0 > 0.01) caps.push(y0);
+          const sx0 = snap(x0), sx1 = snap(x1), sz0 = snap(z0), sz1 = snap(z1);
+          for (const yc of caps) {
+            for (let cz = Math.floor(sz0); cz < Math.ceil(sz1); cz++) {
+              const aZ = Math.max(sz0, cz), bZ = Math.min(sz1, cz + 1);
+              if (bZ - aZ < 1e-4) continue;
+              for (let cx = Math.floor(sx0); cx < Math.ceil(sx1); cx++) {
+                const aX = Math.max(sx0, cx), bX = Math.min(sx1, cx + 1);
+                if (bX - aX < 1e-4) continue;
+                const c = cz * CS + cx;
+                face({ ax: aX, az: aZ, bx: bX, bz: aZ, y0: yc, y1: yc, kx: 0, kz: bZ - aZ, len: bX - aX, cell: c, cells: [c], cap: true });
+              }
+            }
+          }
+        }
+      };
       for (const p of seams) slabFaces(p);
       for (const p of slabs) slabFaces(p);
+      if (bounded) for (const p of bounded) boundedFaces(p);
       if (maxFaces > FACE_SLOTS) throw new Error('quantum: structural faces exceed the cell budget');
       return { segs, planSegs, segN, maxFaces, wallLen, faceLen, wallCells };
     }
@@ -76,48 +112,86 @@
     // Troffers on the finish's pitch, switched per circuit: a patch of floor is lit, dim or dead.
     // Recall loss kills the working lamps at low-amplitude sites.
     function planLights(o) {
-      const { lamp, segN, ceil, fl, turn, r, finish, tier, rooms, amp } = o;
+      const { lamp, segN, ceil, fl, open, turn, r, finish, tier, rooms, amp } = o;
       const { cx, cz, seed, depth, macro, cluster, recallLoss } = r;
       const { pitch } = finish, shifted = tier === 'shifted-light';
-      const eligible = (i) => !segN[i] && ceil[i] - fl[i] >= 1.95;
-      const salt = 0x1a3, phase = shifted ? 0 : 2;
+      const { OPEN_UP } = Arch.level0;
+      const eligible = (i) => !segN[i] && !(open && (open[i] & OPEN_UP)) && ceil[i] - fl[i] >= 1.95;
+      const salt = 0x1a3, phase = shifted ? 1 : 2;
       const { storeyOf, STOREY_SPAN } = Arch.level0;
-      const worldX = (cx - storeyOf(cx) * STOREY_SPAN) * CS, worldZ = cz * CS;
-      const first = (origin) => ((phase - origin) % pitch + pitch) % pitch;
+      const storey = storeyOf(cx), worldX = (cx - storey * STOREY_SPAN) * CS, worldZ = cz * CS;
+      const first = (origin, step = pitch) => ((phase - origin) % step + step) % step;
       const spine = macro.role === 'spine' ? macro.spine : null;
       const vAt = (i) => turn ? i % CS : (i / CS) | 0;
       const inCorridor = (i) => spine && vAt(i) >= spine.lane && vAt(i) < spine.lane + spine.width;
       // Quiet clusters halve the thresholds but leave individual lamp failures alone.
       const scale = quietOf(cluster, depth, seed) ? 0.5 : 1;
-      const band = pace(depth), dead = band.dead * scale, dim = band.dim * scale;
-      // The lamps hang on circuits, squares two bays across on the building's world-aligned bay
-      // grid, each lit, dim or dead, so an open floor goes dark in patches and a circuit that
-      // runs on across a seam is the same on both sides of it. The core hall stays lit.
+      const band = pace(depth), dead = Math.min(38, (band.dead + (depth >= 4 ? 10 : 4)) * scale);
+      const dim = Math.min(54, (band.dim + (depth >= 4 ? 8 : 6)) * scale);
+      // Lamps hang on circuits two bays across on the building's world-aligned bay grid so dark
+      // dead wings stay genuinely shadowed (never washed out by lamps 3 m away):
+      //   0 normal (spaced directional light bands with shadow troughs between rows)
+      //   1 dim (failing circuits)
+      //   2 dead (dark gloom with unlit troffers)
+      //   3 manic renovated strip (tight 2 m over-lit rows with occasional paired banks)
       const bay = Arch.level0.bayOf(cluster, seed), span = 2 * bay.pitch;
       const building = hash(cluster.gx, cluster.gz, 0x1a4, seed);
+      const stripAlongX = (building & 1) === 0;
+      const circuitSalt = 0x1a5 + (shifted ? 7 : 0) + storey * 131 + (recallLoss >= 1 ? recallLoss * 29 : 0);
       const circuit = (x, z) => {
-        const k = Math.floor((cx * CS + x - bay.offset) / span), j = Math.floor((cz * CS + z - bay.offset) / span);
-        const p = macro.role === 'core' ? 100 : hash(k, j, 0x1a5 + (shifted ? 7 : 0), building) % 100;
-        return p < dead ? 2 : p < dim ? 1 : 0;
+        const k = Math.floor((worldX + x - bay.offset) / span), j = Math.floor((worldZ + z - bay.offset) / span);
+        const p = hash(k, j, circuitSalt, building) % 100;
+        if (p < dead) return 2;
+        if (p < dim) return 1;
+        if (depth >= 3 && p >= 82) return 3;
+        return 0;
       };
       const codeAt = (i) => {
         const state = circuit(i % CS + 0.5, (i / CS | 0) + 0.5);
         return state === 2 ? 2 : state === 1 ? 3 : 1;
       };
       for (const room of rooms) room.light = circuit(room.x, room.z);
-      // A single panel per lattice point; the adjacent decorative panel was not an
-      // actual emitter. The lattice continues across module boundaries.
-      for (let z = first(worldZ); z < CS; z += pitch) for (let x = first(worldX); x < CS; x += pitch) {
+      // On normal/dim deep floors, space working rows 2*pitch (6 m) across the non-strip axis
+      // (with erratic dropouts) so pools of light alternate with genuine shadow troughs — like
+      // the 2002 photo — instead of flat warehouse floodlighting.
+      const rowStepX = depth >= 3 && !stripAlongX ? pitch * 2 : pitch;
+      const rowStepZ = depth >= 3 && stripAlongX ? pitch * 2 : pitch;
+      const erratic = depth >= 3 && (hash(cx, cz, 0x1ad, seed) % 100) < 48;
+      for (let z = first(worldZ, rowStepZ); z < CS; z += rowStepZ) for (let x = first(worldX, rowStepX); x < CS; x += rowStepX) {
         const i = z * CS + x;
         if (!eligible(i) || inCorridor(i)) continue;
         const code = codeAt(i);
-        lamp[i] = code === 1 && hash(cx * CS + x, cz * CS + z, salt, seed) % 100 < finish.dead / 2 ? 2 : code;
+        const lh = hash(cx * CS + x, cz * CS + z, salt, seed) % 100;
+        if (erratic && code === 1 && lh < 30) {
+          lamp[i] = lh < 14 ? 2 : 0; // dead troffer or unlit ceiling gap
+          continue;
+        }
+        lamp[i] = code === 1 && lh < finish.dead ? 2 : code;
+      }
+      // A manic renovated circuit (state 3) packs tight 2 m rows (with occasional 1 m double-banks)
+      // on ONE narrow band, slamming blazing fluorescent glare right beside dim/dead bays.
+      if (depth >= 3) {
+        const dxStep = stripAlongX ? 2 : pitch * 2, dzStep = stripAlongX ? pitch * 2 : 2;
+        for (let z = first(worldZ, dzStep); z < CS; z += dzStep) for (let x = first(worldX, dxStep); x < CS; x += dxStep) {
+          const i = z * CS + x;
+          if (lamp[i] || !eligible(i) || inCorridor(i)) continue;
+          if (circuit(x + 0.5, z + 0.5) === 3) {
+            lamp[i] = 1;
+            const ni = stripAlongX ? (x + 1 < CS ? i + 1 : -1) : (z + 1 < CS ? i + CS : -1);
+            if (ni >= 0 && !lamp[ni] && eligible(ni) && !inCorridor(ni) &&
+              hash(cx * CS + x, cz * CS + z, 0x1ae, seed) % 100 < 22) {
+              lamp[ni] = 1;
+            }
+          }
+        }
       }
       if (spine) {
         const v = spine.lane + (spine.width >> 1);
         for (let u = first(turn ? worldZ : worldX); u < CS; u += pitch) {
           const i = turn ? u * CS + v : v * CS + u;
-          if (eligible(i)) lamp[i] = codeAt(i) === 1 ? 1 : 3;
+          if (!eligible(i)) continue;
+          const code = codeAt(i);
+          lamp[i] = code === 2 && depth < 3 ? 3 : code;
         }
       }
       for (const room of rooms) {
@@ -133,9 +207,39 @@
         }
         if (best >= 0) lamp[best] = room.light === 1 ? 3 : 1;
       }
+      // From depth 3 on, fixtures stop following the lattice in places:
+      // a large dead room (>= 20 cells) keeps, one time in three, one lone dim fixture tucked
+      // beside a wall; and ~35% of modules (every shifted-light layout) get an off-lattice fixture
+      // jammed right beside a partition wall in a lit/renovated bay.
+      if (depth >= 3) {
+        for (const room of rooms) {
+          if (room.light !== 2 || room.cells < 20) continue;
+          if (hash(cx, cz, 0x1a9 + room.ids[0], seed) % 100 >= 34) continue;
+          for (const i of room.ids) {
+            if (!eligible(i) || inCorridor(i)) continue;
+            const x = i % CS, z = (i / CS) | 0;
+            const nearWall = (x > 0 && segN[i - 1]) || (x < CS - 1 && segN[i + 1]) || (z > 0 && segN[i - CS]) || (z < CS - 1 && segN[i + CS]);
+            if (nearWall && lamp[i] === 2) { lamp[i] = 3; break; }
+          }
+        }
+        if (shifted || (hash(cx, cz, 0x1ab, seed) % 100) < 35) {
+          const start = hash(cx, cz, 0x1ac, seed) % NC;
+          for (let step = 0; step < NC; step++) {
+            const i = (start + step * 17) % NC;
+            if (lamp[i] || !eligible(i) || inCorridor(i)) continue;
+            const x = i % CS, z = (i / CS) | 0;
+            if (x < 2 || x > CS - 3 || z < 2 || z > CS - 3) continue;
+            const nearWall = segN[i - 1] || segN[i + 1] || segN[i - CS] || segN[i + CS];
+            if (!nearWall) continue;
+            const st = circuit(x + 0.5, z + 0.5);
+            if (st === 0 || st === 3) { lamp[i] = shifted ? 1 : 3; break; }
+          }
+        }
+      }
       if (recallLoss < 1) return;
+      const cutoff = Math.min(0.75, 0.22 + 0.14 * recallLoss);
       for (let i = 0; i < NC; i++) {
-        if ((lamp[i] === 1 || lamp[i] === 3) && amp[i] < 0.25) lamp[i] = 2;
+        if ((lamp[i] === 1 || lamp[i] === 3) && amp[i] < cutoff) lamp[i] = 2;
       }
     }
 

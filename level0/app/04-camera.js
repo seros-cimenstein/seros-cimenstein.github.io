@@ -67,8 +67,9 @@
     // tour and every still outside roam keep the identity.
     const shot = { lens: 0, roll: 0, zoom: 1 };
     const proj = { f: 1, ox: 0, oy: 0, a: 1, b: 0 };   // projectPanels' screen map
-    const gait = Gait.create();
-    const gaitIn = { dt: 0, moved: 0, fwd: 0, lat: 0, run: false, impact: 0, motion: false, aspect: 1 };
+    // One walker per visit: its own bob, sway, roll and heavier leg (see shared/gait.js).
+    const gait = Gait.create((Math.random() * 4294967296) >>> 0);
+    const gaitIn = { dt: 0, moved: 0, fwd: 0, lat: 0, run: false, impact: 0, motion: false, aspect: 1, air: false, jump: false, crouch: 0 };
     const roamFx = () => !bench && !reducedMotion();
     const shotCss = () => shot.roll || shot.zoom !== 1 ? 'rotate(' + shot.roll + 'deg) scale(' + shot.zoom + ')' : '';
     state.stillStop = null;   // still mode: the stop whose pose is shown
@@ -122,15 +123,15 @@
       // Observe first: a region is collapsed before the window that will show it is built, so
       // a newly entered chunk is generated once from its plan, never as a shell and then again.
       observe();
-      // Keep the renderer's 5 × 5-chunk window centred on the camera; a move queues bakes.
-      if (L.focus(cam.eye[0], cam.eye[2])) pumpBake();
+      // Keep the renderer's 5 × 5-chunk multi-storey window centred on the camera; a move queues bakes.
+      if (L.focus(cam.eye[0], cam.eye[2], cam.eye[1])) pumpBake();
       // Plans that changed while their chunk sat outside the window are copied now (the
       // focus may have just brought one in). This is per changed chunk, not a 25-chunk copy.
       syncPending();
       if (state.mode === 'world') {
         if (state.roam) {
           syncTapePosition();
-          syncField(cam.eye[0], cam.eye[2]);
+          syncField(cam.eye[0], cam.eye[2], cam.eye[1]);
         }
         prewarmNear();
       }

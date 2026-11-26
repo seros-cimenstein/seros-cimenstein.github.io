@@ -4,11 +4,12 @@
 // origin and version are only read before tracing.
 (function (root) {
   function install(S) {
-    const { CEIL, MAX_DIST, SEG_STRIDE, WW, wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz,
-      wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, WALL,
-      CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG, LAMP_TINT, TINT_LUT, FOG_RES, FOG_N,
-      FOG_LUT, VAR_CARPET, VAR_CEIL, CS } = S;
-    const { STAIR, STAIR_RISE } = S.Arch.level0;
+    const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
+      wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
+      wLight, wFloor, windowState, WALL, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
+      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS } = S;
+    const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
+    let activeLayer = wLayers[CENTER_LI];
 
     const CEIL_EVENTS = 32;   // ceiling/floor span events per column (per-cell terraces/room steps)
     // A sloped plane meets its neighbour to within float32 rounding of its gradient: a step under
@@ -55,10 +56,10 @@
     const hasWindowTint = () => wHasTint;
 
     function tintAt(x, z) {
-      if (!wHasTint) return TINT_LUT[0];
+      if (!wHasTint && !windowState.hasStack) return TINT_LUT[0];
       const ix = Math.min(WW - 1, Math.max(0, Math.floor(x)));
       const iz = Math.min(WW - 1, Math.max(0, Math.floor(z)));
-      return TINT_LUT[wTint[iz * WW + ix]] || TINT_LUT[0];
+      return TINT_LUT[activeLayer.tint[iz * WW + ix]] || TINT_LUT[0];
     }
 
     /* ---------- Rotation matrix ---------- */
@@ -153,30 +154,71 @@
               detail = foot * 128;
             }
           }
-          if (wHasProp) lit *= propShadow(hx, ey + dy * t, hz, side, dx, dz);
+          if (wHasProp || activeLayer.hasProp) lit *= propShadow(hx, ey + dy * t, hz, side, dx, dz);
         } else {
           const ix = Math.floor(hx), iz = Math.floor(hz);
           const cell = (iz >= 0 && ix >= 0 && iz < WW && ix < WW) ? iz * WW + ix : -1;
-          const vv = cell >= 0 ? wVar[cell] : 0;
+          const vv = cell >= 0 ? activeLayer.vari[cell] : 0;
           const deep = tn && tn !== TINT_LUT[0];
           if (hit === 1) {
-            lit = sampleMap(wFloor, hx, hz);
+            lit = sampleMap(activeLayer.floor, hx, hz);
             if (!deep) {
               const sn = stain[((hz * 8 | 0) & 63) * STAIN_N + ((hx * 8 | 0) & 63)];
               lit *= 1 - 0.3 * sn;
+            }
+            if (vv === STAIR && cell >= 0) {
+              // A dark line at each nosing and in the crevice at the back of each tread, so the
+              // treads read looking down. The foot of a flight has no nosing: its lowest tread
+              // runs on level with the floor below it.
+              const gx = activeLayer.flGx[cell], gz = activeLayer.flGz[cell];
+              const P = activeLayer.fl[cell] + gx * (hx - ix) + gz * (hz - iz);
+              const frac = P / STAIR_RISE - Math.floor(P / STAIR_RISE + 1e-6);
+              const lx = ix - Math.sign(gx), lz = iz - Math.sign(gz);
+              const low = lx >= 0 && lz >= 0 && lx < WW && lz < WW ? lz * WW + lx : -1;
+              const atFoot = low >= 0 && activeLayer.vari[low] !== STAIR &&
+                Math.abs(activeLayer.fl[low] - (P - frac * STAIR_RISE)) < 0.01;
+              if (frac < 0.16 && !atFoot) lit *= 0.74 + 0.26 * (frac / 0.16);
+              else if (frac > 0.84) lit *= 0.80 + 0.20 * ((1 - frac) / 0.16);
             }
             tex = CARPET.tex; mean = CARPET.mean;
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
             else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
             detail = foot * 64 / Math.max(0.15, -dy / len);
+          } else if (hit === 6) {
+            // Matte painted coping. Use the local room field, not the brightest nearby side
+            // of the wall: that pulled bright atrium light across the whole overlook sill.
+            const topCap = dy < 0;
+            const cLit = (sampleMap(activeLayer.light, hx, hz) +
+              sampleMap(activeLayer.light, hx + 0.35, hz) +
+              sampleMap(activeLayer.light, hx - 0.35, hz) +
+              sampleMap(activeLayer.light, hx, hz + 0.35) +
+              sampleMap(activeLayer.light, hx, hz - 0.35)) * 0.2;
+            lit = (topCap ? 1 : 0.72) * cLit;
+            r = WALL.mean[0]; g = WALL.mean[1]; b = WALL.mean[2];
           } else {
-            const lk = cell >= 0 && hit !== 6 ? wLamp[cell] : 0;
+            const lk = cell >= 0 ? activeLayer.lamp[cell] : 0;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
             const ax = ox < 0 ? -ox : ox, az = oz < 0 ? -oz : oz;
-            // Deep tiles pick up room bounce, not the carpet's contact shadow.
-            lit = deep ? 0.24 + 0.67 * sampleMap(wLight, hx, hz) : 0.27 + 0.5 * sampleMap(wFloor, hx, hz);
-            if (!deep && wMoodAny) { const mm = wMood[cell]; if (mm > 0) lit *= mm; }
-            if (deep && lk && ax < 0.27 && az < 0.47) {
+            // Deep tiles pick up room bounce, not the carpet's contact shadow. Above a waist-high
+            // parapet (bounded cell), sample the open room light around the parapet so it never
+            // casts an upside-down shadow bar onto the ceiling 1.6 m above it.
+            let cMap = sampleMap(activeLayer.light, hx, hz);
+            if (deep && cell >= 0 && activeLayer.bounded[cell]) {
+              cMap = Math.max(cMap,
+                sampleMap(activeLayer.light, hx + 0.35, hz),
+                sampleMap(activeLayer.light, hx - 0.35, hz),
+                sampleMap(activeLayer.light, hx, hz + 0.35),
+                sampleMap(activeLayer.light, hx, hz - 0.35));
+            }
+            lit = deep ? 0.24 + 0.67 * cMap : 0.27 + 0.5 * sampleMap(activeLayer.floor, hx, hz);
+            if (!deep && wMoodAny) { const mm = activeLayer.mood[cell]; if (mm > 0) lit *= mm; }
+            if (deep && cell >= 0 && activeLayer.ce[cell] >= CEIL + 0.45 && !(activeLayer.open[cell] & OPEN_UP)) {
+              // Missing acoustic ceiling tile exposing the dark overhead structural plenum.
+              const jp = ((hx * 1.25) % 1 + 1) % 1;
+              const joist = jp < 0.08 || jp > 0.92 ? 0.68 : 1;
+              r = 0.085 * joist; g = 0.08 * joist; b = 0.068 * joist;
+              lit = 0.14 + 0.42 * cMap;
+            } else if (deep && lk && ax < 0.27 && az < 0.47) {
               const edge = Math.min(0.27 - ax, 0.47 - az);
               const facing = Math.max(0.15, dy / len);
               let e;
@@ -258,7 +300,7 @@
     // Wall data at a hit: light sampled just in front of the wall, stain, texture column.
     function wallAt(hx, hz, side, stepX, stepZ, res, i) {
       const lx = side === 0 ? hx - stepX * 0.3 : hx, lz = side === 0 ? hz : hz - stepZ * 0.3;
-      res.colLit[i] = sampleMap(wLight, lx, lz);
+      res.colLit[i] = sampleMap(activeLayer.light, lx, lz);
       res.colSn[i] = stain[((hz * 8 | 0) & 63) * STAIN_N + ((hx * 8 | 0) & 63)];
       res.colU[i] = (((side === 0 ? hz : hx) * 128) | 0) & 63;
       res.colSide[i] = side;
@@ -391,15 +433,14 @@
 
     // The default window takes the original loops without per-cell height checks.
     function renderColumns(T, eye, M, y0, y1, kf, lens = 0) {
-      // A leaning wall's intersection distance changes with every pixel row, so the column
-      // cache (one constant-t wall hit per column) cannot represent it: the bounded general
-      // intersection in the volume tracer is the only correct path for such a window.
+      activeLayer = wLayers[CENTER_LI];
       if (wHasLean) return renderVolumePixels(T, eye, M, y0, y1, kf, lens);
-      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp) return renderFlatColumns(T, eye, M, y0, y1, kf, lens);
+      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) return renderFlatColumns(T, eye, M, y0, y1, kf, lens);
       renderSpanColumns(T, eye, M, y0, y1, kf, lens);
     }
     function renderPixels(T, eye, M, y0, y1, kf, lens = 0) {
-      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
+      activeLayer = wLayers[CENTER_LI];
+      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
       renderVolumePixels(T, eye, M, y0, y1, kf, lens);
     }
 
@@ -407,9 +448,12 @@
     // edges are ceiling tile; deeper drops are wallpaper, never a smeared baseboard.
     // A wall in a stair cell has its foot (baseboard and contact shade) on the pitch line through
     // the nosings, skirt, rather than on each tread: one straight skirting board up the flight.
+    // A bounded face that starts above the floor (boundedFoot), or a wall over an open-down cell,
+    // passes skirt = -Infinity: no foot, and lit as the top of a wall, where the face under it
+    // ends, so a wall running down through a storey line keeps one tone.
     function shadeFace(out, p, px, py, rowV, vxp, hit, t, len, dy, ex, ey, ez, dx, dz, invF, litW, snW, uIdx, side, bottom, top, skirt = NaN) {
       const y = ey + dy * t, v = Math.max(0, Math.min(top - bottom, y - bottom));
-      const span = top - bottom, vf = v / span, foot = t * len * invF, yy = y - (skirt === skirt ? skirt : bottom);
+      const span = top - bottom, vf = skirt === -Infinity ? 1 : v / span, foot = t * len * invF, yy = y - (skirt === skirt ? skirt : bottom);
       const hx = ex + dx * t, hz = ez + dz * t;
       // A floor riser is carpet up to one step and a wallpapered pit wall above that.
       const edge = (hit === 4 || hit === 5) && span <= 0.35;
@@ -440,18 +484,24 @@
       }
       if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * Math.max(0, yy) / 0.35;
       // A fitting in front of the face (the ladder off its wall) shades it.
-      if (wHasProp && (hit === 3 || hit === 5)) lit *= propShadow(hx, y, hz, side, dx, dz);
-      const tn = wHasTint ? tintAt(hx, hz) : null;
+      if ((wHasProp || activeLayer.hasProp) && (hit === 3 || hit === 5)) lit *= propShadow(hx, y, hz, side, dx, dz);
+      const tn = wHasTint || windowState.hasStack ? tintAt(hx, hz) : null;
       const lR = tn ? tn[0] : LAMP_TINT[0], lG = tn ? tn[1] : LAMP_TINT[1], lB = tn ? tn[2] : LAMP_TINT[2];
       if (hit === 4) {
-        // Subdue the full return toward the ceiling's tile tone, not a stripe on each cell.
-        // The silhouette itself remains stepped.
-        const blend = edge ? 0.25 : 0.30;
-        const tile = (0.27 + 0.5 * sampleMap(wFloor, hx, hz)) * blend;
-        const face = lit * (1 - blend);
-        r = (r * face + CEILING.mean[0] * tile) * lR;
-        g = (g * face + CEILING.mean[1] * tile) * lG;
-        b = (b * face + CEILING.mean[2] * tile) * lB;
+        if (bottom >= CEIL - 0.02 && top >= CEIL + 0.45) {
+          // Dark structural plenum recess walls inside a missing ceiling tile cavity.
+          const pShade = (0.14 + 0.48 * litW) * (side === 0 ? 0.88 : 1);
+          r = 0.13 * pShade * lR; g = 0.12 * pShade * lG; b = 0.10 * pShade * lB;
+        } else {
+          // Subdue the full return toward the ceiling's tile tone, not a stripe on each cell.
+          // The silhouette itself remains stepped.
+          const blend = edge ? 0.25 : 0.30;
+          const tile = (0.27 + 0.5 * sampleMap(activeLayer.floor, hx, hz)) * blend;
+          const face = lit * (1 - blend);
+          r = (r * face + CEILING.mean[0] * tile) * lR;
+          g = (g * face + CEILING.mean[1] * tile) * lG;
+          b = (b * face + CEILING.mean[2] * tile) * lB;
+        }
       } else {
         r *= lit * lR; g *= lit * lG; b *= lit * lB;
       }
@@ -467,15 +517,81 @@
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
     }
 
-    // [hit, t, face bottom, face top, side, tangent x, tangent z, segment kind, skirting].
-    // Shared scratch, never retained by callers.
-    // hit: 0 fog, 1 floor, 2 ceiling, 3 wall, 4 the vertical soffit where the ceiling drops
-    // (bottom = far ceiling, top = near ceiling), 5 the riser where the floor rises away from
-    // the eye (bottom = near floor, top = far floor), 7 a fitting (its face in propOut).
-    // A stair cell (variant STAIR) has its floor plane taken in whole risers; a wall standing in
-    // one has its skirting on the pitch line through the nosings (the raw plane), else NaN.
-    const volumeHit = new Float64Array(9);
+    // Thick built floor-slab & ceiling-plenum cross-section (hit === 8) exposed wherever an upper
+    // floor is cut open over a lower storey (atrium rim, mezzanine edge, stairwell, floor drop):
+    // carpet lip (top 5 cm) -> solid structural slab fascia (29 cm) -> metal soffit trim (4 cm) ->
+    // recessed acoustic ceiling plenum cavity with joist rhythm (48 cm) -> ceiling grid T-bar (4 cm).
+    function shadeSlabSection(out, p, px, py, rowV, vxp, t, len, dy, ex, ey, ez, dx, dz, side, bottom, top, plenum, upperLi) {
+      const y = ey + dy * t, span = Math.max(0.05, top - bottom);
+      const h = Math.max(0, Math.min(span, y - bottom));
+      const hx = ex + dx * t, hz = ez + dz * t;
+      const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+      const lx = side === 0 ? hx - stepX * 0.3 : hx, lz = side === 0 ? hz : hz - stepZ * 0.3;
+      const loLit = sampleMap(activeLayer.light, lx, lz);
+      const upLayer = upperLi >= 0 && upperLi < STACK_N && wLayers[upperLi].loaded ? wLayers[upperLi] : null;
+      const upLit = upLayer ? sampleMap(upLayer.light, lx, lz) : loLit;
+      const blendY = Math.max(0, Math.min(1, h / span));
+      let lit = (loLit * (1 - blendY) + upLit * blendY) * (side === 0 ? 0.93 : 1);
+      const along = side === 0 ? hz : hx;
+      let r, g, b;
+      if (h > span - 0.055) {
+        // Upper carpet edge / nosing lip meeting the opening
+        const f = (h - (span - 0.055)) / 0.055;
+        r = 0.44 + 0.14 * f; g = 0.37 + 0.12 * f; b = 0.21 + 0.06 * f;
+        lit *= 0.85 + 0.15 * f;
+      } else if (h >= span - 0.34) {
+        // Thick structural slab edge / painted architectural fascia (warm cream-yellow)
+        const f = (h - (span - 0.34)) / 0.285;
+        const seam = Math.abs((along * 0.5) - Math.round(along * 0.5)) < 0.015 ? 0.93 : 1;
+        const lipShadow = f > 0.82 ? 0.78 + 0.22 * (1 - (f - 0.82) / 0.18) : 1;
+        r = 0.82 * seam; g = 0.76 * seam; b = 0.56 * seam;
+        lit *= (0.86 + 0.16 * f) * lipShadow;
+      } else if (h >= span - 0.38) {
+        // Recessed shadow-line soffit channel under the structural slab.
+        r = 0.22; g = 0.20; b = 0.17;
+        lit *= 0.72;
+      } else if (h >= 0.045) {
+        // Ceiling plenum cavity (shown where cut open) vs finished bulkhead
+        if (plenum) {
+          const f = (h - 0.045) / Math.max(0.05, span - 0.425);
+          // Subtle structural joists / hanger bays every 1.2 m inside the dark recessed plenum
+          const bay = ((along / 1.2) % 1 + 1) % 1;
+          const joist = bay < 0.09 ? 1.35 : 1.0;
+          const cavity = 0.52 + 0.35 * (1 - f);
+          r = 0.24 * joist; g = 0.22 * joist; b = 0.19 * joist;
+          lit = (0.14 + 0.58 * loLit) * cavity * (side === 0 ? 0.92 : 1);
+        } else {
+          r = 0.76; g = 0.72; b = 0.58;
+          lit *= 0.85;
+        }
+      } else {
+        // Acoustic drop-ceiling metal T-bar edge trim where lower ceiling tiles terminate
+        r = 0.68; g = 0.67; b = 0.62;
+        lit = 0.22 + 0.65 * loLit;
+      }
+      const tn = tintAt(hx, hz);
+      r *= lit * (tn ? tn[0] : LAMP_TINT[0]);
+      g *= lit * (tn ? tn[1] : LAMP_TINT[1]);
+      b *= lit * (tn ? tn[2] : LAMP_TINT[2]);
+      let fi = (t * len * FOG_RES) | 0; if (fi >= FOG_N) fi = FOG_N - 1;
+      const fog = FOG_LUT[fi], vig = vxp * rowV;
+      const fR = tn ? tn[3] : FOG[0], fG = tn ? tn[4] : FOG[1], fB = tn ? tn[5] : FOG[2];
+      r = fR + (r - fR) * fog; g = fG + (g - fG) * fog; b = fB + (b - fB) * fog;
+      const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
+      let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
+      ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
+      out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+    }
+
+    // [hit, t, face bottom, face top, side, tangent x, tangent z, segment kind, skirting, layerIdx,
+    // over a void (a wall face in an open-down cell, 1)].
+    // hit: 0 fog, 1 floor, 2 ceiling, 3 wall, 4 ceiling soffit, 5 floor riser, 7 fitting, 8 slab section.
+    const volumeHit = new Float64Array(11);
     function traceVolume(ex, ey, ez, dx, dy, dz, limit, out) {
+      if (windowState.hasStack) return traceVolumeStack(ex, ey, ez, dx, dy, dz, limit, out);
+      activeLayer = wLayers[CENTER_LI];
+      const yOff = activeLayer.yBase;
+      const eyL = ey - yOff;
       let mx = Math.floor(ex), mz = Math.floor(ez), enter = 0;
       let k = mz * WW + mx;
       let fl = wFl[k], ce = wCe[k];
@@ -485,11 +601,7 @@
       let nx = ax > 1e-12 ? (dx > 0 ? mx + 1 - ex : ex - mx) * tx : Infinity;
       let nz = az > 1e-12 ? (dz > 0 ? mz + 1 - ez : ez - mz) * tz : Infinity;
       let hit = 0, t = limit, side = 0, bottom = fl, top = ce;
-      out[5] = 0; out[6] = 0; out[7] = 0; out[8] = NaN;
-      // SURFACE CONTRACT per cell interval [enter, leave]: the cell's floor plane, its ceiling
-      // plane and its thin-wall segment are compared by distance and the nearest wins; the
-      // boundary faces at `leave` come after all three; a solid cell entered at `leave` is a wall
-      // whose visible span is the *near* cell's planes evaluated at the crossing point.
+      out[5] = 0; out[6] = 0; out[7] = 0; out[8] = NaN; out[9] = CENTER_LI; out[10] = 0;
       for (let s = 0; s < 128; s++) {
         const leave = Math.min(nx, nz, limit), kk = mz * WW + mx;
         const fgx = wHasSlope ? wFlGx[kk] : 0, fgz = wHasSlope ? wFlGz[kk] : 0;
@@ -497,31 +609,30 @@
         const stair = wVar[kk] === STAIR;
         let fT = Infinity, cT = Infinity, riser = false;
         if (stair) {
-          if (stairHit(fl, fgx, fgz, mx, mz, ex, ey, ez, dx, dy, dz, enter, Math.min(leave, limit))) { fT = stairOut[1]; riser = stairOut[0] === 5; }
-        } else if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, ey, ez, dx, dy, dz);
-        else if (dy < -1e-9) fT = (fl - ey) / dy;
-        if (cgx || cgz) cT = planeTime(ce, cgx, cgz, mx, mz, ex, ey, ez, dx, dy, dz);
-        else if (dy > 1e-9) cT = (ce - ey) / dy;
+          if (stairHit(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz, enter, Math.min(leave, limit))) { fT = stairOut[1]; riser = stairOut[0] === 5; }
+        } else if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz);
+        else if (dy < -1e-9) fT = (fl - eyL) / dy;
+        if (cgx || cgz) cT = planeTime(ce, cgx, cgz, mx, mz, ex, eyL, ez, dx, dy, dz);
+        else if (dy > 1e-9) cT = (ce - eyL) / dy;
         if (!(fT >= enter && fT < leave && fT < limit)) fT = Infinity;
         if (!(cT >= enter && cT < leave && cT < limit)) cT = Infinity;
         let planeT = Infinity, planeKind = 0;
         if (fT < Infinity && fT <= cT) { planeT = fT; planeKind = 1; }
         else if (cT < Infinity) { planeT = cT; planeKind = 2; }
-        const propT = wProp[kk] !== null && propHit(wProp[kk], mx - mx % CS, mz - mz % CS, ex, ey, ez, dx, dy, dz, enter, Math.min(leave, limit)) ? propOut[0] : Infinity;
+        const propT = wProp[kk] !== null && propHit(wProp[kk], mx - mx % CS, mz - mz % CS, ex, eyL, ez, dx, dy, dz, enter, Math.min(leave, limit)) ? propOut[0] : Infinity;
         let segT = Infinity, segKind = 0, segBot = 0, segTop2 = 0, segTx = 0, segTz = 0, segSkirt = NaN;
         const nSeg = wSegN[kk], nBounded = wBounded[kk];
         if (nSeg) {
-          // An authored cell often contains only bounded faces. Do not walk that list once
-          // for the full-height query and a second time for the bounded query.
           if (nSeg !== nBounded && segHit(mx, mz, ex, ez, dx, dz, enter, leave)) {
-            const st = segOut[0], sy2 = ey + dy * st, hx = ex + dx * st, hz = ez + dz * st;
+            const st = segOut[0], sy2 = eyL + dy * st, hx = ex + dx * st, hz = ez + dz * st;
             const P = planeH(fl, fgx, fgz, mx, mz, hx, hz), hf = stair ? tread(P) : P, hc = planeH(ce, cgx, cgz, mx, mz, hx, hz);
             if (sy2 >= hf && sy2 <= hc) { segT = st; segKind = 1; segBot = hf; segTop2 = hc; segTx = segOut[1]; segTz = segOut[2]; segSkirt = stair ? P : NaN; }
           }
-          if ((wHasLean || nBounded) && leanHit(mx, mz, ex, ey, ez, dx, dy, dz, enter, Math.min(leave, planeT)) && leanOut[0] < segT) {
+          if ((wHasLean || nBounded) && leanHit(mx, mz, ex, eyL, ez, dx, dy, dz, enter, Math.min(leave, planeT)) && leanOut[0] < segT) {
             segT = leanOut[0];
-            segKind = leanOut[2] - leanOut[1] > 1e-6 ? 2 : 3;   // 2 wall face, 3 horizontal cap
-            segBot = leanOut[1]; segTop2 = leanOut[2]; segTx = leanOut[3]; segTz = leanOut[4]; segSkirt = NaN;
+            segKind = leanOut[2] - leanOut[1] > 1e-6 ? 2 : 3;
+            segBot = leanOut[1]; segTop2 = leanOut[2]; segTx = leanOut[3]; segTz = leanOut[4];
+            segSkirt = boundedFoot(fl, fgx, fgz, stair, mx, mz, ex + dx * segT, ez + dz * segT, segBot);
           }
         }
         if (propT < planeT && propT < segT) { hit = 7; t = propT; break; }
@@ -550,7 +661,7 @@
         const ncx = wHasSlope ? wCeGx[k] : 0, ncz = wHasSlope ? wCeGz[k] : 0;
         const pFar = planeH(nfl, ngx, ngz, mx, mz, bx, bz), hFarC = planeH(nce, ncx, ncz, mx, mz, bx, bz);
         const hFarF = wVar[k] === STAIR ? treadAfter(pFar, ngx * dx + ngz * dz) : pFar;
-        const yb = ey + dy * leave;
+        const yb = eyL + dy * leave;
         if (yb >= hFarC) {
           if (yb <= hNearC && hNearC - hFarC >= SEAM) { hit = 4; t = leave; bottom = hFarC; top = hNearC; break; }
           hit = 2; t = leave; bottom = fl; top = ce; break;
@@ -560,6 +671,174 @@
           hit = 1; t = leave; bottom = fl; top = ce; break;
         }
         fl = nfl; ce = nce; enter = leave;
+      }
+      out[0] = hit; out[1] = t; out[2] = bottom; out[3] = top; out[4] = side;
+    }
+
+    // Exact multi-storey 3D volume raycaster across stacked storey layers wLayers[0..4].
+    // Rays pass vertically through OPEN_UP / OPEN_DN cutouts between stacked storeys, hit real
+    // 0.90 m cut floor slabs + plenums (hit = 8) at opening boundaries, and extend structural
+    // walls/columns continuously through open vertical spans with zero gaps.
+    function traceVolumeStack(ex, ey, ez, dx, dy, dz, limit, out) {
+      let mx = Math.floor(ex), mz = Math.floor(ez), enter = 0;
+      const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+      const ax = Math.abs(dx), az = Math.abs(dz);
+      const tx = ax > 1e-12 ? 1 / ax : Infinity, tz = az > 1e-12 ? 1 / az : Infinity;
+      let nx = ax > 1e-12 ? (dx > 0 ? mx + 1 - ex : ex - mx) * tx : Infinity;
+      let nz = az > 1e-12 ? (dz > 0 ? mz + 1 - ez : ez - mz) * tz : Infinity;
+      let hit = 0, t = limit, side = 0, bottom = 0, top = CEIL;
+      out[5] = 0; out[6] = 0; out[7] = 0; out[8] = NaN; out[9] = CENTER_LI; out[10] = 0;
+
+      // Determine starting layer index containing world height ey
+      let curLi = CENTER_LI;
+      const rawLi = Math.floor(ey / STOREY_H) - windowState.ws + CENTER_LI;
+      if (rawLi >= 0 && rawLi < STACK_N && wLayers[rawLi].loaded) curLi = rawLi;
+      // Handle sunken rooms slightly below yBase on CENTER_LI
+      if (mx >= 0 && mz >= 0 && mx < WW && mz < WW) {
+        const k0 = mz * WW + mx, cL = wLayers[CENTER_LI];
+        if (cL.loaded && ey < cL.yBase && !(cL.open[k0] & OPEN_DN)) {
+          const fl0 = cL.yBase + planeH(cL.fl[k0], cL.flGx[k0], cL.flGz[k0], mx, mz, ex, ez);
+          if (ey >= fl0 - 0.05) curLi = CENTER_LI;
+        }
+      }
+
+      for (let s = 0; s < 140; s++) {
+        const leave = Math.min(nx, nz, limit), kk = mz * WW + mx;
+        let tCur = enter;
+        let subDone = false;
+
+        // Vertical transitions inside cell (mx, mz) across stacked storeys
+        for (let vs = 0; vs < STACK_N; vs++) {
+          const L = wLayers[curLi];
+          activeLayer = L;
+          const yb = L.yBase, eyL = ey - yb;
+          const op = L.open[kk];
+          const hasOpenUp = (op & OPEN_UP) !== 0;
+          const hasOpenDn = (op & OPEN_DN) !== 0;
+          const openUp = hasOpenUp && curLi < STACK_N - 1 && wLayers[curLi + 1].loaded;
+          const openDn = hasOpenDn && curLi > 0 && wLayers[curLi - 1].loaded;
+
+          // A ray that reaches the storey boundary exactly where it leaves a cell enters the next
+          // one already on (or a rounding error past) that boundary: it passes through at once,
+          // or it would run on inside the slab and show as a lone floor pixel at the next edge.
+          let tUp = Infinity, tDn = Infinity;
+          if (openUp && dy > 1e-9) {
+            const tu = (yb + STOREY_H - ey) / dy;
+            if (tu <= tCur + 1e-9) tUp = tCur;
+            else if (tu < leave) tUp = tu;
+          }
+          if (openDn && dy < -1e-9) {
+            const td = (yb - ey) / dy;
+            if (td <= tCur + 1e-9) tDn = tCur;
+            else if (td < leave) tDn = td;
+          }
+          const subLeave = Math.min(leave, tUp, tDn);
+
+          const fl = L.fl[kk], ce = L.ce[kk];
+          const fgx = L.hasSlope ? L.flGx[kk] : 0, fgz = L.hasSlope ? L.flGz[kk] : 0;
+          const cgx = L.hasSlope ? L.ceGx[kk] : 0, cgz = L.hasSlope ? L.ceGz[kk] : 0;
+          const stair = L.vari[kk] === STAIR;
+          let fT = Infinity, cT = Infinity, riser = false, fAbyss = false, cAbyss = false;
+          if (!openDn) {
+            if (hasOpenDn) {
+              // Shaft continues below the bottommost loaded stack layer: fade into deep shaft void.
+              if (dy < -1e-9) { fT = (yb - ey) / dy; fAbyss = true; }
+            } else if (stair) {
+              if (stairHit(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz, tCur, Math.min(subLeave, limit))) { fT = stairOut[1]; riser = stairOut[0] === 5; }
+            } else if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz);
+            else if (dy < -1e-9) fT = (fl - eyL) / dy;
+          }
+          if (!openUp) {
+            if (hasOpenUp) {
+              // Shaft continues above the topmost loaded stack layer: fade into deep shaft void.
+              if (dy > 1e-9) { cT = (yb + STOREY_H - ey) / dy; cAbyss = true; }
+            } else if (cgx || cgz) cT = planeTime(ce, cgx, cgz, mx, mz, ex, eyL, ez, dx, dy, dz);
+            else if (dy > 1e-9) cT = (ce - eyL) / dy;
+          }
+          if (!(fT >= tCur - 1e-9 && fT < subLeave && fT < limit)) { fT = Infinity; fAbyss = false; }
+          if (!(cT >= tCur - 1e-9 && cT < subLeave && cT < limit)) { cT = Infinity; cAbyss = false; }
+          let planeT = Infinity, planeKind = 0, planeAbyss = false;
+          if (fT < Infinity && fT <= cT) { planeT = fT; planeKind = 1; planeAbyss = fAbyss; }
+          else if (cT < Infinity) { planeT = cT; planeKind = 2; planeAbyss = cAbyss; }
+
+          const propT = L.prop[kk] !== null && propHit(L.prop[kk], mx - mx % CS, mz - mz % CS, ex, eyL, ez, dx, dy, dz, tCur, Math.min(subLeave, limit)) ? propOut[0] : Infinity;
+          let segT = Infinity, segKind = 0, segBot = 0, segTop2 = 0, segTx = 0, segTz = 0, segSkirt = NaN;
+          const nSeg = L.segN[kk], nBounded = L.bounded[kk];
+          if (nSeg) {
+            if (nSeg !== nBounded && segHit(mx, mz, ex, ez, dx, dz, tCur, subLeave)) {
+              const st = segOut[0], sy2 = eyL + dy * st, hx = ex + dx * st, hz = ez + dz * st;
+              const P = planeH(fl, fgx, fgz, mx, mz, hx, hz);
+              const hf = hasOpenDn ? 0 : (stair ? tread(P) : P);
+              const hc = hasOpenUp ? STOREY_H : planeH(ce, cgx, cgz, mx, mz, hx, hz);
+              if (sy2 >= hf - 1e-5 && sy2 <= hc + 1e-5) { segT = st; segKind = 1; segBot = hf; segTop2 = hc; segTx = segOut[1]; segTz = segOut[2]; segSkirt = hasOpenDn ? -Infinity : stair ? P : NaN; }
+            }
+            if ((L.hasLean || nBounded) && leanHit(mx, mz, ex, eyL, ez, dx, dy, dz, tCur, Math.min(subLeave, planeT)) && leanOut[0] < segT) {
+              segT = leanOut[0];
+              segKind = leanOut[2] - leanOut[1] > 1e-6 ? 2 : 3;
+              segBot = leanOut[1]; segTop2 = leanOut[2]; segTx = leanOut[3]; segTz = leanOut[4];
+              segSkirt = hasOpenDn ? -Infinity : boundedFoot(fl, fgx, fgz, stair, mx, mz, ex + dx * segT, ez + dz * segT, segBot);
+            }
+          }
+          if (propT < planeT && propT < segT) { hit = 7; t = propT; out[9] = curLi; subDone = true; break; }
+          if (planeKind && planeT <= segT) {
+            if (planeAbyss) { hit = 9; t = planeT; bottom = fl; top = ce; out[9] = curLi; subDone = true; break; }
+            if (riser && planeKind === 1) { hit = 5; t = planeT; bottom = stairOut[2]; top = stairOut[3]; side = Math.abs(fgx) > Math.abs(fgz) ? 0 : 1; out[9] = curLi; subDone = true; break; }
+            hit = planeKind; t = planeT; bottom = fl; top = ce; out[9] = curLi; subDone = true; break;
+          }
+          if (segT !== Infinity) {
+            hit = 3; t = segT; bottom = segBot; top = segTop2;
+            side = Math.abs(segTz) > Math.abs(segTx) ? 0 : 1;
+            out[5] = segTx; out[6] = segTz; out[7] = segKind; out[8] = segSkirt; out[9] = curLi; out[10] = openDn ? 1 : 0;
+            subDone = true; break;
+          }
+          if (subLeave === tUp) { tCur = tUp; curLi++; continue; }
+          if (subLeave === tDn) { tCur = tDn; curLi--; continue; }
+          break;
+        }
+        if (subDone || leave >= limit) break;
+
+        // Horizontal cell boundary crossing at t = leave
+        const Lcur = wLayers[curLi];
+        activeLayer = Lcur;
+        const yb = Lcur.yBase, eyL = ey - yb;
+        const prevOp = Lcur.open[kk];
+        const prevOpenUp = (prevOp & OPEN_UP) !== 0;
+        const prevOpenDn = (prevOp & OPEN_DN) !== 0;
+        const bx = ex + dx * leave, bz = ez + dz * leave;
+        const pNear = planeH(Lcur.fl[kk], Lcur.flGx[kk], Lcur.flGz[kk], mx, mz, bx, bz);
+        const hNearF = prevOpenDn ? 0 : (Lcur.vari[kk] === STAIR ? treadBefore(pNear, Lcur.flGx[kk] * dx + Lcur.flGz[kk] * dz) : pNear);
+        const hNearC = prevOpenUp ? STOREY_H : planeH(Lcur.ce[kk], Lcur.ceGx[kk], Lcur.ceGz[kk], mx, mz, bx, bz);
+
+        side = nx < nz ? 0 : 1;
+        if (side === 0) { mx += stepX; nx += tx; } else { mz += stepZ; nz += tz; }
+        if (mx < 0 || mz < 0 || mx >= WW || mz >= WW || Lcur.solid[mz * WW + mx]) {
+          // A wall face over an open-down cell carries on into the storey below: it has no foot.
+          hit = 3; t = leave; bottom = hNearF; top = hNearC; out[8] = prevOpenDn ? -Infinity : Lcur.vari[kk] === STAIR ? pNear : NaN; out[9] = curLi; out[10] = prevOpenDn ? 1 : 0; break;
+        }
+        const nkk = mz * WW + mx;
+        const nOp = Lcur.open[nkk];
+        const nOpenUp = (nOp & OPEN_UP) !== 0, nOpenDn = (nOp & OPEN_DN) !== 0;
+        const pFar = planeH(Lcur.fl[nkk], Lcur.flGx[nkk], Lcur.flGz[nkk], mx, mz, bx, bz);
+        const hFarF = nOpenDn ? 0 : (Lcur.vari[nkk] === STAIR ? treadAfter(pFar, Lcur.flGx[nkk] * dx + Lcur.flGz[nkk] * dz) : pFar);
+        const hFarC = nOpenUp ? STOREY_H : planeH(Lcur.ce[nkk], Lcur.ceGx[nkk], Lcur.ceGz[nkk], mx, mz, bx, bz);
+        const yLocal = eyL + dy * leave;
+        // Into an open cell a ray exactly on the storey boundary passes on (see the tie above).
+        const tieC = nOpenUp ? 1e-6 : 0, tieF = nOpenDn ? 1e-6 : 0;
+
+        if (yLocal >= hFarC + tieC) {
+          if (prevOpenUp && !nOpenUp && yLocal <= STOREY_H + SEAM) {
+            // Leaving an open shaft into a solid slab rim: the 0.90 m slab-and-plenum section.
+            hit = 8; t = leave; bottom = hFarC; top = STOREY_H;
+            out[7] = (prevOp & OPEN_PLENUM) ? 1 : 0; out[9] = curLi; break;
+          }
+          if (yLocal <= hNearC && hNearC - hFarC >= SEAM) { hit = 4; t = leave; bottom = hFarC; top = hNearC; out[9] = curLi; break; }
+          hit = 2; t = leave; bottom = hNearF; top = hNearC; out[9] = curLi; break;
+        }
+        if (yLocal <= hFarF - tieF) {
+          if (yLocal >= hNearF && hFarF - hNearF >= SEAM) { hit = 5; t = leave; bottom = hNearF; top = hFarF; out[9] = curLi; break; }
+          hit = 1; t = leave; bottom = hNearF; top = hNearC; out[9] = curLi; break;
+        }
+        enter = leave;
       }
       out[0] = hit; out[1] = t; out[2] = bottom; out[3] = top; out[4] = side;
     }
@@ -580,6 +859,15 @@
     const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
     const treadAfter = (P, Pd) => STAIR_RISE * (Pd < 0 ? Math.ceil(P / STAIR_RISE - 1e-6) - 1 : Math.floor(P / STAIR_RISE + 1e-6));
     const treadBefore = (P, Pd) => STAIR_RISE * (Pd > 0 ? Math.ceil(P / STAIR_RISE - 1e-6) - 1 : Math.floor(P / STAIR_RISE + 1e-6));
+
+    // Where a bounded face (a low wall, a parapet, a slot's header) has its foot: on the floor in
+    // front of it, wherever its slab starts (a pit's low wall starts 0.525 m down, under the
+    // floor outside), or nowhere, -Infinity, when it starts above that floor, like the header
+    // over a slot, which takes no baseboard.
+    function boundedFoot(fl, fgx, fgz, stair, mx, mz, hx, hz, faceBottom) {
+      const P = planeH(fl, fgx, fgz, mx, mz, hx, hz);
+      return faceBottom > (stair ? tread(P) : P) + 0.02 ? -Infinity : P;
+    }
 
     // The treads of a stair cell along the ray within [lo, hi): a tread's top is a floor hit, a
     // tread rising away from the eye shows its riser. Writes [kind (1 floor, 5 riser), t, the
@@ -644,7 +932,7 @@
     function inProp(x, y, z) {
       const ix = Math.floor(x), iz = Math.floor(z);
       if (ix < 0 || iz < 0 || ix >= WW || iz >= WW) return false;
-      const list = wProp[iz * WW + ix];
+      const list = activeLayer.prop[iz * WW + ix];
       if (list === null) return false;
       const ox = ix - ix % CS, oz = iz - iz % CS, lx = x - ox, lz = z - oz;
       for (let i = 0; i < list.length; i++) {
@@ -675,16 +963,21 @@
       else if (face === 1) nz = sgn;
       else { const k = sgn / Math.sqrt(b.gx * b.gx + 1 + b.gz * b.gz); nx = -b.gx * k; ny = k; nz = -b.gz * k; }
       let lit;
-      if (ny > 0.5) lit = 0.15 + 1.05 * sampleMap(wFloor, hx, hz);
-      else if (ny < -0.5) lit = 0.45 * sampleMap(wFloor, hx, hz);
-      else lit = sampleMap(wLight, hx + nx * 0.3, hz + nz * 0.3) * (nx ? 0.86 : 1);
+      if (ny > 0.5) lit = 0.15 + 1.05 * sampleMap(activeLayer.floor, hx, hz);
+      else if (ny < -0.5) lit = 0.45 * sampleMap(activeLayer.floor, hx, hz);
+      else {
+        const front = sampleMap(activeLayer.light, hx + nx * 0.25, hz + nz * 0.25);
+        const here = sampleMap(activeLayer.light, hx, hz);
+        const back = sampleMap(activeLayer.light, hx - nx * 0.25, hz - nz * 0.25);
+        lit = Math.max(front, here * 0.85, back * 0.65) * (nx ? 0.86 : 1);
+      }
       let r, g, bl;
       if (wood) {
         const along = b.x1 - b.x0 > b.z1 - b.z0 ? hx : hz;
         const grain = 0.92 + 0.08 * Math.sin(hy * 61 + along * 7 + Math.sin(along * 23) * 1.7);
         r = 0.44 * grain; g = 0.27 * grain; bl = 0.13 * grain;
       } else { r = 0.5; g = 0.5; bl = 0.47; }
-      const tn = wHasTint ? tintAt(hx, hz) : null;
+      const tn = wHasTint || windowState.hasStack ? tintAt(hx, hz) : null;
       r *= lit * (tn ? tn[0] : LAMP_TINT[0]); g *= lit * (tn ? tn[1] : LAMP_TINT[1]); bl *= lit * (tn ? tn[2] : LAMP_TINT[2]);
       let fi = (t * len * FOG_RES) | 0; if (fi >= FOG_N) fi = FOG_N - 1;
       const fog = FOG_LUT[fi], vig = vxp * rowV;
@@ -700,17 +993,14 @@
     // Writes t, the unit tangent and the axis-ish side into the scratch; returns true on a hit.
     const segOut = new Float64Array(4);
     function segHit(mx, mz, ax, az, dx, dz, lo, hi) {
-      const i = mz * WW + mx, n = wSegN[i];
+      const L = activeLayer, i = mz * WW + mx, n = L.segN[i];
       if (!n) return false;
-      const ox = mx, oz = mz;
+      const ox = mx, oz = mz, seg = L.seg, segLean = L.segLean;
       let best = Infinity, bx = 0, bz = 0;
       for (let k = 0; k < n; k++) {
         const o = i * SEG_STRIDE + k * 4;
-        // A face with height data (a leaning wall, a bounded parapet/sill, a horizontal cap) is
-        // handled by leanHit with its own y bounds and v in [0,1]. Testing it here as a full-height
-        // vertical chord would extrude it to the ceiling and hide everything above it.
-        if (wSegLean[o] !== -1) continue;
-        const x0 = ox + wSeg[o], z0 = oz + wSeg[o + 1], x1 = ox + wSeg[o + 2], z1 = oz + wSeg[o + 3];
+        if (segLean[o] !== -1) continue;
+        const x0 = ox + seg[o], z0 = oz + seg[o + 1], x1 = ox + seg[o + 2], z1 = oz + seg[o + 3];
         const ex = x1 - x0, ez = z1 - z0;
         const den = dx * ez - dz * ex;
         if (Math.abs(den) < 1e-9) continue;
@@ -751,23 +1041,22 @@
     // tangent in [3], [4]. Vertical segments are handled by segHit and skipped here.
     const leanOut = new Float64Array(5);
     function leanHit(mx, mz, ex, ey, ez, dx, dy, dz, lo, hi) {
-      const i = mz * WW + mx, n = wSegN[i];
+      const L = activeLayer, i = mz * WW + mx, n = L.segN[i];
       if (!n) return false;
-      // The ray can only reach one short vertical interval while it is in this cell.
-      // Most candidates here are on a different tier, or above the player's head.
+      const seg = L.seg, segLean = L.segLean;
       const ya = ey + dy * lo, yb = ey + dy * hi;
       const minY = Math.min(ya, yb) - 1e-9, maxY = Math.max(ya, yb) + 1e-9;
       let best = Infinity, bY0 = 0, bY1 = 0, bTx = 0, bTz = 0;
       for (let q = 0; q < n; q++) {
         const o = i * SEG_STRIDE + q * 4;
-        const y0 = wSegLean[o];
-        if (y0 === -1) continue;                                // full-height segment
-        const y1 = wSegLean[o + 1];
+        const y0 = segLean[o];
+        if (y0 === -1) continue;
+        const y1 = segLean[o + 1];
         if (y0 > maxY || y1 < minY) continue;
-        const kx = wSegLean[o + 2], kz = wSegLean[o + 3];
+        const kx = segLean[o + 2], kz = segLean[o + 3];
         const h = y1 - y0;
-        const x0 = mx + wSeg[o], z0 = mz + wSeg[o + 1], x1 = mx + wSeg[o + 2], z1 = mz + wSeg[o + 3];
-        const Dx = x1 - x0, Dz = z1 - z0;                       // D, horizontal
+        const x0 = mx + seg[o], z0 = mz + seg[o + 1], x1 = mx + seg[o + 2], z1 = mz + seg[o + 3];
+        const Dx = x1 - x0, Dz = z1 - z0;
         const t = boundedTime(x0, y0, z0, Dx, Dz, h, kx, kz, ex, ey, ez, dx, dy, dz, lo, Math.min(hi, best));
         if (t >= best) continue;
         best = t; bY0 = y0; bY1 = y1; bTx = Dx; bTz = Dz;
@@ -781,15 +1070,41 @@
     function renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, lim, invF) {
       traceVolume(ex, ey, ez, dx, dy, dz, lim, volumeHit);
       const hit = volumeHit[0], t = volumeHit[1], side = volumeHit[4], bottom = volumeHit[2], top = volumeHit[3];
-      if (hit === 7) { shadeProp(T.px, p, px, py, T.vy[py], T.vx[px], t, len, ex, ey, ez, dx, dy, dz); return; }
+      const li = volumeHit[9] | 0;
+      activeLayer = wLayers[li];
+      const eyL = ey - activeLayer.yBase;
+      if (hit === 7) { shadeProp(T.px, p, px, py, T.vy[py], T.vx[px], t, len, ex, eyL, ez, dx, dy, dz); activeLayer = wLayers[CENTER_LI]; return; }
+      if (hit === 8) { shadeSlabSection(T.px, p, px, py, T.vy[py], T.vx[px], t, len, dy, ex, eyL, ez, dx, dz, side, bottom, top, volumeHit[7], li + 1); activeLayer = wLayers[CENTER_LI]; return; }
+      if (hit === 9) {
+        // Deep continuing vertical shaft beyond the 5-storey render stack: fade cleanly into dark depth.
+        const vig = T.vx[px] * T.vy[py];
+        const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
+        const ri = Math.max(0, Math.min(1023, ((0.014 * vig + n) * 256) | 0));
+        const gi = Math.max(0, Math.min(1023, ((0.013 * vig + n) * 256) | 0));
+        const bi = Math.max(0, Math.min(1023, ((0.009 * vig + n) * 256) | 0));
+        T.px[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+        activeLayer = wLayers[CENTER_LI];
+        return;
+      }
       if (hit >= 3) {
         const hx = ex + dx * t, hz = ez + dz * t, kind = volumeHit[7];
         wallAt(hx, hz, side, dx > 0 ? 1 : -1, dz > 0 ? 1 : -1, tmpW, 0);
+        // A wall face over a void takes the lower storey's light at the storey line, where the
+        // wall below it ends, and its own storey's light 1.5 m up: one wall, one tone.
+        if (volumeHit[10] && li > 0 && wLayers[li - 1].loaded) {
+          const own = tmpW.colLit[0];
+          activeLayer = wLayers[li - 1];
+          wallAt(hx, hz, side, dx > 0 ? 1 : -1, dz > 0 ? 1 : -1, tmpW, 0);
+          activeLayer = wLayers[li];
+          const w = Math.max(0, Math.min(1, (eyL + dy * t) / 1.5));
+          tmpW.colLit[0] += (own - tmpW.colLit[0]) * w;
+        }
         const u = kind ? ((((hx * volumeHit[5] + hz * volumeHit[6]) * 128) | 0) & 63) : tmpW.colU[0];
-        if (kind === 3) shade(T.px, p, px, py, T.vy[py], T.vx[px], 6, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
-        else if (hit >= 4 || kind === 2 || bottom !== 0 || top !== CEIL || volumeHit[8] === volumeHit[8]) shadeFace(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, bottom, top, volumeHit[8]);
-        else shade(T.px, p, px, py, T.vy[py], T.vx[px], 3, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
-      } else shade(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, 0, 0, 0, 0, 0, CEIL);
+        if (kind === 3) shade(T.px, p, px, py, T.vy[py], T.vx[px], 6, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
+        else if (hit >= 4 || kind === 2 || bottom !== 0 || top !== CEIL || volumeHit[8] === volumeHit[8]) shadeFace(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, bottom, top, volumeHit[8]);
+        else shade(T.px, p, px, py, T.vy[py], T.vx[px], 3, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
+      } else shade(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, eyL, ez, dx, dz, invF, 0, 0, 0, 0, 0, CEIL);
+      activeLayer = wLayers[CENTER_LI];
     }
 
     function renderVolumePixels(T, eye, M, y0, y1, kf, lens = 0) {
@@ -814,7 +1129,8 @@
     function renderSpanColumns(T, eye, M, y0, y1, kf, lens = 0) {
       const W = T.w, H = T.h, out = T.px, vx = T.vx, vy = T.vy;
       const f = W * kf, cx = W / 2, cy = H / 2 + lens * H, invF = 1 / f;
-      const ex = eye[0] - windowState.wox, ey = eye[1], ez = eye[2] - windowState.woz, K = T.colKey;
+      const ex = eye[0] - windowState.wox, eyWorld = eye[1], ey = eyWorld - wLayers[CENTER_LI].yBase, ez = eye[2] - windowState.woz, K = T.colKey;
+      activeLayer = wLayers[CENTER_LI];
       if (K[0] !== ex || K[1] !== ey || K[2] !== ez || K[3] !== M[0] || K[4] !== M[2] || K[5] !== M[6] || K[6] !== M[8] || K[7] !== f || K[8] !== windowState.wVersion) {
         K[0] = ex; K[1] = ey; K[2] = ez; K[3] = M[0]; K[4] = M[2]; K[5] = M[6]; K[6] = M[8]; K[7] = f; K[8] = windowState.wVersion;
         for (let px = 0; px < W; px++) {
@@ -841,7 +1157,7 @@
           // tests its current cell; without this a camera 0.5 m from a wall end saw past it).
           // Bounded faces, fittings and stair treads are the volume tracer's alone.
           const k0 = mz * WW + mx;
-          if (wBounded[k0] || wProp[k0] !== null || wVar[k0] === STAIR) count = 255;
+          if (wBounded[k0] || wProp[k0] !== null || wVar[k0] === STAIR || wOpen[k0]) count = 255;
           else if (wHasSeg && wSegN[mz * WW + mx] && segHit(mx, mz, ex, ez, dx, dz, 0, Math.min(nx, nz, limit))) {
             t = segOut[0];
             const hx = ex + dx * t, hz = ez + dz * t;
@@ -867,7 +1183,7 @@
             const nk = mz * WW + mx;
             // Only columns that can reach a bounded face need the volume tracer.
             // Other columns keep the ordinary span walk.
-            if (wBounded[nk] || wProp[nk] !== null || wVar[nk] === STAIR) { count = 255; break; }
+            if (wBounded[nk] || wProp[nk] !== null || wVar[nk] === STAIR || wOpen[nk]) { count = 255; break; }
             // The cell is entered at `edge`, so its ceiling/floor change belongs *at* this
             // boundary: record it before any segment inside the cell, otherwise the span walk
             // thinks the wall stands under the previous cell's ceiling.
@@ -939,7 +1255,7 @@
           const thin = T.colThin[px] !== 0;
           const count = T.ceCount[px], wtop = T.colTop[px], wbot = T.colBot[px];
           if (count === 255) {
-            renderVolumePixel(T, p, px, py, ex, ey, ez, colDx[px], sy, colDz[px], len, lim, invF);
+            renderVolumePixel(T, p, px, py, ex, eyWorld, ez, colDx[px], sy, colDz[px], len, lim, invF);
             continue;
           }
           if (!wHasSlope && count === 0 && T.ceStart[px] === CEIL && T.colFlStart[px] === 0) {
@@ -1037,7 +1353,7 @@
           if (hit === 3) {
             const y = ey + sy * t;
             if (t >= lim || y < bottom || y > top) {
-              renderVolumePixel(T, p, px, py, ex, ey, ez, colDx[px], sy, colDz[px], len, lim, invF);
+              renderVolumePixel(T, p, px, py, ex, eyWorld, ez, colDx[px], sy, colDz[px], len, lim, invF);
               continue;
             }
           }

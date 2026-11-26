@@ -3,7 +3,7 @@
 'use strict';
 
 const PREFIX = 'seref-portfolio-';
-const VERSION = PREFIX + 'v35';
+const VERSION = PREFIX + 'v36';
 const PRECACHE = [
   './',
   'index.html',
@@ -23,7 +23,9 @@ const PRECACHE = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(VERSION).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting())
+    caches.open(VERSION)
+      .then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -73,7 +75,8 @@ self.addEventListener('fetch', (event) => {
     const nav = request.mode === 'navigate';
     const ranged = request.headers.has('range');
     try {
-      const res = await fetch(request);
+      // Revalidate every file: a heuristically fresh HTTP cache would mix old and new engine files.
+      const res = await fetch(request, { cache: 'no-cache' });
       if (res.status === 200 && res.type === 'basic' && !ranged) cache.put(nav ? new Request(url.pathname) : request, res.clone());
       return res;
     } catch (err) {

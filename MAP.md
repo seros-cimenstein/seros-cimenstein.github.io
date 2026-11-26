@@ -55,7 +55,8 @@
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   └── world.js — installs layers and starts the page driver
 │   └── level0/feel/
-│       └── audio.js — synthesized roam sound
+│       ├── audio.js — synthesized roam sound
+│       └── body.js — roam body: stairs, ladders, chutes, falls, jump and crouch
 ├── Lab (/?lab)
 │   ├── lab.html — lab page, HUD and import map
 │   ├── lab/app/
@@ -136,7 +137,8 @@ Run from the repo root. Browser commands expect a local server on port 8417 and 
 | `node tools/level0/boxiness.js` | Axis alignment, face budgets, sealed plans and traps. |
 | `node tools/level0/surface-check.js` | Synthetic fixture for render-path agreement at floor and ceiling changes and wall faces. |
 | `node tools/level0/ceiling-check.js` | Render paths match an independent ceiling march; column events are preallocated. |
-| `node tools/level0/gait-check.js` | Strides, footfalls, camera motion, landing and reduced motion. |
+| `node tools/level0/gait-check.js` | Strides, footfalls, camera motion, landing, take-off, stride-to-stride variation, crouch and reduced motion. |
+| `node tools/level0/walk-check.js` | The roam body through every multi-storey structure: routes up and down, no sinking, jumps, hopping stairs, crouch and chutes. |
 | `node tools/lab/lab-check.mjs` | Lab palettes, circulation, reachability, pacing, lights and layout cost. |
 | `python3 tools/page/page-check.py` | Recruiter and Level 0 behavior, fallbacks, offline cache and idle roam. |
 | `python3 tools/lab/lab-frames.py --seed 42` | Captures lab landmark views and fails on console errors. |

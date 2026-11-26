@@ -23,6 +23,7 @@
   let hallIn = null;
   let hallDelay = null;
   let hallFb = null;
+  let crossSlabGain = null;
   let airGain = null;
   let noiseBuf = null;
   let active = false;
@@ -129,6 +130,17 @@
     ballastGain.connect(flickerGain);
     flickerGain.connect(micInput);
 
+    // Muffled cross-floor ballast hum heard dimly through solid 0.90 m floor slabs.
+    const slabLp = ctx.createBiquadFilter();
+    slabLp.type = 'lowpass';
+    slabLp.frequency.value = 165;
+    slabLp.Q.value = 0.8;
+    crossSlabGain = ctx.createGain();
+    crossSlabGain.gain.value = 0;
+    ballastFilter.connect(slabLp);
+    slabLp.connect(crossSlabGain);
+    crossSlabGain.connect(micInput);
+
     // Mains hum core: 60 Hz sine, 120 Hz sawtooth, 240 Hz triangle
     const humSpecs = [
       ['sine', 60, 0.28],
@@ -216,7 +228,8 @@
   function update(field, cx, cz) {
     try {
       if (!ctx || !masterGain) return;
-      const { litWeight = 1, deadWeight = 0, mood = 1, ceilH = 2.6, area = 'common', fixtureHash = 0 } = field || {};
+      const { litWeight = 1, deadWeight = 0, mood = 1, ceilH = 2.6, area = 'common', fixtureHash = 0,
+        openVolume = 0, crossOpen = 0, crossMuffled = 0 } = field || {};
 
       const now = ctx.currentTime;
       const tc = 0.25;
@@ -247,9 +260,18 @@
       }
       if (airGain) airGain.gain.setTargetAtTime(aGain, now, tc);
 
-      hallDelay.delayTime.setTargetAtTime(Math.min(0.3, 0.06 + 0.03 * ceilH), now, tc);
-      const fb = area === 'pool' ? 0.45 : area === 'service' ? 0.36 : area === 'hotel' || area === 'domestic' ? 0.16 : 0.3;
-      hallFb.gain.setTargetAtTime(fb, now, tc);
+      // Architectural acoustics: tall 2-3 storey atria pick up longer, fuller reverb tails;
+      // distant hum carries through real openings and muffles through solid floor slabs.
+      const tallFactor = clamp((ceilH - 2.6) / 6.5, 0, 1);
+      const atrium = clamp(Math.max(tallFactor, openVolume * 2.5), 0, 1);
+      hallDelay.delayTime.setTargetAtTime(Math.min(0.36, 0.06 + 0.032 * ceilH), now, tc);
+      const baseFb = area === 'pool' ? 0.45 : area === 'service' ? 0.36 : area === 'hotel' || area === 'domestic' ? 0.16 : 0.3;
+      hallFb.gain.setTargetAtTime(clamp(baseFb + 0.22 * atrium, 0.14, 0.56), now, tc);
+      if (hallIn) hallIn.gain.setTargetAtTime(0.30 + 0.26 * atrium, now, tc);
+      if (crossSlabGain) {
+        const slabLevel = clamp(crossMuffled * 0.22 * (1 - 0.6 * Math.min(1, crossOpen)), 0, 0.28);
+        crossSlabGain.gain.setTargetAtTime(slabLevel, now, tc);
+      }
 
       const wThresh = isDark ? 0.10 : 0.25;
       const wGain = deadWeight > wThresh ? Math.min(isDark ? 0.04 : 0.035, (deadWeight - wThresh) * 0.05) : 0;

@@ -40,19 +40,20 @@ window.Level0 = (function () {
   });
   for (const link of links) if (link) link();
 
-  const { CORE_W, CORE_H, DEG, R, setRotation, makeTarget, render, isSolid, visible, focus, bakeStep,
+  const { CORE_W, CORE_H, DEG, R, setRotation, makeTarget, render, isSolid, supportAt, visible, focus, bakeStep,
     baked, setSeed, seed, killLamp, setPlanSource, edgeFor, invalidate, invalidateBake, refresh,
     refreshChunk, prefetch, prebakeStep, depthOf, getPlanVersion, ceilAt, floorAt, lampFieldAt,
-    floorSlope, tiltedAt, segPush, propPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
+    floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
     probeRay, windowState, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
     preStats, lightStats, winStats, isCached, isBaked, previewChunk } = S;
 
   return {
     CEIL, EYE, CS, MW: CORE_W, MH: CORE_H, DEG, R, setRotation, makeTarget, render,
-    isSolid, visible, focus, bakeStep, baked, setSeed, seed, killLamp,
+    isSolid, supportAt, visible, focus, bakeStep, baked, setSeed, seed, killLamp,
     setPlanSource, edgeFor, invalidate, invalidateBake, refresh, refreshChunk, prefetch, prebakeStep, depthOf, planVersion: () => getPlanVersion(),
-    ceilAt, floorAt, heightAt: (x, z) => ceilAt(x, z) - floorAt(x, z), lampFieldAt, floorSlope, tiltedAt, segPush, propPush, segBlocks,
+    ceilAt, floorAt, heightAt: (x, z, feetY) => ceilAt(x, z, feetY) - floorAt(x, z, feetY), lampFieldAt, floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks,
     hasSeg, visible3,
+    windowStorey: () => windowState.ws,
     // For tools and tests: the generator's view of one chunk.
     chunkInfo: (cx, cz) => {
       const ch = chunk(cx, cz);

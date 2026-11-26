@@ -114,10 +114,10 @@
     }
 
     function generateQuantum(ch, prepared) {
-      const { cx, cz, solid, lamp, ce, fl, flGx, flGz, tint, segN, seg, segLean, ceGx, ceGz } = ch;
+      const { cx, cz, solid, lamp, ce, fl, flGx, flGz, tint, open, segN, seg, segLean, ceGx, ceGz } = ch;
       ch.kind = 'quantum';
       solid.fill(1); lamp.fill(0); tint.fill(0);
-      fl.fill(0); ce.fill(CEIL); segN.fill(0);
+      fl.fill(0); ce.fill(CEIL); open.fill(0); ch.hasOpen = false; segN.fill(0);
       segLean.fill(-1);
       ch.mood = 1; ch.vari.fill(0); ch.conn = null; ch.props = null; ch.propCells = null;
       const plan = prepared || (planSource ? planSource(cx, cz) : null);
@@ -129,6 +129,10 @@
         if (plan.fl) {
           fl.set(plan.fl);
           if (plan.flGx) { flGx.set(plan.flGx); flGz.set(plan.flGz); }
+        }
+        if (plan.open) {
+          open.set(plan.open);
+          for (let i = 0; i < CS * CS; i++) if (open[i]) { ch.hasOpen = true; break; }
         }
         if (plan.tint) tint.set(plan.tint);
         // Texture variants (a stair's treads, a sunken room's steps) and the connector cells the

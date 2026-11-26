@@ -15,10 +15,10 @@
   if (!root.classList.contains('world') && !root.classList.contains('still')) return;
 
   const L = window.Level0;
-  const Gait = window.Gait;
+  const Gait = window.Gait, Body = window.Body;
   const canvas = document.getElementById('scene');
   const ctx = L && canvas && canvas.getContext && canvas.getContext('2d', { alpha: false });
-  if (!ctx || !Gait || typeof ImageData === 'undefined') { root.classList.remove('world', 'still'); return; }
+  if (!ctx || !Gait || !Body || typeof ImageData === 'undefined') { root.classList.remove('world', 'still'); return; }
 
   const $ = (id) => document.getElementById(id);
   // Installers initialize these shared fields in the original order.
@@ -33,7 +33,7 @@
     stillScan: undefined, lastField: undefined, stepsAtStop: undefined, grainBuilt: undefined,
     resizing: undefined,
   };
-  const S = { root, L, Gait, canvas, ctx, $, st: state };
+  const S = { root, L, Gait, Body, canvas, ctx, $, st: state };
   const parts = window.WorldParts;
   const links = [];
   for (const name of [

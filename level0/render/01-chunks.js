@@ -98,7 +98,9 @@
       const segN = new Uint8Array(CS * CS);
       const seg = new Float32Array(CS * CS * SEG_STRIDE);
       const segLean = new Float32Array(CS * CS * SEG_STRIDE).fill(-1);
-      const ch = { cx, cz, solid, lamp, vari, tint, ce, fl, flGx, flGz, ceGx, ceGz, segN, seg, segLean, mood: 1, light: null, floor: null, baked: false, core: isCore(cx, cz), use: 0,
+      const open = new Uint8Array(CS * CS);
+      const ch = { cx, cz, solid, lamp, vari, tint, ce, fl, flGx, flGz, ceGx, ceGz, open, hasOpen: false,
+        segN, seg, segLean, mood: 1, light: null, floor: null, baked: false, core: isCore(cx, cz), use: 0,
         props: null, propCells: null };
       if (ch.core) {
         for (let z = 0; z < CS; z++) {

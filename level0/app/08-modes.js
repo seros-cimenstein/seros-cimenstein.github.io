@@ -4,7 +4,7 @@
   function install(S) {
     const state = S.st;
     const {
-      root, L, $, wireQuantum, stopPrewarm, spacer, modeBtn, reducedMotion, clamp, layout, segmentAt,
+      root, L, $, wireQuantum, stopPrewarm, spacer, modeBtn, reducedMotion, clamp, layout, measureView, segmentAt,
       stopScroll, computeCamera, shown, clearPanels, currentStop, clearTape, syncHud, drawFast,
       drawStill, canRun, pumpBake, scheduleStill, requestFrame, setAuto,
     } = S;
@@ -96,7 +96,9 @@
     // not follow the tour: it keeps going (a late font or footer line must not end it), and
     // leaving it lays the walk out afresh (exitRoam).
     function relayout(anchorPanel) {
-      if (state.roam) { requestFrame(); return; }
+      // Roaming keeps the tour plan, but a rotated or resized screen still needs its own focal
+      // length, or the old one zooms the room in (portrait to landscape) or out.
+      if (state.roam) { measureView(); requestFrame(); return; }
       if (state.mode !== 'world') {
         // Layout rebuilds the stop objects; keep pointing at the same panel.
         const p = state.stillStop && state.stillStop.panel;

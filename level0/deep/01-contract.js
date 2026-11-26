@@ -23,15 +23,15 @@
       seed: 20261109,
       K: 6,
       depth: 3,
-      omega0: 0.06,        // rad/s at E = 1: the slowest oscillation is ~50-100 s
+      omega0: 0.08,        // rad/s at E = 1: the slowest oscillation is ~40-75 s
       coupling: 1.2,       // off-diagonal H, as a fraction of omega0 (times temperature)
       // Heat dial, dimensionless, T = 1 is the old (cold) model exactly:
       //   H_kl  = omega0 * coupling * g_kl * T          (k < l)
       //   tau_r = tau * U(0.8, 1.2) / T                 (shorter coherence)
       //   rho0  = (1 - gamma) |psi><psi| + gamma I / K,  gamma = 1 - 1/T
       // so a hotter region mixes its layouts faster, forgets sooner and starts more mixed.
-      temperature: 2.5,
-      tau: 120,            // pure-dephasing time, seconds (seeded +-20 %)
+      temperature: 3.0,
+      tau: 75,             // pure-dephasing time, seconds (seeded +-20 %)
       dt: 2.0,             // dephasing/evolution step, seconds (TV 8.8e-5 vs 0.25 s after 60 s)
       maxEvolve: 600,      // past this the missing time cannot be resolved by the clock
       far: 36,             // the renderer's MAX_DIST
@@ -116,7 +116,7 @@
       return out.slice(0, K);
     }
 
-    const GRAMMARS = ['open-floor', 'pillar-nave'];
+    const GRAMMARS = ['open-floor', 'pillar-nave', 'nested-chambers', 'baffle-pinch', 'twin-lanes', 'column-thicket'];
     // Six eigenlayouts, two per tier: a plain copy, one whose walls moved, one whose lights moved.
     const RECALL_TIERS = ['clear', 'clear', 'shifted-plan', 'shifted-plan', 'shifted-light', 'shifted-light'];
     const SIDES = ['W', 'E', 'N', 'S'];
@@ -126,13 +126,28 @@
       return Number.isInteger(q) ? q + (q === CS ? -0.0005 : 0.0005) : q;
     };
 
-    // A building is an open floor, after the 2002 photo; half the cores and one wing in five are a
-    // pillared hall instead.
+    // Which grammar a module builds (05-skeleton). Keyed by cluster so an entire 48 m building
+    // reads as one continuous space across open intra-cluster seams instead of a 16 m tile grid:
+    //   wing   every wing in a building shares its cluster's lean (60 % open-floor, 12 % column
+    //          thicket, 10 % pillar nave, 8 % baffle pinch, 6 % twin lanes, 4 % nested chambers);
+    //   spine  consistent along the whole building spine (76 % open-floor, 14 % twin lanes,
+    //          10 % baffles);
+    //   core   a grand open-floor or pillared hall belonging to its building.
+    // Stacked storeys share clusterOf(physCx, cz), so vertical bays inherit the same building.
     function grammarOf(r) {
-      const { cx, cz, seed, cluster, macro } = r;
-      if (macro.role === 'core') return hash(cluster.gx, cluster.gz, 0x6a03, seed) & 1 ? 'pillar-nave' : 'open-floor';
-      if (macro.role === 'wing' && hash(cx, cz, 0x6a04, seed) % 5 === 0) return 'pillar-nave';
-      return 'open-floor';
+      const { seed, cluster, macro } = r;
+      const lp = hash(cluster.gx, cluster.gz, 0x6a06, seed) % 100;
+      const lean = lp < 60 ? 'open-floor' : lp < 72 ? 'column-thicket' : lp < 82 ? 'pillar-nave'
+        : lp < 90 ? 'baffle-pinch' : lp < 96 ? 'twin-lanes' : 'nested-chambers';
+      if (macro.role === 'wing') return lean;
+      if (macro.role === 'spine') {
+        const p = hash(cluster.gx, cluster.gz, 0x6a05, seed) % 100;
+        return p < 76 ? 'open-floor' : p < 90 ? 'twin-lanes' : 'baffle-pinch';
+      }
+      const p = hash(cluster.gx, cluster.gz, 0x6a03, seed) % 100;
+      return lean === 'open-floor'
+        ? (p < 65 ? 'open-floor' : 'pillar-nave')
+        : (p < 55 ? lean : 'open-floor');
     }
 
     function recallOrder(cx, cz, seed) {

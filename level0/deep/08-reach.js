@@ -49,7 +49,7 @@
 
     // voidCells: cells the proof leaves out, a connector's own inside (reached from its doorway,
     // proved by the storey check); its walls can then never be cut.
-    function repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doors, guardedCell, budget, voidCells) {
+    function repairReachability(slabs, seams, seam, fl, flGx, flGz, ceil, ceilGx, ceilGz, doors, guardedCell, budget, voidCells, bounded) {
       // The quarter-metre raster excludes the border line itself. Start just inside
       // a real seam opening, and compare the floor planes at the nodes being crossed.
       const S = WALK_STEP, R = WALK_RADIUS, N = WALK_SIDE, N2 = N * N;
@@ -112,6 +112,7 @@
         }
         for (const p of seams) mask(p);
         for (const p of slabs) mask(p);
+        if (bounded) for (const p of bounded) mask(p);
         start = -1;
         const take = (i, x, z) => { if (i && state[node(x, z)] === 1) start = node(x, z); };
         for (let i = 1; i < CS - 1 && start < 0; i++) {

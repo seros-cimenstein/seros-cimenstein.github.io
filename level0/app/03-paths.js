@@ -92,7 +92,10 @@
 
     function measureView() {
       const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
-      const f = 0.5 * Math.sqrt(w * h) / Math.tan(37 * DEG);
+      // A 74 degree field across the geometric mean of the sides, but never under 58 degrees
+      // top to bottom: on a wide, short screen (a phone held sideways) the mean alone would
+      // shrink the vertical view to about 50 degrees and the room would look zoomed in.
+      const f = Math.min(0.5 * Math.sqrt(w * h) / Math.tan(37 * DEG), 0.5 * h / Math.tan(29 * DEG));
       const header = document.querySelector('.ceiling');
       const dock = document.querySelector('.dock');
       const top = (header ? header.offsetHeight : 56) + 10;
@@ -199,7 +202,7 @@
       if (state.mode === 'world') spacer.style.height = (total + state.view.h) + 'px';
     }
 
-    Object.assign(S, { along, layout });
+    Object.assign(S, { along, layout, measureView });
   }
   (win.WorldParts || (win.WorldParts = {}))['03-paths'] = install;
 })(window);

@@ -31,9 +31,10 @@
 
     // Conservative box/pyramid plane tests. Checking only corners misses boxes
     // whose edges cross the frustum without enclosing its forward axis.
-    function boxVisible(cam, cx, cz, pad) {
-      const horizontal = CS / 2 + pad, vertical = 7.5;  // -9..+6, including both kinds of shaft
-      const x = (cx + 0.5) * CS - cam.eye[0], z = (cz + 0.5) * CS - cam.eye[2], y = -1.5 - cam.eye[1];
+    // yMid/yHalf default to storey 0's local envelope; stacked storeys pass their world elevation.
+    function boxVisible(cam, cx, cz, pad, yMid = 1.5, yHalf = 3.2) {
+      const horizontal = CS / 2 + pad, vertical = yHalf;
+      const x = (cx + 0.5) * CS - cam.eye[0], z = (cz + 0.5) * CS - cam.eye[2], y = yMid - cam.eye[1];
       const [fx, fy, fz] = cam.fwd, d = x * fx + y * fy + z * fz;
       const spread = (a, b, c) => horizontal * (Math.abs(a) + Math.abs(c)) + vertical * Math.abs(b);
       const extent = spread(fx, fy, fz);

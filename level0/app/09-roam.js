@@ -4,11 +4,11 @@
   function install(S) {
     const state = S.st;
     const {
-      root, L, Gait, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, dpad, camOverlay,
+      root, L, Gait, Body, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, touchPad, camOverlay,
       camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, tapeHud, tapeToggle,
       tapePanel, reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle, layout, stopScroll,
       look, cam, shot, gait, gaitIn, roamFx, shown, clearTape, setTapeOpen, requestFrame,
-      dismissNotice, notice, stepStill, setAuto, resetShotCss,
+      dismissNotice, notice, stepStill, setAuto, resetShotCss, setMode,
     } = S;
 
     const hashN = (a, b, c) => {
@@ -18,13 +18,14 @@
     };
 
     /* ---------- Free roam (Walk mode only) ---------- */
-    // W/S forward and back, A/D strafe, Shift to hurry; arrows, drag or pointer lock to look.
-    // The eye stays at 1.6 m and a 0.3 m body collides with the floor-plan grid. Scrolling,
+    // W/S forward and back, A/D strafe, Shift to hurry, Space to jump, C to crouch (held);
+    // arrows, drag or pointer lock to look. The body is level0/feel/body.js: a 0.3 m circle
+    // with the eye 1.6 m up (1.0 m crouched) in the stacked building. Scrolling,
     // R, Esc or "Back to tour" rejoins the tour at the nearest stop the camera can see.
     const held = new Set();
     let roamFast = false, roamHinted = false;
     let roamHud = false;
-    let lastAudioX = NaN, lastAudioZ = NaN, lastAudioCx = NaN, lastAudioCz = NaN;
+    let lastAudioX = NaN, lastAudioY = NaN, lastAudioZ = NaN, lastAudioCx = NaN, lastAudioCz = NaN;
     const MOVE_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1 };
     // Moving time of the take, in ms: it spaces the phantom footstep's echoes.
     let walkMs = 0, lastWalkT = 0;
@@ -32,16 +33,17 @@
     state.stepsAtStop = 0;
     let stopCount = 0, lastEchoMs = -Infinity, echoArmed = true, restAt = 0;
 
-    // The field under the body, at most every 0.25 m or on a chunk change: it drives the hum
-    // and the failing-fixture flicker.
-    function syncField(x, z) {
+    // The field under the body, at most every 0.25 m or on a chunk/storey change: it drives the
+    // cross-floor hum, atrium reverb and the failing-fixture flicker.
+    function syncField(x, z, ey) {
+      const y = ey !== undefined ? ey : (state.roam ? state.roam.ey : L.EYE);
       const cx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
       if (cx === lastAudioCx && cz === lastAudioCz) {
-        const dx = x - lastAudioX, dz = z - lastAudioZ;
-        if (dx * dx + dz * dz <= 0.25 * 0.25) return;
+        const dx = x - lastAudioX, dy = y - lastAudioY, dz = z - lastAudioZ;
+        if (dx * dx + dy * dy + dz * dz <= 0.25 * 0.25) return;
       }
-      lastAudioX = x; lastAudioZ = z; lastAudioCx = cx; lastAudioCz = cz;
-      const f = L.lampFieldAt(x, z);
+      lastAudioX = x; lastAudioY = y; lastAudioZ = z; lastAudioCx = cx; lastAudioCz = cz;
+      const f = L.lampFieldAt(x, z, y);
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
       state.lastField = f;
       syncFlicker(f, false);
@@ -130,33 +132,35 @@
       if (roamHudBtn) roamHudBtn.setAttribute('aria-pressed', String(roamHud));
     }
 
-    // Moving until the body has settled too: the nod after a stop and a landing play out.
+    // Moving until the body has settled too: the nod after a stop and a landing play out, and
+    // so do a jump, a fall and the crouch easing down, or back up once C is let go and there is
+    // room to. Holding C still, fully down, is at rest: the sharp still comes back.
     function roamMoving() {
-      return !!state.roam && (held.size > 0 || !!state.roam.intro || Math.abs(state.roam.vx) + Math.abs(state.roam.vz) > 0.02 ||
-        state.roam.vy !== 0 || !Gait.settled(gait));
+      const r = state.roam;
+      if (!r) return false;
+      const c = held.has('KeyC');
+      return held.size > (c ? 1 : 0) || stick.f !== 0 || stick.s !== 0 || jumpQueued || !!r.intro ||
+        Math.abs(r.vx) + Math.abs(r.vz) > 0.02 ||
+        r.vy !== 0 || r.air || !Gait.settled(gait) ||
+        (c ? r.crouch < 1 : r.crouch > 0 && body.headroomOK(r.x, r.z, r.ey - r.eyeH));
     }
 
-    // The body needs 1.7 m of headroom at its footprint and cannot climb more than 0.35 m in a
-    // step or 0.6 m/m on a continuous plane (the same cap the generator's walkability uses).
-    const BODY_H = 1.7, STEP_UP = 0.35, WALK_GRADE = 0.6, BODY_R = 0.3;
-    const floorAt = (x, z) => L.floorAt(x, z);
-    const blocked = (i, j) => L.isSolid(i, j) || L.heightAt(i + 0.5, j + 0.5) < BODY_H;
-    // Headroom over the 0.3 m footprint, not only at the body centre. Points inside a wall
-    // are ignored (the wall already blocks, and a solid cell's height fields say nothing).
-    function headroomOK(x, z) {
-      for (const [dx, dz] of [[0, 0], [BODY_R, 0], [-BODY_R, 0], [0, BODY_R], [0, -BODY_R]]) {
-        const px = x + dx, pz = z + dz;
-        if (L.isSolid(Math.floor(px), Math.floor(pz))) continue;
-        if (L.heightAt(px, pz) < BODY_H) return false;
-      }
-      return true;
-    }
+    // The body (level0/feel/body.js): stairs, ramps, ladders, chutes, falls, jumps and crouching
+    // against the stacked building, the same code tools/level0/walk-check.js drives.
+    const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
+    const body = Body.world(L, Storeys);
+    const bodyIn = { f: 0, s: 0, fast: false, jump: false, crouch: false };
+    // Space queues one jump for the next frame; C is crouch while held.
+    let jumpQueued = false;
+    // The touch stick (see the touch pad below): f and s are -1..1 like the keys, analog.
+    const stick = { id: -1, f: 0, s: 0, fast: false, x0: 0, y0: 0 };
+    const touchUi = coarse;
 
     // Free floor ahead of (x, z) along heading yaw, in metres (0.05 m steps, capped).
     function clearAhead(x, z, yaw, max) {
       const dx = Math.sin(yaw * DEG), dz = Math.cos(yaw * DEG);
       let d = 0;
-      while (d < max && !blocked(Math.floor(x + dx * d), Math.floor(z + dz * d))) d += 0.05;
+      while (d < max && !body.blocked(Math.floor(x + dx * d), Math.floor(z + dz * d))) d += 0.05;
       return d;
     }
 
@@ -194,84 +198,45 @@
       if (k >= 1) state.roam.intro = null;
     }
 
-    /* ---------- Storeys ---------- */
-    // Level 0 has storeys above and below (shared/arch.js connectorAt), without end. A ramp hall,
-    // a stair, a ladder room or a pit room (a floor drop) is built cell for cell the same in two
-    // storeys, and the walk moves from one to the other inside it, out of sight of either
-    // storey's doorways, so the frame before and after the move is the same picture.
-    const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
-    const CLIMB = 0.9;   // m/s on a ladder
-    function connectorHere(x, z) {
-      if (!Storeys) return null;
-      const cx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
-      const s = Storeys.connectorAt(cx, cz, L.seed());
-      if (!s) return null;
-      const lx = x - cx * L.CS, lz = z - cz * L.CS;
-      return { s, lx, lz, role: s.role[Math.floor(lz) * L.CS + Math.floor(lx)] };
-    }
-    // In a ladder room and in front of its ladder: the ladder's normal (room to the hole), the
-    // distance to its wall, the offset along the wall from its centre, and the floors at its foot
-    // and at its head.
-    function ladderHere(x, z) {
-      const h = connectorHere(x, z);
-      if (!h || !h.s.ladder || h.role !== 2) return null;
-      const { nx, nz, u } = h.s.ladder;
-      const face = u - h.s.local(h.lx, h.lz)[0];
-      const along = (h.lx - h.s.ladder.x) * -nz + (h.lz - h.s.ladder.z) * nx;
-      if (Math.abs(along) > 0.6 || face > 0.8) return null;
-      return { nx, nz, face, along, bottom: floorAt(x, z), top: floorAt(x + nx * (face + 0.3), z + nz * (face + 0.3)) };
-    }
-    // The move into the other storey: along the chunk x axis by a storey span, and the eye by
-    // a storey's height. A fall down a floor drop moves low in the hall, out of sight of both
-    // storeys' doorways; the fall goes on in the lower storey.
-    function crossStorey() {
-      const h = connectorHere(state.roam.x, state.roam.z);
-      if (!h || !h.role) return;
-      const { s } = h, sw = s.sw, upper = s.map === 1;
-      let go = false;
-      if (sw.type === 'line' && h.role === 4) {
-        const d = (s.local(h.lx, h.lz)[sw.axis] - sw.at) * sw.dir;
-        go = upper ? d > 0.15 : d < -0.15;
-      } else if (sw.type === 'height' && h.role === 2) {
-        go = upper ? state.roam.ey < sw.at - 0.15 : state.roam.ey > sw.at + 0.15;
-      } else if (sw.type === 'fall' && h.role === 3 && upper) go = state.roam.ey < sw.at;
-      if (!go) return;
-      state.roam.x += s.dcx * L.CS;
-      state.roam.ey += s.dy;
-      // The twin was prewarmed while the walk was in the connector; if its light is not ready
-      // yet, finish it now rather than show a frame of provisional light.
-      const cx = Math.floor(state.roam.x / L.CS), cz = Math.floor(state.roam.z / L.CS);
-      if (!L.isBaked(cx, cz)) L.prebakeStep(cx, cz, 1000);
-    }
-
-    // Free roam with the body put at (x, z), world metres, an open cell; yaw and pitch in degrees.
-    function roamTo(x, z, yaw, pitch) {
+    // Free roam with the body put at continuous world (x, z, optional y feet elevation); yaw and pitch in degrees.
+    function roamTo(x, z, yaw, pitch, y) {
       if (!state.roam) startRoam(false);
       if (!state.roam) return null;      // Still mode, or before the first still
       held.clear();
       Gait.reset(gait);
       state.stepsAtStop = 0;
-      const p = resolveCircle(+x, +z);
-      Object.assign(state.roam, { x: p[0], z: p[1], ey: L.floorAt(p[0], p[1]) + L.EYE, segOverlap: 0,
-        yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -55, 55), vx: 0, vz: 0, vy: 0, intro: null });
+      const fy0 = y !== undefined ? +y : 0;
+      L.focus(+x, +z, fy0 + L.EYE);
+      jumpQueued = false;
+      body.place(state.roam, +x, +z, fy0);
+      Object.assign(state.roam, { yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -60, 60), intro: null });
       requestFrame();
       return { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
     }
 
-    // ?near=ladder (or stairs, ramp, pits; bare ?near for any kind) opens the walk at the
-    // nearest such connector of the tour's storey, standing where it is first seen; ladder:3
-    // takes the third nearest. A pit room counts only from above, where the room is. Rings of
-    // modules outwards from the camera, nearest first.
+    // ?near=atrium (or atrium3, skywalk, cantilever, tallhall, pitgrid, shaft, mezzanine, overlook,
+    // stairs, ramp, ladder, drop, pits, chute; bare ?near for any) opens straight into free roam
+    // at the nearest matching multi-storey structure.
     function roamNear(arg) {
       if (!Storeys) return null;
-      const [kind, nth] = String(arg).split(':'), want = Math.max(1, Number(nth) || 1);
+      const [rawKind, nth] = String(arg).split(':'), want = Math.max(1, Number(nth) || 1);
+      const want3 = rawKind === 'atrium3';
+      const wantVariant = rawKind === 'skywalk' || rawKind === 'cantilever' || rawKind === 'tallhall' ? rawKind : '';
+      const kind = rawKind === 'pits' ? 'pitgrid' : (want3 || wantVariant) ? 'atrium' : rawKind;
       const ccx = Math.floor(cam.eye[0] / L.CS), ccz = Math.floor(cam.eye[2] / L.CS), found = [];
       for (let r = 0; r <= 64 && found.length < want; r++) {
         const ring = [];
         for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const s = Storeys.connectorAt(ccx + dx, ccz + dz, L.seed());
-          if (s && s.view && (s.kind !== 'pits' || s.map === 1) && (!kind || kind === 'any' || s.kind === kind)) ring.push([dx * dx + dz * dz, ccx + dx, ccz + dz, s]);
+          if (!s || !s.view) continue;
+          if (want3 && s.stories < 3) continue;
+          if (wantVariant && s.variant !== wantVariant) continue;
+          // For drops/chutes/pitgrids start on the upper storey looking down; for atriums/shafts/mezzanines/overlooks/stairs/ladders any level works (prefer lower approach on level 0).
+          if ((s.kind === 'drop' || s.kind === 'chute' || s.kind === 'pitgrid') && s.level !== s.stories - 1) continue;
+          if (!kind || kind === 'any' || s.kind === kind) {
+            ring.push([dx * dx + dz * dz + (s.level === 0 ? 0 : 0.25), ccx + dx, ccz + dz, s]);
+          }
         }
         ring.sort((a, b) => a[0] - b[0]);
         found.push(...ring);
@@ -279,141 +244,46 @@
       const hit = found[want - 1];
       if (!hit) return null;
       const [, cx, cz, s] = hit;
-      return roamTo(cx * L.CS + s.view.x, cz * L.CS + s.view.z, s.view.yaw, s.view.pitch);
+      return roamTo(cx * L.CS + s.view.x, cz * L.CS + s.view.z, s.view.yaw, s.view.pitch, s.view.y);
     }
     const nearArg = new URLSearchParams(location.search).get('near');
     if (nearArg !== null) S.firstStill = () => roamNear(nearArg);
 
     function stepRoam(dt) {
-      if (held.size && camCaption && !camCaption.hidden) hideRoamHint();
-      // The opening glide plays out; a fresh key press cuts it (keydown, dpad).
+      if ((held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
+      // The opening glide plays out; a fresh key press or touch cuts it (keydown, touch pad).
       if (state.roam.intro) { stepIntro(); return; }
       // The loop sleeps at rest, so the body is told how long it stood (a fresh walk re-phases).
       if (restAt) { gait.idle += (performance.now() - restAt) / 1000; restAt = 0; }
-      const f = (held.has('KeyW') ? 1 : 0) - (held.has('KeyS') ? 1 : 0);
-      const s = (held.has('KeyD') ? 1 : 0) - (held.has('KeyA') ? 1 : 0);
-      const n = f && s ? Math.SQRT1_2 : 1;
-      const speed = (roamFast ? 3.2 : 1.6) * n;
-      const yr = state.roam.yaw * DEG, sy = Math.sin(yr), cy = Math.cos(yr);
-      // Forward is (sin yaw, cos yaw); right is (cos yaw, −sin yaw), the camera's x axis.
-      const tx = (sy * f + cy * s) * speed, tz = (cy * f - sy * s) * speed;
-      const k = Math.min(1, dt * 10);
-      state.roam.vx += (tx - state.roam.vx) * k;
-      state.roam.vz += (tz - state.roam.vz) * k;
-      if (!held.size && Math.abs(state.roam.vx) + Math.abs(state.roam.vz) < 0.02) state.roam.vx = state.roam.vz = 0;
-      const x0 = state.roam.x, z0 = state.roam.z, feet = state.roam.ey - L.EYE;
-      // On a ladder the push towards it climbs and the push away climbs down; at its head the
-      // push towards it steps off onto the floor above, at its foot the push away walks off.
-      let mvx = state.roam.vx, mvz = state.roam.vz, climb = 0;
-      const lad = ladderHere(x0, z0);
-      if (lad) {
-        const vn = mvx * lad.nx + mvz * lad.nz, atTop = feet >= lad.top - 0.02 && vn > 0;
-        if (!state.roam.climb && vn > 0.1 && !atTop && feet < lad.top - 0.3) state.roam.climb = true;
-        if (state.roam.climb && feet <= lad.bottom + 0.01 && vn <= 0) state.roam.climb = false;
-        if (state.roam.climb) {
-          climb = clamp(vn / 1.6, -1, 1) * CLIMB;
-          if (!atTop) { mvx -= vn * lad.nx; mvz -= vn * lad.nz; }
-        }
-      } else state.roam.climb = false;
-      if (mvx || mvz) {
-        // Move, then push the body out of any wall it overlaps. The body is a 0.3 m circle,
-        // so it slides along walls and round corners instead of snagging on them.
-        const p = resolveCircle(state.roam.x + mvx * dt, state.roam.z + mvz * dt);
-        // A step higher than 0.35 m is a wall, not a stair, and a continuous ramp is only
-        // climbable up to 0.6 m/m; a steeper plane is a wall even though its cells are open.
-        // The body also needs 1.7 m of headroom over its footprint at the new position, and a
-        // leaning wall it cannot be pushed clear of (its full ankle..head sweep) vetoes the move
-        // instead of letting the body tunnel through the overhang. On a ladder the rise counts
-        // from the feet.
-        const rise = floorAt(p[0], p[1]) - (state.roam.climb ? feet : floorAt(state.roam.x, state.roam.z));
-        const climbable = rise <= STEP_UP && !(rise > 0.02 && L.floorSlope(p[0], p[1]) > WALK_GRADE);
-        const fits = headroomOK(p[0], p[1]) || !headroomOK(state.roam.x, state.roam.z);
-        if (climbable && fits && (!p[2] || state.roam.segOverlap)) {
-          // Walking over the head of a ladder takes hold of it instead of dropping down the shaft.
-          const into = !state.roam.climb && ladderHere(p[0], p[1]);
-          if (into && feet > into.bottom + STEP_UP && mvx * into.nx + mvz * into.nz < 0) state.roam.climb = true;
-          state.roam.x = p[0]; state.roam.z = p[1];
-          state.roam.segOverlap = p[2];
-        }
-      }
-      let impact = 0;
-      if (state.roam.climb) {
-        const on = ladderHere(state.roam.x, state.roam.z);
-        state.roam.vy = 0;
-        if (on) {
-          state.roam.ey = clamp(state.roam.ey + climb * dt, on.bottom + L.EYE, on.top + L.EYE);
-          // On the rungs the body hangs square to the ladder: centred on it and half a metre off
-          // its wall, clear of the rails; at the head it is free to step off.
-          const e = Math.min(1, dt * 6), feetNow = state.roam.ey - L.EYE;
-          const df = feetNow < on.top - 0.05 ? on.face - 0.5 : 0;
-          state.roam.x += (on.nx * df + on.nz * on.along) * e;
-          state.roam.z += (on.nz * df - on.nx * on.along) * e;
-        } else state.roam.climb = false;   // stepped off at the head (or the side: then a fall)
-      } else {
-        // The eye rides the floor plane. A drop deeper than a step is a fall: gravity, then a
-        // landing exactly on the floor; a ramp is followed by the easing so it stays smooth.
-        const target = floorAt(state.roam.x, state.roam.z) + L.EYE;
-        // A fall, once started, keeps its speed until the floor: the landing is a real impact.
-        if (target < state.roam.ey - 0.3 || (state.roam.vy < 0 && target < state.roam.ey)) {
-          state.roam.vy -= 9.8 * dt;
-          state.roam.ey += state.roam.vy * dt;
-          if (state.roam.ey <= target) { state.roam.ey = target; impact = Math.max(0, -state.roam.vy); state.roam.vy = 0; }
-        } else {
-          state.roam.vy = 0;
-          const ease = target < state.roam.ey ? 12 : 18;
-          state.roam.ey += (target - state.roam.ey) * Math.min(1, dt * ease);
-          if (Math.abs(target - state.roam.ey) < 0.002) state.roam.ey = target;
-        }
-      }
-      const sx0 = state.roam.x;
-      crossStorey();
-      const shifted = state.roam.x - sx0;
-      // The body walks the distance actually covered: pushing into a wall takes no steps, and
-      // the collision's push-out cannot add any.
-      const dx = state.roam.x - shifted - x0, dz = state.roam.z - z0;
+      const r = state.roam;
+      bodyIn.f = clamp((held.has('KeyW') ? 1 : 0) - (held.has('KeyS') ? 1 : 0) + stick.f, -1, 1);
+      bodyIn.s = clamp((held.has('KeyD') ? 1 : 0) - (held.has('KeyA') ? 1 : 0) + stick.s, -1, 1);
+      bodyIn.fast = roamFast || stick.fast;
+      bodyIn.jump = jumpQueued;
+      bodyIn.crouch = held.has('KeyC');
+      jumpQueued = false;
+      const x0 = r.x, z0 = r.z;
+      const res = body.step(r, bodyIn, dt);
+      const yr = r.yaw * DEG, sy = Math.sin(yr), cy = Math.cos(yr);
+      const dx = r.x - x0, dz = r.z - z0;
       gaitIn.dt = dt;
-      gaitIn.moved = Math.min(Math.hypot(dx, dz), Math.hypot(state.roam.vx, state.roam.vz) * dt);
+      gaitIn.moved = Math.min(Math.hypot(dx, dz), Math.hypot(r.vx, r.vz) * dt);
       gaitIn.fwd = (dx * sy + dz * cy) / dt;
       gaitIn.lat = (dx * cy - dz * sy) / dt;
-      gaitIn.run = roamFast;
-      gaitIn.impact = impact;
+      gaitIn.run = bodyIn.fast;
+      gaitIn.impact = res.impact;
+      gaitIn.air = r.air;
+      gaitIn.jump = res.jumped;
+      gaitIn.crouch = r.crouch;
       gaitIn.motion = roamFx();
       gaitIn.aspect = Math.max(state.view.w / state.view.h, state.view.h / state.view.w);
       Gait.step(gait, gaitIn);
-      if (state.roam.audio && (gait.out.step || impact > 1.2)) {
-        const fl = L.lampFieldAt(state.roam.x, state.roam.z);
-        if (gait.out.step) state.roam.audio.step(fl.vari, fl.ceilH, gait.run > 0.5, gait.out.step);
-        if (impact > 1.2) state.roam.audio.land(Math.min(1, impact / 5), fl.vari, fl.ceilH);
+      if (r.audio && (gait.out.step || res.jumped || res.impact > 1.2)) {
+        const fl = L.lampFieldAt(r.x, r.z, r.ey);
+        // The push-off of a jump is a footfall of its own.
+        if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1);
+        if (res.impact > 1.2) r.audio.land(Math.min(1, res.impact / 5), fl.vari, fl.ceilH);
       }
-    }
-
-    function resolveCircle(x, z) {
-      const r = 0.3;
-      for (let it = 0; it < 3; it++) {
-        let moved = false;
-        const cx = Math.floor(x), cz = Math.floor(z);
-        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
-          if (!blocked(i, j)) continue;
-          const px = x < i ? i : x > i + 1 ? i + 1 : x, pz = z < j ? j : z > j + 1 ? j + 1 : z;
-          const dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz;
-          if (d2 >= r * r) continue;
-          if (d2 > 1e-12) {
-            const d = Math.sqrt(d2), push = r - d;
-            x += dx / d * push; z += dz / d * push;
-          } else {
-            // Centre inside the wall cell: leave by the nearest face.
-            const l = x - i, rr = i + 1 - x, t = z - j, b = j + 1 - z, m = Math.min(l, rr, t, b);
-            if (m === l) x = i - r; else if (m === rr) x = i + 1 + r; else if (m === t) z = j - r; else z = j + 1 + r;
-          }
-          moved = true;
-        }
-        if (!moved) break;
-      }
-      const q = L.segPush(x, z, r);
-      // The fittings (a ladder's rails, a handrail) stop a slimmer body: arms and shoulders pass.
-      const feet = state.roam ? state.roam.ey - L.EYE : L.floorAt(q[0], q[1]);
-      const p = L.propPush(q[0], q[1], 0.12, feet + 0.05, feet + 1.7);
-      return [p[0], p[1], q[2]];
     }
 
     // Degrees per arrow-key press (Shift: a bigger step), for the tour and free roam alike.
@@ -439,7 +309,9 @@
       }
       syncMuteUi();
       if (!state.roam) setRoamHud(false);
-      dpad.hidden = !(state.roam && (coarse || state.view.w < 760));
+      touchPad.hidden = !(state.roam && touchUi);
+      if (!state.roam) resetTouch();
+      syncCrouch();
       tapeHud.hidden = !state.roam || !state.Q;
       if (tapeHud.hidden) {
         if (tapeHud.contains(document.activeElement)) canvas.focus({ preventScroll: true });
@@ -459,7 +331,11 @@
       lastAudioX = lastAudioZ = lastAudioCx = lastAudioCz = NaN;
       lastWalkT = 0;
       setRoamHud(false);
-      state.roam = { x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0, intro: null };
+      state.roam = {
+        x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0,
+        eyeH: Body.STAND_EYE, crouch: 0, air: false, climb: false, intro: null,
+      };
+      jumpQueued = false;
       state.roam.audio = sound ? window.BackroomsAudio : null;
       if (state.roam.audio && state.visible) state.roam.audio.start(); // Keep Web Audio inside the entry gesture.
       state.roam.intro = roamIntro(state.roam);
@@ -478,10 +354,10 @@
       if (sound) canvas.focus({ preventScroll: true });
       if (!roamHinted) {
         roamHinted = true;
-        const movementHint = coarse || state.view.w < 760
-          ? 'Roam: arrows move and step sideways, swipe sideways to turn. Tour returns you to the walk.'
-          : 'W A S D to walk · Shift to hurry · H for lab HUD · M to mute · Esc for tour.';
-        const recorderHint = coarse || state.view.w < 760 ? ' HUD shows the Field recorder.' : ' T opens the field recorder.';
+        const movementHint = touchUi
+          ? 'Left thumb walks, push past the ring to hurry · drag the right side to look · Jump and Crouch by your right thumb · Tour to leave.'
+          : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for lab HUD · M to mute · Esc for tour.';
+        const recorderHint = touchUi ? ' HUD shows the Field recorder.' : ' T opens the field recorder.';
         const text = movementHint + (state.Q ? recorderHint : '');
         // Announced through the status region, shown as a caption until the first step.
         clearTimeout(notice.t);
@@ -607,6 +483,16 @@
       }
       if (!state.roam) return;
       if (e.key === 'Shift') { roamFast = true; return; }
+      if (e.code === 'Space' || e.code === 'KeyC') {
+        // Space would scroll the page, and scrolling leaves free roam.
+        e.preventDefault();
+        if (state.roam.intro && !e.repeat) state.roam.intro = null;
+        if (e.code === 'KeyC') held.add('KeyC');
+        else if (!e.repeat) jumpQueued = true;
+        dismissNotice();
+        requestFrame();
+        return;
+      }
       if (e.target !== canvas && e.key.startsWith('Arrow')) {
         const step = keyStep(e);
         turn(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0,
@@ -620,7 +506,12 @@
       if (held.delete(e.code)) requestFrame();
     });
     window.addEventListener('blur', () => { held.clear(); });
-    for (const b of roamBtns) b.addEventListener('click', () => { if (state.roam) exitRoam(false); else startRoam(); });
+    // Roam is an explicit choice to walk, so it also leaves Still mode (a slow device's fallback).
+    for (const b of roamBtns) b.addEventListener('click', () => {
+      if (state.roam) { exitRoam(false); return; }
+      if (state.mode === 'still') setMode('world', true);
+      startRoam();
+    });
     if (roamHudBtn) roamHudBtn.addEventListener('click', () => {
       if (!state.roam) return;
       setRoamHud(!roamHud);
@@ -632,23 +523,98 @@
       canvas.focus({ preventScroll: true });
     });
 
-    // On-screen arrows for touch screens while roaming.
-    for (const b of dpad.querySelectorAll('[data-key]')) {
-      const code = b.dataset.key;
-      const up = () => { if (held.delete(code)) requestFrame(); };
-      b.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        if (state.roam && state.roam.intro && state.roam.intro.t0 < performance.now() - 50) state.roam.intro = null;
-        b.setPointerCapture(e.pointerId);
-        held.add(code);
-        dismissNotice();
-        requestFrame();
-      });
-      b.addEventListener('pointerup', up);
-      b.addEventListener('pointercancel', up);
-      b.addEventListener('lostpointercapture', up);
-      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Touch: the pad covers the room while roaming, so no swipe scrolls the page (a scroll
+    // leaves free roam). A touch on the left half becomes a floating stick under the thumb:
+    // analog walk and strafe, hurrying once pushed well past the ring. A drag on the right
+    // half looks around, yaw and pitch, at once with the stick. Jump is one press, Crouch
+    // toggles (a held button would pin the thumb that looks).
+    const stickEl = touchPad.querySelector('.stick'), knobEl = touchPad.querySelector('.stick-knob');
+    const jumpBtn = touchPad.querySelector('[data-touch="jump"]');
+    const crouchBtn = touchPad.querySelector('[data-touch="crouch"]');
+    const STICK_R = 52, STICK_DEAD = 0.12, STICK_RUN = 1.3;
+    const look1 = { id: -1, x: 0, y: 0 };
+    function cutIntro() {
+      if (state.roam && state.roam.intro && state.roam.intro.t0 < performance.now() - 50) state.roam.intro = null;
     }
+    function syncCrouch() { crouchBtn.setAttribute('aria-pressed', String(!!state.roam && held.has('KeyC'))); }
+    function resetStick() {
+      stick.id = -1; stick.f = stick.s = 0; stick.fast = false;
+      stickEl.classList.remove('active', 'run');
+      stickEl.style.left = stickEl.style.top = '';
+      knobEl.style.transform = '';
+    }
+    function resetTouch() { resetStick(); look1.id = -1; }
+    function moveStick(e) {
+      const dx = e.clientX - stick.x0, dy = e.clientY - stick.y0, d = Math.hypot(dx, dy);
+      const m = Math.min(1, d / STICK_R), k = d > 0 ? Math.min(d, STICK_R) / d : 0;
+      const live = m > STICK_DEAD;
+      // Rescaled past the dead zone, so a light push is a slow walk rather than a jump in speed.
+      const g = live ? (m - STICK_DEAD) / (1 - STICK_DEAD) / m : 0;
+      stick.f = -dy / STICK_R * g * (d > STICK_R ? STICK_R / d : 1);
+      stick.s = dx / STICK_R * g * (d > STICK_R ? STICK_R / d : 1);
+      stick.fast = d > STICK_R * STICK_RUN;
+      stickEl.classList.toggle('run', stick.fast);
+      knobEl.style.transform = 'translate(' + (dx * k).toFixed(1) + 'px,' + (dy * k).toFixed(1) + 'px)';
+    }
+    touchPad.addEventListener('pointerdown', (e) => {
+      if (!state.roam || e.target.closest('button')) return;
+      e.preventDefault();
+      cutIntro();
+      if (e.clientX < window.innerWidth / 2 && stick.id < 0) {
+        stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY;
+        stickEl.style.left = (e.clientX - STICK_R) + 'px';
+        stickEl.style.top = (e.clientY - STICK_R) + 'px';
+        stickEl.classList.add('active');
+        moveStick(e);
+      } else if (look1.id < 0) {
+        look1.id = e.pointerId; look1.x = e.clientX; look1.y = e.clientY;
+      } else return;
+      touchPad.setPointerCapture(e.pointerId);
+      dismissNotice();
+      requestFrame();
+    });
+    touchPad.addEventListener('pointermove', (e) => {
+      if (e.pointerId === stick.id) { moveStick(e); requestFrame(); return; }
+      if (e.pointerId !== look1.id) return;
+      // About 100 degrees across the short side of the screen; drag right turns right.
+      const k = 100 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
+      turn((e.clientX - look1.x) * k, -(e.clientY - look1.y) * k);
+      look1.x = e.clientX; look1.y = e.clientY;
+      requestFrame();
+    });
+    const touchUp = (e) => {
+      if (e.pointerId === stick.id) { resetStick(); requestFrame(); }
+      else if (e.pointerId === look1.id) look1.id = -1;
+    };
+    touchPad.addEventListener('pointerup', touchUp);
+    touchPad.addEventListener('pointercancel', touchUp);
+    touchPad.addEventListener('lostpointercapture', touchUp);
+    touchPad.addEventListener('contextmenu', (e) => e.preventDefault());
+    jumpBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!state.roam) return;
+      cutIntro();
+      jumpQueued = true;
+      dismissNotice();
+      requestFrame();
+    });
+    crouchBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!state.roam) return;
+      cutIntro();
+      if (!held.delete('KeyC')) held.add('KeyC');
+      syncCrouch();
+      dismissNotice();
+      requestFrame();
+    });
+    // Keyboard and switch access reach the same actions with a click.
+    jumpBtn.addEventListener('click', (e) => { if (e.detail === 0 && state.roam) { jumpQueued = true; requestFrame(); } });
+    crouchBtn.addEventListener('click', (e) => {
+      if (e.detail !== 0 || !state.roam) return;
+      if (!held.delete('KeyC')) held.add('KeyC');
+      syncCrouch();
+      requestFrame();
+    });
 
     // Pointer lock is opt-in: a click on the room while roaming. Esc releases it.
     document.addEventListener('mousemove', (e) => {
@@ -659,7 +625,7 @@
 
     Object.assign(S, {
       held, syncField, syncFlicker, stopFlicker, walkClock, roamStopped, roamMoving, stepRoam,
-      resolveCircle, keyStep, turn, startRoam, buildGrain, exitRoam, roamTo,
+      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo,
     });
   }
   (win.WorldParts || (win.WorldParts = {}))['09-roam'] = install;

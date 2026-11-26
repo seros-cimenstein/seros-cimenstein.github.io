@@ -1,82 +1,133 @@
 'use strict';
 
-// World-space geometry and visibility queries over the window and cache, with raycaster intersection tests.
+// World-space 3D multi-storey geometry, support, collision and acoustic queries over the stacked
+// render window and chunk cache. Single-storey callers omitting `feetY` keep exact compatibility.
 (function (root) {
   function install(S) {
-    const { CEIL, CS, SEG_STRIDE, depthOf, chunk, WW, wSolid, wLamp, wVar, wTint, wCe,
-      wFl, wFlGx, wFlGz, wCeGx, wCeGz, wSegN, wSeg, wSegLean, wBounded, wProp, wMood, windowState,
-      hasWindowTint, hasWindowSegs, hasWindowLean,
+    const { CEIL, CS, SEG_STRIDE, depthOf, chunk, WW, STACK_N, CENTER_LI, wLayers, layerForStorey,
+      wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wSegN, wSeg, wSegLean,
+      wBounded, wProp, wMood, windowState, hasWindowTint, hasWindowSegs, hasWindowLean,
       DIM_LAMP, segOut, segHit, leanHit } = S;
-    const { STAIR, STAIR_RISE } = S.Arch.level0;
+    const { STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, STAIR, CHUTE, STAIR_RISE,
+      storeyOf, physCx, storeyFromY } = S.Arch.level0;
     const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
 
-    function isSolid(x, z) {
-      const lx = x - windowState.wox, lz = z - windowState.woz;
-      if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) return wSolid[lz * WW + lx] === 1;
-      const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
-      return chunk(cx, cz).solid[(z - cz * CS) * CS + (x - cx * CS)] === 1;
+    // The plan data behind window cell (i, j) on storey s, for physics: the window layer where it
+    // holds that chunk (the centre storey always does), else the chunk cache. A stacked layer
+    // only loads the chunks near openings it needs for drawing; the rest of it is cleared slots
+    // (flat floor, 2.6 m ceiling, no walls, no fittings) that a body must never stand or bump on.
+    const WC = WW / CS, slot = { src: null, k: 0 };
+    function slotAt(s, i, j) {
+      const L = layerForStorey(s), ci = Math.floor(i / CS), cj = Math.floor(j / CS);
+      if (L && L.loaded && (s === windowState.ws || L.chunkLoaded[cj * WC + ci] === 1)) {
+        slot.src = L; slot.k = j * WW + i;
+      } else {
+        slot.src = chunk(windowState.wcx - 2 + ci + s * STOREY_SPAN, windowState.wcz - 2 + cj);
+        slot.k = (j - cj * CS) * CS + (i - ci * CS);
+      }
+      return slot;
     }
 
-    // Height of a sloped floor or ceiling at a world point, by interpolating the cell's plane; a
-    // stair cell's plane is taken in whole risers, as the renderer draws it.
-    function floorAt(x, z) {
+    function cellOnStorey(ix, iz, s) {
+      const lx = ix - windowState.wox, lz = iz - windowState.woz;
+      if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
+        const c = slotAt(s, lx, lz);
+        return { src: c.src, k: c.k, yBase: s * STOREY_H };
+      }
+      const pcx = Math.floor(ix / CS), cz = Math.floor(iz / CS);
+      const ch = chunk(pcx + s * STOREY_SPAN, cz);
+      return { src: ch, k: (iz - cz * CS) * CS + (ix - pcx * CS), yBase: s * STOREY_H };
+    }
+
+    function isSolid(x, z, feetY) {
+      const ix = Math.floor(x), iz = Math.floor(z);
+      if (feetY !== undefined) {
+        const s = storeyFromY(feetY);
+        const c = cellOnStorey(ix, iz, s);
+        return c.src.solid[c.k] === 1;
+      }
+      const lx = ix - windowState.wox, lz = iz - windowState.woz;
+      if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) return wSolid[lz * WW + lx] === 1;
+      const cx = Math.floor(ix / CS), cz = Math.floor(iz / CS);
+      return chunk(cx, cz).solid[(iz - cz * CS) * CS + (ix - cx * CS)] === 1;
+    }
+
+    // 3D support resolution at continuous world (x, z, feetY): resolves stacked floors, stair
+    // treads, open voids/drops, mezzanines (walking under AND on top), and tall multi-storey
+    // ceilings. Returns { floorY, ceilY, slope, flGx, flGz, vari, storey, solid }. The topmost
+    // floor at or under the body is its support even when it stands well above the feet: a
+    // stair flank, a landing's slab edge or a chute floor is an obstacle, never a way through
+    // to the storey below.
+    function supportAt(x, z, feetY) {
+      const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+      const sTop = storeyFromY(feetY + 0.35);
+      let sawOpenDn = false;
+      for (let s = sTop; s >= sTop - 12; s--) {
+        const c = cellOnStorey(ix, iz, s);
+        const { src, k, yBase } = c;
+        if (src.solid[k] === 1) return { floorY: yBase, ceilY: yBase, slope: 0, flGx: 0, flGz: 0, vari: 0, storey: s, solid: true };
+        const op = src.open ? src.open[k] : 0;
+        if (op & OPEN_DN) { sawOpenDn = true; continue; }
+        const P = src.fl[k] + src.flGx[k] * fx + src.flGz[k] * fz;
+        const flLocal = src.vari[k] === STAIR ? tread(P) : P;
+        const floorY = yBase + flLocal;
+        // Walk upward through OPEN_UP cells to find the true physical ceiling height above.
+        let ceilY = yBase + src.ce[k] + src.ceGx[k] * fx + src.ceGz[k] * fz;
+        if (op & OPEN_UP) {
+          let openTop = true;
+          for (let su = s + 1; su <= s + 12; su++) {
+            const cu = cellOnStorey(ix, iz, su);
+            const uOp = cu.src.open ? cu.src.open[cu.k] : 0;
+            ceilY = cu.yBase + cu.src.ce[cu.k] + cu.src.ceGx[cu.k] * fx + cu.src.ceGz[cu.k] * fz;
+            if (!(uOp & OPEN_UP)) { openTop = false; break; }
+          }
+          if (openTop) ceilY = (s + 13) * STOREY_H;
+        }
+        return {
+          floorY, ceilY,
+          slope: Math.hypot(src.flGx[k], src.flGz[k]),
+          flGx: src.flGx[k], flGz: src.flGz[k],
+          vari: src.vari[k], storey: s, solid: false,
+        };
+      }
+      if (sawOpenDn) {
+        return {
+          floorY: (sTop - 13) * STOREY_H,
+          ceilY: (sTop + 13) * STOREY_H,
+          slope: 0, flGx: 0, flGz: 0, vari: 0, storey: sTop - 13, solid: false,
+        };
+      }
+      const c = cellOnStorey(ix, iz, sTop);
+      return { floorY: c.yBase, ceilY: c.yBase + CEIL, slope: 0, flGx: 0, flGz: 0, vari: 0, storey: sTop, solid: false };
+    }
+
+    // Height of a floor at world (x, z), optionally resolved for a 3D feet height.
+    function floorAt(x, z, feetY) {
+      if (feetY !== undefined) return supportAt(x, z, feetY).floorY;
       const ix = Math.floor(x), iz = Math.floor(z), lx = ix - windowState.wox, lz = iz - windowState.woz;
       if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
         const k = lz * WW + lx, P = wFl[k] + wFlGx[k] * (x - ix) + wFlGz[k] * (z - iz);
-        return wVar[k] === STAIR ? tread(P) : P;
+        return wLayers[CENTER_LI].yBase + (wVar[k] === STAIR ? tread(P) : P);
       }
       const cx = Math.floor(ix / CS), cz = Math.floor(iz / CS), ch = chunk(cx, cz);
       const k = (iz - cz * CS) * CS + ix - cx * CS, P = ch.fl[k] + ch.flGx[k] * (x - ix) + ch.flGz[k] * (z - iz);
       return ch.vari[k] === STAIR ? tread(P) : P;
     }
 
-    function lampFieldAt(x, z) {
-      const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
-      const depth = depthOf(cx, cz);
-      const lx = x - windowState.wox, lz = z - windowState.woz, ix = Math.floor(lx), iz = Math.floor(lz);
-      const cell = ix >= 0 && iz >= 0 && ix < WW && iz < WW ? iz * WW + ix : -1;
-      let nearestSq = 144, litWeight = 0, deadWeight = 0, bestLx = 0, bestLz = 0, hasLit = false;
-      if (windowState.wcx !== 1e9) {
-        const z0 = Math.max(0, Math.ceil(lz - 8.5)), z1 = Math.min(WW - 1, Math.floor(lz + 7.5));
-        const x0 = Math.max(0, Math.ceil(lx - 8.5)), x1 = Math.min(WW - 1, Math.floor(lx + 7.5));
-        for (let j = z0; j <= z1; j++) {
-          const dz = j + 0.5 - lz;
-          for (let i = x0; i <= x1; i++) {
-            const lamp = wLamp[j * WW + i];
-            if (!lamp) continue;
-            const dx = i + 0.5 - lx, dsq = dx * dx + dz * dz;
-            if (dsq > 64) continue;
-            if (lamp === 1 || lamp === 4) {
-              litWeight += 1 / (1 + dsq / 9);
-              if (dsq < nearestSq) { nearestSq = dsq; bestLx = i; bestLz = j; hasLit = true; }
-            } else if (lamp === 2) deadWeight += 1 / (1 + dsq / 4);
-            else if (lamp === 3) {
-              litWeight += DIM_LAMP / (1 + dsq / 9);
-              if (dsq < nearestSq) { nearestSq = dsq; bestLx = i; bestLz = j; hasLit = true; }
-            }
-          }
-        }
-      }
-      const fixtureHash = hasLit ? ((Math.imul((windowState.wox + bestLx) | 0, 73856093) ^ Math.imul((windowState.woz + bestLz) | 0, 19349663)) >>> 0) : 0;
-      return { nearLitDist: Math.sqrt(nearestSq), litWeight, deadWeight,
-        mood: cell < 0 ? 1 : wMood[cell], depth, ceilH: cell < 0 ? CEIL : wCe[cell],
-        vari: cell < 0 ? 0 : wVar[cell], tint: cell < 0 || !hasWindowTint() ? 0 : wTint[cell],
-        fixtureHash };
-    }
-
-    function ceilAt(x, z) {
+    function ceilAt(x, z, feetY) {
+      if (feetY !== undefined) return supportAt(x, z, feetY).ceilY;
       const ix = Math.floor(x), iz = Math.floor(z), lx = ix - windowState.wox, lz = iz - windowState.woz;
       if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
         const k = lz * WW + lx;
-        return wCe[k] + wCeGx[k] * (x - ix) + wCeGz[k] * (z - iz);
+        return wLayers[CENTER_LI].yBase + wCe[k] + wCeGx[k] * (x - ix) + wCeGz[k] * (z - iz);
       }
       const cx = Math.floor(ix / CS), cz = Math.floor(iz / CS), ch = chunk(cx, cz);
       const k = (iz - cz * CS) * CS + ix - cx * CS;
       return ch.ce[k] + ch.ceGx[k] * (x - ix) + ch.ceGz[k] * (z - iz);
     }
 
-    // Largest floor gradient (m/m) at a point, and whether the cell has any tilted plane.
-    function floorSlope(x, z) {
+    function floorSlope(x, z, feetY) {
+      if (feetY !== undefined) return supportAt(x, z, feetY).slope;
       const ix = Math.floor(x), iz = Math.floor(z), lx = ix - windowState.wox, lz = iz - windowState.woz;
       if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
         const k = lz * WW + lx; return Math.hypot(wFlGx[k], wFlGz[k]);
@@ -85,6 +136,7 @@
       const k = (iz - cz * CS) * CS + ix - cx * CS;
       return Math.hypot(ch.flGx[k], ch.flGz[k]);
     }
+
     function tiltedAt(x, z) {
       const ix = Math.floor(x), iz = Math.floor(z), lx = ix - windowState.wox, lz = iz - windowState.woz;
       if (lx >= 0 && lz >= 0 && lx < WW && lz < WW) {
@@ -95,7 +147,78 @@
       return !!(ch.flGx[k] || ch.flGz[k] || ch.ceGx[k] || ch.ceGz[k]);
     }
 
-    // Tests for a segment crossing; full-height walls in the starting cell are skipped.
+    // Architectural light & acoustic field around (x, z, ey): computes direct room hum, true
+    // multi-storey ceiling height, open-atrium volume fraction, and cross-floor sound bleed
+    // (clear through real openings vs muffled through solid floor slabs).
+    function lampFieldAt(x, z, ey) {
+      const s = ey !== undefined ? storeyFromY(ey) : windowState.ws;
+      const pcx = physCx(Math.floor(x / CS)), cz = Math.floor(z / CS);
+      const depth = depthOf(pcx + s * STOREY_SPAN, cz);
+      const L0 = layerForStorey(s) || wLayers[CENTER_LI];
+      const lx = x - windowState.wox, lz = z - windowState.woz, ix = Math.floor(lx), iz = Math.floor(lz);
+      const cell = ix >= 0 && iz >= 0 && ix < WW && iz < WW ? iz * WW + ix : -1;
+      let nearestSq = 144, litWeight = 0, deadWeight = 0, bestLx = 0, bestLz = 0, hasLit = false;
+      let openCells = 0, sampleCells = 0, crossOpen = 0, crossMuffled = 0;
+      if (windowState.wcx !== 1e9 && L0.loaded) {
+        const z0 = Math.max(0, Math.ceil(lz - 8.5)), z1 = Math.min(WW - 1, Math.floor(lz + 7.5));
+        const x0 = Math.max(0, Math.ceil(lx - 8.5)), x1 = Math.min(WW - 1, Math.floor(lx + 7.5));
+        for (let j = z0; j <= z1; j++) {
+          const dz = j + 0.5 - lz;
+          for (let i = x0; i <= x1; i++) {
+            const dx = i + 0.5 - lx, dsq = dx * dx + dz * dz;
+            if (dsq > 64) continue;
+            const k = j * WW + i;
+            if (dsq <= 36) {
+              sampleCells++;
+              if (L0.open[k]) openCells++;
+            }
+            const lamp = L0.lamp[k];
+            if (lamp) {
+              if (lamp === 1 || lamp === 4) {
+                litWeight += 1 / (1 + dsq / 9);
+                if (dsq < nearestSq) { nearestSq = dsq; bestLx = i; bestLz = j; hasLit = true; }
+              } else if (lamp === 2) deadWeight += 1 / (1 + dsq / 4);
+              else if (lamp === 3) {
+                litWeight += DIM_LAMP / (1 + dsq / 9);
+                if (dsq < nearestSq) { nearestSq = dsq; bestLx = i; bestLz = j; hasLit = true; }
+              }
+            }
+          }
+        }
+        // Adjacent storey acoustic bleed: clear through OPEN_UP / OPEN_DN, muffled through solid slabs.
+        for (const ds of [-1, 1]) {
+          const La = layerForStorey(s + ds);
+          if (!La || !La.loaded) continue;
+          const openBit = ds > 0 ? OPEN_UP : OPEN_DN;
+          for (let j = Math.max(0, iz - 6); j <= Math.min(WW - 1, iz + 6); j++) {
+            const dz = j + 0.5 - lz;
+            for (let i = Math.max(0, ix - 6); i <= Math.min(WW - 1, ix + 6); i++) {
+              const lamp = La.lamp[j * WW + i];
+              if (lamp !== 1 && lamp !== 3) continue;
+              const dx = i + 0.5 - lx, dsq = dx * dx + dz * dz + STOREY_H * STOREY_H;
+              if (dsq > 64) continue;
+              const w = (lamp === 1 ? 1 : DIM_LAMP) / (1 + dsq / 12);
+              const viaOpen = (L0.open[j * WW + i] & openBit) || (cell >= 0 && (L0.open[cell] & openBit));
+              if (viaOpen) crossOpen += w;
+              else crossMuffled += w;
+            }
+          }
+        }
+      }
+      const sup = ey !== undefined ? supportAt(x, z, ey - 1.6) : null;
+      const ceilH = sup ? Math.max(1.8, sup.ceilY - sup.floorY) : (cell < 0 ? CEIL : L0.ce[cell]);
+      const fixtureHash = hasLit ? ((Math.imul((windowState.wox + bestLx) | 0, 73856093) ^ Math.imul((windowState.woz + bestLz) | 0, 19349663)) >>> 0) : 0;
+      return {
+        nearLitDist: Math.sqrt(nearestSq), litWeight: litWeight + crossOpen * 0.65, deadWeight,
+        mood: cell < 0 ? 1 : L0.mood[cell], depth, ceilH,
+        openVolume: sampleCells ? openCells / sampleCells : 0,
+        crossOpen, crossMuffled,
+        vari: cell < 0 ? 0 : L0.vari[cell],
+        tint: cell < 0 || !hasWindowTint() ? 0 : L0.tint[cell],
+        fixtureHash,
+      };
+    }
+
     function segBlocks(ax, ay, az, bx, by, bz) {
       const dx = bx - ax, dy = by - ay, dz = bz - az;
       let mx = Math.floor(ax), mz = Math.floor(az);
@@ -127,17 +250,12 @@
       const tx = dx ? Math.abs(1 / dx) : Infinity, tz = dz ? Math.abs(1 / dz) : Infinity;
       let nx = dx ? (dx > 0 ? mx + 1 - ax : ax - mx) * tx : Infinity;
       let nz = dz ? (dz > 0 ? mz + 1 - az : az - mz) * tz : Infinity;
-      // Thin walls are tested in window-local coordinates (the same parameter as the DDA).
       const lx0 = ax - windowState.wox, lz0 = az - windowState.woz;
       for (let n = 0; n < 256; n++) {
         const leave = Math.min(1, nx, nz);
-        // Sample the ceiling plane at both ends of the crossing (a sloped ceiling may pinch
-        // below the sight line inside a cell whose centre is still high).
         const c0 = ceilAt(ax + dx * enter, az + dz * enter);
         const c1 = ceilAt(ax + dx * leave, az + dz * leave);
         if (isSolid(mx, mz) || Math.max(ay + dy * enter, ay + dy * leave) >= Math.min(c0, c1)) return false;
-        // A thin contour wall inside this cell blocks a sight line that crosses it below its
-        // own ceiling (walls are floor..ceiling; the ceiling is the cell's bay height).
         if (hasWindowSegs()) {
           const wmx = mx - windowState.wox, wmz = mz - windowState.woz;
           if (wmx >= 0 && wmz >= 0 && wmx < WW && wmz < WW) {
@@ -153,36 +271,50 @@
       return false;
     }
 
-    // Push a circle (radius r) out of any thin wall surface in the 3 x 3 cells around (x, z).
-    // A leaning wall is a family of plan lines, one per height: the body is tested at ankle,
-    // chest/eye and head height and pushed out of each, so its full swept height is respected
-    // (you cannot pass a wall that leans over your head, nor squeeze past one at ankle level).
-    // Returns [x, z, overlap]; world.js keeps the old position when a move cannot be resolved.
-    function segPush(x, z, r) {
-      const base = floorAt(x, z);
-      // Window-local coordinates: the wall arrays are indexed by cells of the 5 x 5 window,
-      // not by world cell coordinates.
+    // Push a circle (radius r, feet at `feetY`, h tall) out of walls/parapets/overlook-slots across
+    // all loaded storey layers whose vertical span overlaps the body [feetY + 0.05 .. feetY + h].
+    // A full-height wall whose top is within `step` of the feet is a riser the body steps up
+    // (the floor beyond it decides), as where a stair's top tread meets the landing's slab edge.
+    function segPush(x, z, r, feetY, h = 1.75, step = 0.05) {
+      const base = feetY !== undefined ? feetY : floorAt(x, z);
+      const bodyLo = base + 0.05, bodyHi = base + h, riserLo = base + Math.max(0.05, step);
       let wx = x - windowState.wox, wz = z - windowState.woz;
-      const cx = Math.floor(wx), cz = Math.floor(wz);
-      for (let pass = 0; pass < 3; pass++) {
+      // Every storey whose walls can reach the body's height span.
+      const sLo = Math.ceil((bodyLo - STOREY_H - 0.5) / STOREY_H), sHi = Math.floor((bodyHi + 1.5) / STOREY_H);
+
+      const pushStorey = (s, checkOnly) => {
+        const yb = s * STOREY_H;
+        const bcx = Math.floor(wx), bcz = Math.floor(wz);
         let moved = false;
-        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+        for (let j = bcz - 1; j <= bcz + 1; j++) for (let i = bcx - 1; i <= bcx + 1; i++) {
           if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
-          const k = j * WW + i, n = wSegN[k];
+          const c = slotAt(s, i, j), src = c.src, k = c.k, n = src.segN[k];
+          if (!n || !src.seg) continue;
+          const seg = src.seg, segLean = src.segLean, open = src.open, ce = src.ce, fl = src.fl;
+          const cellTop = yb + ((open[k] & OPEN_UP) ? STOREY_H : ce[k]);
+          const cellBot = yb + ((open[k] & OPEN_DN) ? 0 : fl[k]);
           for (let q = 0; q < n; q++) {
             const o = k * SEG_STRIDE + q * 4;
-            const l = wSegLean[o];
-            const x0b = i + wSeg[o], z0b = j + wSeg[o + 1], x1b = i + wSeg[o + 2], z1b = j + wSeg[o + 3];
-            const kx = l !== -1 ? wSegLean[o + 2] : 0, kz = l !== -1 ? wSegLean[o + 3] : 0;
-            const y0 = l, y1 = wSegLean[o + 1];
-            // A vertical face needs one plan test if it touches the body's height span.
-            // Only a sheared face must be sampled across that overlap.
-            const lo = l === -1 ? base : Math.max(y0, base + 0.05);
-            const hi = l === -1 ? base : Math.min(y1, base + 1.75);
-            if (l !== -1 && hi <= lo) continue;
+            const l = segLean[o];
+            let lo, hi, kx = 0, kz = 0, y0w = 0;
+            if (l === -1) {
+              lo = Math.max(cellBot, riserLo);
+              hi = Math.min(cellTop, bodyHi);
+              if (hi <= lo + 1e-6) continue;
+            } else {
+              const y1l = segLean[o + 1];
+              if (y1l - l <= 1e-6) continue; // horizontal cap — not a vertical push wall
+              y0w = yb + l;
+              const y1w = yb + y1l;
+              lo = Math.max(y0w, bodyLo);
+              hi = Math.min(y1w, bodyHi);
+              if (hi <= lo + 1e-6) continue;
+              kx = segLean[o + 2]; kz = segLean[o + 3];
+            }
+            const x0b = i + seg[o], z0b = j + seg[o + 1], x1b = i + seg[o + 2], z1b = j + seg[o + 3];
             const steps = kx || kz ? Math.max(1, Math.min(8, Math.ceil((hi - lo) / 0.25))) : 0;
             for (let s = 0; s <= steps; s++) {
-              const shift = steps ? lo + (hi - lo) * s / steps - y0 : 0;
+              const shift = steps ? lo + (hi - lo) * s / steps - y0w : 0;
               const x0 = x0b + kx * shift, z0 = z0b + kz * shift, x1 = x1b + kx * shift, z1 = z1b + kz * shift;
               const ex = x1 - x0, ez = z1 - z0, len2 = ex * ex + ez * ez;
               if (!len2) continue;
@@ -190,43 +322,29 @@
               t = t < 0 ? 0 : t > 1 ? 1 : t;
               const px = x0 + ex * t, pz = z0 + ez * t;
               const dx = wx - px, dz = wz - pz, d = Math.hypot(dx, dz);
-              if (d >= r || d < 1e-9) continue;
-              const push = r - d;
-              wx += dx / d * push; wz += dz / d * push; moved = true;
+              if (checkOnly) {
+                if (d < r - 0.02) return true;
+              } else {
+                if (d >= r || d < 1e-9) continue;
+                const push = r - d;
+                wx += dx / d * push; wz += dz / d * push; moved = true;
+              }
             }
           }
         }
+        return moved;
+      };
+
+      for (let pass = 0; pass < 3; pass++) {
+        let moved = false;
+        for (let s = sLo; s <= sHi; s++) if (pushStorey(s, false)) moved = true;
         if (!moved) break;
       }
-      // Still inside a wall after the pushes: hand the caller a veto (no tunnelling).
-      let overlap = false;
-      for (let j = Math.floor(wz) - 1; j <= Math.floor(wz) + 1 && !overlap; j++) for (let i = Math.floor(wx) - 1; i <= Math.floor(wx) + 1 && !overlap; i++) {
-        if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
-        const k = j * WW + i, n = wSegN[k];
-        for (let q = 0; q < n; q++) {
-          const o = k * SEG_STRIDE + q * 4, l = wSegLean[o];
-          const kx = l !== -1 ? wSegLean[o + 2] : 0, kz = l !== -1 ? wSegLean[o + 3] : 0;
-          const y0 = l, y1 = wSegLean[o + 1];
-          const lo = l === -1 ? base : Math.max(y0, base + 0.05);
-          const hi = l === -1 ? base : Math.min(y1, base + 1.75);
-          if (l !== -1 && hi <= lo) continue;
-          const steps = kx || kz ? Math.max(1, Math.min(8, Math.ceil((hi - lo) / 0.25))) : 0;
-          for (let s = 0; s <= steps; s++) {
-            const shift = steps ? lo + (hi - lo) * s / steps - y0 : 0;
-            const x0 = i + wSeg[o] + kx * shift, z0 = j + wSeg[o + 1] + kz * shift;
-            const x1 = i + wSeg[o + 2] + kx * shift, z1 = j + wSeg[o + 3] + kz * shift;
-            const ex = x1 - x0, ez = z1 - z0, len2 = ex * ex + ez * ez;
-            if (!len2) continue;
-            let t = ((wx - x0) * ex + (wz - z0) * ez) / len2;
-            t = t < 0 ? 0 : t > 1 ? 1 : t;
-            if (Math.hypot(wx - (x0 + ex * t), wz - (z0 + ez * t)) < r - 0.02) { overlap = 1; break; }
-          }
-        }
-      }
+      let overlap = 0;
+      for (let s = sLo; s <= sHi && !overlap; s++) if (pushStorey(s, true)) overlap = 1;
       return [wx + windowState.wox, wz + windowState.woz, overlap];
     }
 
-    // Grid DDA between two points: true if no wall cell lies strictly between their cells.
     function visible(ax, az, bx, bz) {
       const dx = bx - ax, dz = bz - az;
       let mx = Math.floor(ax), mz = Math.floor(az);
@@ -243,31 +361,36 @@
       return true;
     }
 
-    // Pushes a body circle (world x, z, radius r, standing y0..y1) out of the fittings near it:
-    // a ladder's rails and legs, a handrail. Returns [x, z].
+    // Pushes a body circle (world x, z, radius r, standing y0..y1 in world metres) out of fittings
+    // (guardrails, ladder rails, wooden handrails) on every storey that reaches that height.
     function propPush(x, z, r, y0, y1) {
       let wx = x - windowState.wox, wz = z - windowState.woz;
       const cx = Math.floor(wx), cz = Math.floor(wz);
+      const sLo = Math.ceil((y0 - STOREY_H - 1.5) / STOREY_H), sHi = Math.floor((y1 + 1.5) / STOREY_H);
       for (let pass = 0; pass < 2; pass++) {
         let moved = false;
-        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
-          if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
-          const list = wProp[j * WW + i];
-          if (list === null) continue;
-          const ox = i - i % CS, oz = j - j % CS;
-          for (const b of list) {
-            const x0 = ox + b.x0, x1 = ox + b.x1, z0 = oz + b.z0, z1 = oz + b.z1;
-            const px = wx < x0 ? x0 : wx > x1 ? x1 : wx, pz = wz < z0 ? z0 : wz > z1 ? z1 : wz;
-            const bot = b.y0 + b.gx * (px - x0) + b.gz * (pz - z0);
-            if (bot > y1 || bot + b.h < y0) continue;
-            const dx = wx - px, dz = wz - pz, d2 = dx * dx + dz * dz;
-            if (d2 >= r * r) continue;
-            if (d2 > 1e-12) { const d = Math.sqrt(d2); wx += dx / d * (r - d); wz += dz / d * (r - d); }
-            else {
-              const l = wx - x0, rr = x1 - wx, t = wz - z0, bb = z1 - wz, m = Math.min(l, rr, t, bb);
-              if (m === l) wx = x0 - r; else if (m === rr) wx = x1 + r; else if (m === t) wz = z0 - r; else wz = z1 + r;
+        for (let s = sLo; s <= sHi; s++) {
+          const yb = s * STOREY_H;
+          for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+            if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
+            const c = slotAt(s, i, j);
+            const list = c.src.prop ? c.src.prop[c.k] : c.src.propCells ? c.src.propCells[c.k] : null;
+            if (!list) continue;
+            const ox = i - i % CS, oz = j - j % CS;
+            for (const b of list) {
+              const x0 = ox + b.x0, x1 = ox + b.x1, z0 = oz + b.z0, z1 = oz + b.z1;
+              const px = wx < x0 ? x0 : wx > x1 ? x1 : wx, pz = wz < z0 ? z0 : wz > z1 ? z1 : wz;
+              const bot = yb + b.y0 + b.gx * (px - x0) + b.gz * (pz - z0);
+              if (bot > y1 || bot + b.h < y0) continue;
+              const dx = wx - px, dz = wz - pz, d2 = dx * dx + dz * dz;
+              if (d2 >= r * r) continue;
+              if (d2 > 1e-12) { const d = Math.sqrt(d2); wx += dx / d * (r - d); wz += dz / d * (r - d); }
+              else {
+                const l = wx - x0, rr = x1 - wx, t = wz - z0, bb = z1 - wz, m = Math.min(l, rr, t, bb);
+                if (m === l) wx = x0 - r; else if (m === rr) wx = x1 + r; else if (m === t) wz = z0 - r; else wz = z1 + r;
+              }
+              moved = true;
             }
-            moved = true;
           }
         }
         if (!moved) break;
@@ -275,13 +398,51 @@
       return [wx + windowState.wox, wz + windowState.woz];
     }
 
-    const hasSeg = (x, z) => { const i = Math.floor(x) - windowState.wox, j = Math.floor(z) - windowState.woz;
-        if (i >= 0 && j >= 0 && i < WW && j < WW) return wSegN[j * WW + i] !== 0;
-        const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
-        return chunk(cx, cz).segN[(z - cz * CS) * CS + x - cx * CS] !== 0; };
+    const hasSeg = (x, z) => {
+      const i = Math.floor(x) - windowState.wox, j = Math.floor(z) - windowState.woz;
+      if (i >= 0 && j >= 0 && i < WW && j < WW) return wSegN[j * WW + i] !== 0;
+      const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
+      return chunk(cx, cz).segN[(z - cz * CS) * CS + x - cx * CS] !== 0;
+    };
 
-    Object.assign(S, { isSolid, floorAt, lampFieldAt, ceilAt, floorSlope, tiltedAt, segBlocks,
-      segPush, propPush, visible, visible3, hasSeg });
+    // Fast check whether any bounded hanging slab (crouch-under wall / low soffit) overlaps
+    // the body's upper span [feetY + 0.5 .. feetY + h] within radius r.
+    function overheadBlocked(x, z, r, feetY, h) {
+      const wx = x - windowState.wox, wz = z - windowState.woz;
+      const bcx = Math.floor(wx), bcz = Math.floor(wz);
+      const bodyLo = feetY + 0.5, bodyHi = feetY + h;
+      const sLo = Math.floor(bodyLo / STOREY_H), sHi = Math.floor(bodyHi / STOREY_H);
+      for (let s = sLo; s <= sHi; s++) {
+        const yb = s * STOREY_H;
+        for (let j = bcz - 1; j <= bcz + 1; j++) for (let i = bcx - 1; i <= bcx + 1; i++) {
+          if (i < 0 || j < 0 || i >= WW || j >= WW) continue;
+          const c = slotAt(s, i, j), src = c.src, k = c.k;
+          // A loaded layer counts hanging segments in `bounded`; a bare chunk in `boundedN`, made only when it has any.
+          const hung = src.bounded || src.boundedN;
+          if (!hung || !hung[k] || !src.seg) continue;
+          const n = src.segN[k], seg = src.seg, segLean = src.segLean;
+          for (let q = 0; q < n; q++) {
+            const o = k * SEG_STRIDE + q * 4;
+            const y0l = segLean[o];
+            if (y0l <= 0.1) continue; // only hanging slabs (y0 above floor)
+            const y1l = segLean[o + 1];
+            if (y1l - y0l <= 1e-6) continue;
+            if (yb + y0l >= bodyHi || yb + y1l <= bodyLo) continue;
+            const x0 = i + seg[o], z0 = j + seg[o + 1], x1 = i + seg[o + 2], z1 = j + seg[o + 3];
+            const ex = x1 - x0, ez = z1 - z0, len2 = ex * ex + ez * ez;
+            if (!len2) continue;
+            let t = ((wx - x0) * ex + (wz - z0) * ez) / len2;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const dx = wx - (x0 + ex * t), dz = wz - (z0 + ez * t);
+            if (dx * dx + dz * dz < r * r) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    Object.assign(S, { isSolid, supportAt, floorAt, lampFieldAt, ceilAt, floorSlope, tiltedAt, segBlocks,
+      segPush, overheadBlocked, propPush, visible, visible3, hasSeg });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['06-queries'] = install;
 })(window);

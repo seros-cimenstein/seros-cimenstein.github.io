@@ -8,7 +8,7 @@
 
     /* ---------- Chunk store (LRU) ---------- */
     const store = new Map();
-    const STORE_CAP = 128;  // 49 prewarmed + a 25-chunk window + the core + a 25-chunk twin storey window
+    const STORE_CAP = 256;  // multi-storey 5x5 stack (up to 5 storeys = 125) + prewarm ring + core
     let useClock = 0;
     const key = (cx, cz) => cx + ',' + cz;
     /* ---------- Walkability over a height field ---------- */
@@ -35,7 +35,7 @@
     // chunk joins the render window.
     const preStats = { hit: 0, miss: 0 };
     const lightStats = [0, 0, 0];   // previews made: camera, 3 x 3, outer ring
-    function prefetch(cx, cz) {
+    function prefetchOne(cx, cz) {
       const id = key(cx, cz), cached = store.get(id);
       // A window or a neighbour bake can cache and even bake the diagnostic shell before
       // Q prearms its real plan. Never retain that shell as a successful prewarm.
@@ -50,8 +50,31 @@
           return inWindow(cx, cz); // caller recopies only a shell already in the active window
         }
       }
-      chunk(cx, cz).pre = 1;
+      const ch = chunk(cx, cz);
+      ch.pre = 1;
+      if (!ch.light && depthOf(cx, cz) >= 3) provisional(ch, 4);
       return false;
+    }
+    function prefetch(cx, cz) {
+      const recopy = prefetchOne(cx, cz);
+      const { connectorAt, physCx, storeyOf, STOREY_SPAN } = S.Arch.level0;
+      if (connectorAt && depthOf(cx, cz) >= 3) {
+        const con = connectorAt(cx, cz, S.seed());
+        if (con) {
+          const pcx = physCx(cx), s = storeyOf(cx);
+          const dirs = con.endless ? [-2, -1, 1, 2] : [];
+          if (!con.endless) {
+            for (let ds = -2; ds <= 2; ds++) {
+              if (ds !== 0 && con.level + ds >= 0 && con.level + ds < con.stories) dirs.push(ds);
+            }
+          }
+          for (const ds of dirs) {
+            const sx = (s + ds) * STOREY_SPAN, r = Math.abs(ds) === 1 ? 1 : 0;
+            for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) prefetchOne(pcx + dx + sx, cz + dz);
+          }
+        }
+      }
+      return recopy;
     }
     // Prewarm hook: make sure a future-window chunk has a preview light map, so the frame that
     // first copies it never computes one. A prewarmed chunk is always meant to be baked later,
@@ -72,6 +95,7 @@
     function evict(keep) {
       const preChunk = getPreChunk();
       const { wcx, wcz } = windowState;
+      const { physCx } = S.Arch.level0;
       let old = null, oldPre = null;
       for (const ch of store.values()) {
         // Never the chunk just built (its caller holds it), nor the one a prewarm bake runs on:
@@ -79,7 +103,7 @@
         if (ch === keep || ch === preChunk || inWindow(ch.cx, ch.cz)) continue;
         // A prewarmed chunk is kept only while it is still in the prewarm ring (3 chunks): a
         // stale mark behind the camera must not push out the neighbours the ring's bakes need.
-        if (ch.pre && Math.max(Math.abs(ch.cx - wcx), Math.abs(ch.cz - wcz)) <= 3) {
+        if (ch.pre && Math.max(Math.abs(physCx(ch.cx) - wcx), Math.abs(ch.cz - wcz)) <= 3) {
           if (!oldPre || ch.use < oldPre.use) oldPre = ch;
           continue;
         }

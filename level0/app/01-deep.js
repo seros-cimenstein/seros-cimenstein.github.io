@@ -79,7 +79,8 @@
       // chunk the frame calls syncPending() after focus(), so nothing is copied twice.
       const wc = L.windowChunk();
       const ccx0 = Math.floor(cam.eye[0] / L.CS), ccz0 = Math.floor(cam.eye[2] / L.CS);
-      if (ccx0 === wc[0] && ccz0 === wc[1]) syncPending();
+      const ws0 = window.Arch && window.Arch.level0 ? window.Arch.level0.storeyFromY(cam.eye[1]) : 0;
+      if (ccx0 === wc[0] && ccz0 === wc[1] && ws0 === L.windowStorey()) syncPending();
     }
 
     // Copy changed plans into the current window one chunk at a time (1-4 per frame) instead
@@ -134,11 +135,14 @@
     }
     function prewarmNear() {
       if (!state.Q || state.mode !== 'world' || !state.roam || prewarmTimer || state.prewarmQ.length) return;
-      const S = L.CS, cx = Math.floor(cam.eye[0] / S), cz = Math.floor(cam.eye[2] / S);
+      const S = L.CS, Storeys = window.Arch && window.Arch.level0;
+      const pcx = Math.floor(cam.eye[0] / S), cz = Math.floor(cam.eye[2] / S);
+      const st = Storeys ? Storeys.storeyFromY(cam.eye[1]) : 0;
+      const span = Storeys ? Storeys.STOREY_SPAN : 4096;
+      const cx = pcx + st * span;
       const key = cx + ',' + cz;
       if (key === state.prewarmKey) return;
       state.prewarmKey = key;
-      // Nearest first, walking direction first among equals; skip chunks already baked.
       const yaw = (cam.yaw || 0) * Math.PI / 180, fx = Math.sin(yaw), fz = Math.cos(yaw);
       const list = [];
       for (let dz = -3; dz <= 3; dz++) {
@@ -146,19 +150,32 @@
           const nx = cx + dx, nz = cz + dz;
           if (L.depthOf(nx, nz) < 3) continue;
           if (L.isBaked(nx, nz)) continue;
-          const ax = (nx + 0.5) * S - cam.eye[0], az = (nz + 0.5) * S - cam.eye[2];
+          const ax = (pcx + dx + 0.5) * S - cam.eye[0], az = (nz + 0.5) * S - cam.eye[2];
           const ahead = Math.max(0, ax * fx + az * fz);
           list.push([dx * dx + dz * dz - 1.5 * ahead, nx, nz]);
         }
       }
-      // A connector here leads into another storey: its twin's window is planned and lit
-      // before the walk can reach the move, the twin chunk itself first of all.
-      const Storeys = window.Arch && window.Arch.level0;
-      const con = Storeys && Storeys.connectorAt ? Storeys.connectorAt(cx, cz, L.seed()) : null;
-      if (con) {
+      // Prewarm stacked storeys for any multi-storey opening within 2 chunks of the camera.
+      if (Storeys && Storeys.connectorAt) {
+        const adjStoreys = new Set();
         for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-          const nx = cx + con.dcx + dx, nz = cz + dz;
-          if (!L.isBaked(nx, nz)) list.push([dx || dz ? 2 + dx * dx + dz * dz : -100, nx, nz]);
+          const con = Storeys.connectorAt(cx + dx, cz + dz, L.seed());
+          if (!con) continue;
+          if (con.endless) {
+            for (const ds of [-2, -1, 1, 2]) adjStoreys.add(st + ds);
+          } else {
+            for (let lv = 0; lv < con.stories; lv++) {
+              const sOther = con.lower + lv;
+              if (sOther !== st && Math.abs(sOther - st) <= 2) adjStoreys.add(sOther);
+            }
+          }
+        }
+        for (const sOther of adjStoreys) {
+          const baseX = pcx + sOther * span;
+          for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+            const nx = baseX + dx, nz = cz + dz;
+            if (L.depthOf(nx, nz) >= 3 && !L.isBaked(nx, nz)) list.push([1.5 + dx * dx + dz * dz, nx, nz]);
+          }
         }
       }
       list.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);

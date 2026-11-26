@@ -37,7 +37,10 @@
       if (!surveyEl || !surveyEl.open || !surveyOut.region) return;
       if (!state.Q) { setText(surveyOut.region, 'model not loaded'); return; }
       if (surveyOut.temp) setText(surveyOut.temp, Number(state.Q.opts.temperature).toFixed(2));
-      const S = L.CS, cx = Math.floor(cam.eye[0] / S), cz = Math.floor(cam.eye[2] / S);
+      const S = L.CS, Storeys = window.Arch && window.Arch.level0;
+      const st0 = Storeys ? Storeys.storeyFromY(cam.eye[1]) : 0;
+      const pcx = Math.floor(cam.eye[0] / S), cz = Math.floor(cam.eye[2] / S);
+      const cx = pcx + st0 * (Storeys ? Storeys.STOREY_SPAN : 4096);
       if (L.depthOf(cx, cz) < 3) {
         setText(surveyOut.region, 'classical wing');
         setText(surveyOut.mode, '—'); setText(surveyOut.p, '—'); setText(surveyOut.coh, '—');
@@ -46,7 +49,8 @@
         return;
       }
       const id = cx + ',' + cz, st = state.Q.stats(id);
-      setText(surveyOut.region, st && st.measured ? id : id + ' · unmeasured');
+      const label = st0 ? pcx + ',' + cz + ' · F' + (st0 > 0 ? '+' + st0 : st0) : id;
+      setText(surveyOut.region, st && st.measured ? label : label + ' · unmeasured');
       if (!st || !st.measured) {
         setText(surveyOut.mode, '—'); setText(surveyOut.p, '—'); setText(surveyOut.coh, '—');
         setText(surveyOut.n, '0'); setText(surveyOut.partner, '—');

@@ -11,7 +11,7 @@
 (function (root) {
   function install(S) {
     const { hash, rng } = S.Arch;
-    const { depthAt } = S.Arch.level0;
+    const { depthAt, STOREY_SPAN, STOREY_H, storeyOf, physCx, storeyFromY } = S.Arch.level0;
     const { VERSION, CS, NC, DEFAULTS, edgeOpenings, eigSym, camera, boxVisible,
       classicalBoxVisible, nearBody, NB, finalizeLayout, makeRegion, probabilities, evolve,
       collapsePure, pairFor, evolvePair, pairMarginal, collapsePair } = S;
@@ -184,49 +184,80 @@
           lz: Math.floor(cam.eye[2]) - Math.floor(cam.eye[2] / CS) * CS,
           x: cam.eye[0], z: cam.eye[2],
         };
-        // The renderer only ever draws chunks in its 5 x 5 window; one ring more covers the
-        // bake margin and a chunk diagonal at the 36 m draw distance. The distance filter
-        // below still applies.
-        const reach = opts.observeReach, bodyCx = Math.floor(cam.eye[0] / CS), bodyCz = Math.floor(cam.eye[2] / CS);
-        // The renderer bakes every fixture within 8 m of a visible surface. Its
-        // source and intervening walls must remain frozen even just off-screen.
-        // Keep the classical tour's guard and observation radius unchanged.
-        const deepView = depthAt(bodyCx, bodyCz) >= opts.depth;
-        const visible = deepView ? boxVisible : classicalBoxVisible, pad = deepView ? 8.75 : 0.75;
-        const cx0 = bodyCx - reach, cx1 = bodyCx + reach, cz0 = bodyCz - reach, cz1 = bodyCz + reach;
-        for (let cz = cz0; cz <= cz1; cz++) {
-          for (let cx = cx0; cx <= cx1; cx++) {
-            if (depthAt(cx, cz) < opts.depth) continue;
-            const held = nearBody(cam, cx, cz, opts.playerHold);
-            if (!held && !visible(cam, cx, cz, pad)) continue;
-            const r = prepare(cx, cz, time);
-            if (!r) continue;
-            seen.add(r.id);
-            observed.push(r.id);
-            const inside = cx === bodyCx && cz === bodyCz;
-            if (r.frozen) { still.push(r.id); r.tLast = time; continue; }
-            if (r.prearmed) {
-              // The plan was already collapsed off-screen by prearm(); the first frame that
-              // shows it adopts it rather than sampling again. A thawed region later in the
-              // session is not prearmed, so the ordinary absence/Zeno rule applies.
-              r.prearmed = false;
+        // Multi-storey observation: the camera moves in continuous 3D (x, y, z); storeys within
+        // vertical view around bodyS are observed and frozen together so no floor visible through
+        // an atrium, balcony, stair, overlook slot or shaft can ever collapse in sight.
+        const reach = opts.observeReach;
+        const rawCx = Math.floor(cam.eye[0] / CS), bodyCz = Math.floor(cam.eye[2] / CS);
+        const packedS = storeyOf(rawCx);
+        const bodyS = packedS !== 0 ? packedS : storeyFromY(cam.eye[1]);
+        const bodyPcx = physCx(rawCx);
+        const deepView = bodyS !== 0 || depthAt(bodyPcx, bodyCz) >= opts.depth;
+        const pad = deepView ? 8.75 : 0.75;
+        const cx0 = bodyPcx - reach, cx1 = bodyPcx + reach, cz0 = bodyCz - reach, cz1 = bodyCz + reach;
+        const physCam = packedS !== 0 ? { ...cam, eye: [cam.eye[0] - packedS * STOREY_SPAN * CS, cam.eye[1], cam.eye[2]] } : cam;
+        // Only observe adjacent storeys around actual vertical openings reachable from bodyS,
+        // keeping flat stretches single-storey while freezing every floor visible through an opening.
+        const extra = [null, null, null, null, null];
+        if (deepView && Arch.level0.connectorAt) {
+          const mark = (slot, cxm, czm, r) => {
+            const set = extra[slot] || (extra[slot] = new Set());
+            for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) set.add((cxm + dx) + ',' + (czm + dz));
+          };
+          for (let cz = cz0; cz <= cz1; cz++) for (let pcx = cx0; pcx <= cx1; pcx++) {
+            const con = Arch.level0.connectorAt(pcx + bodyS * STOREY_SPAN, cz, opts.seed);
+            if (!con) continue;
+            const r = Math.max(Math.abs(pcx - bodyPcx), Math.abs(cz - bodyCz)) <= 1 ? 1 : 0;
+            if (con.endless) {
+              mark(0, pcx, cz, 0); mark(1, pcx, cz, r); mark(3, pcx, cz, r); mark(4, pcx, cz, 0);
+            } else {
+              for (let ds = -2; ds <= 2; ds++) {
+                if (ds !== 0 && con.level + ds >= 0 && con.level + ds < con.stories) {
+                  mark(ds + 2, pcx, cz, Math.abs(ds) === 1 ? r : 0);
+                }
+              }
+            }
+          }
+        }
+        for (let ds = -2; ds <= 2; ds++) {
+          const slot = ds + 2;
+          if (ds !== 0 && !extra[slot]) continue;
+          const s = bodyS + ds, yMid = s * STOREY_H + 1.5;
+          for (let cz = cz0; cz <= cz1; cz++) {
+            for (let pcx = cx0; pcx <= cx1; pcx++) {
+              if (ds !== 0 && !extra[slot].has(pcx + ',' + cz)) continue;
+              const cx = pcx + s * STOREY_SPAN;
+              if (depthAt(cx, cz) < opts.depth) continue;
+              const sameStorey = ds === 0;
+              const held = sameStorey && nearBody(physCam, pcx, cz, opts.playerHold);
+              const vis = deepView ? boxVisible(physCam, pcx, cz, pad, yMid, 3.0) : classicalBoxVisible(physCam, pcx, cz, pad);
+              if (!held && !vis) continue;
+              const r = prepare(cx, cz, time);
+              if (!r) continue;
+              seen.add(r.id);
+              observed.push(r.id);
+              const inside = sameStorey && pcx === bodyPcx && cz === bodyCz;
+              if (r.frozen) { still.push(r.id); r.tLast = time; continue; }
+              if (r.prearmed) {
+                r.prearmed = false;
+                r.frozen = true;
+                r.tLast = time;
+                frozen.add(r.id);
+                still.push(r.id);
+                pushLog({ t: time, type: 'adopt', region: r.id, k: r.lastK });
+                continue;
+              }
+              if (r.measured && r.measureCount > 0 && r.recallLoss < 4 &&
+                Number.isFinite(r.lastThawedAt) && time - r.lastThawedAt >= 2500) {
+                r.recallLoss++;
+                r.layouts = [];
+                r.bodyCarve = false;
+              }
+              const k = measure(r, time, inside ? { ...body, x: physCam.eye[0] + s * STOREY_SPAN * CS } : null);
+              changed.push({ id: r.id, k });
               r.frozen = true;
-              r.tLast = time;
               frozen.add(r.id);
-              still.push(r.id);
-              pushLog({ t: time, type: 'adopt', region: r.id, k: r.lastK });
-              continue;
             }
-            if (r.measured && r.measureCount > 0 && r.recallLoss < 4 &&
-              Number.isFinite(r.lastThawedAt) && time - r.lastThawedAt >= 2500) {
-              r.recallLoss++;
-              r.layouts = [];
-              r.bodyCarve = false;
-            }
-            const k = measure(r, time, inside ? body : null);
-            changed.push({ id: r.id, k });
-            r.frozen = true;
-            frozen.add(r.id);
           }
         }
         for (const id of Array.from(frozen)) {
@@ -246,17 +277,40 @@
 
       // Prewarm an off-screen layout for the renderer. Only the first prewarm measures the
       // region early; the first view adopts it. Later prewarms can still bake the cached
-      // layout, but the next view must measure normally after the region has thawed.
-      function prearm(cx, cz, t) {
+      // layout, but the next view must measure normally after the region has thawed. When the
+      // chunk holds a multi-storey connector, prearm its connected adjacent storey ring too so
+      // entering a stacked hall never stalls on cold upper/lower layouts.
+      function prearmOne(cx, cz, t) {
         if (depthAt(cx, cz) < opts.depth) return false;
         const r = prepare(cx, cz, t);
-        if (!r || r.frozen) return false;
+        if (!r) return false;
+        if (r.frozen) return !!layout(r);
         if (!r.measured) {
           // Prediction collapses off-screen; the first view adopts it.
           measure(r, t, null);
           r.prearmed = true;
         }
         return !!layout(r);
+      }
+      function prearm(cx, cz, t) {
+        const ok = prearmOne(cx, cz, t);
+        if (ok && Arch.level0.connectorAt) {
+          const con = Arch.level0.connectorAt(cx, cz, opts.seed);
+          if (con) {
+            const pcx = physCx(cx), s = storeyOf(cx);
+            const dirs = con.endless ? [-2, -1, 1, 2] : [];
+            if (!con.endless) {
+              for (let ds = -2; ds <= 2; ds++) {
+                if (ds !== 0 && con.level + ds >= 0 && con.level + ds < con.stories) dirs.push(ds);
+              }
+            }
+            for (const ds of dirs) {
+              const sx = (s + ds) * STOREY_SPAN, rad = Math.abs(ds) === 1 ? 1 : 0;
+              for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) prearmOne(pcx + dx + sx, cz + dz, t);
+            }
+          }
+        }
+        return ok;
       }
 
       function regionAt(x, z) {
