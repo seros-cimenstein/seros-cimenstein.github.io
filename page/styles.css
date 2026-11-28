@@ -230,7 +230,7 @@ h1, h2, h3 { margin: 0; font-family: var(--cond); font-stretch: condensed; line-
 }
 /* One-shot dip of a single panel after load. Never repeats; never runs with reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .lamp-b { animation: dip 1.4s 0.9s 1 both; }
+  html:not(.calm) .lamp-b { animation: dip 1.4s 0.9s 1 both; }
 }
 @keyframes dip {
   0%, 18%, 30%, 62%, 100% { opacity: 1; }
@@ -820,7 +820,6 @@ html.world .decals img {
 html.roaming .walk-hint { visibility: hidden; }
 /* Hidden, not removed: taking the sticky ceiling out of the flow would shift the scroll, and a scroll leaves free roam. */
 html.roaming:not(.roam-hud) .ceiling { visibility: hidden; }
-html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
 @media (max-width: 759px) {
   /* Leave the touch stick below the R sheet only during roam. */
   html.roaming .rchip { bottom: calc(200px + var(--safe-b)); }
@@ -839,8 +838,8 @@ html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
 }
 /* At rest the grain keeps moving, compositor-only. */
 @media (prefers-reduced-motion: no-preference) {
-  html.roam-idle .cam-grain { display: block; }
-  html.roam-idle .cam-grain::before { animation: tape-grain .4s steps(1, end) infinite; }
+  html.roam-idle:not(.calm) .cam-grain { display: block; }
+  html.roam-idle:not(.calm) .cam-grain::before { animation: tape-grain .4s steps(1, end) infinite; }
 }
 
 /* VHS (on by default, V or the roam bar's VHS button): free roam as recovered camcorder footage.
@@ -853,6 +852,7 @@ html.vhs { --frame-x: max(0px, calc((100vw - 100vh * 4 / 3) / 2)); }
 html.roaming.vhs [data-panel] { filter: saturate(.8) contrast(.92); }
 /* The filter reduces opacity without replacing the projection's inline fade. */
 html.roaming.vhs .decals img { filter: opacity(.8) blur(.5px); }
+html.roaming.vhs .crumbs i { filter: saturate(.8) blur(.4px); }
 /* A camcorder's top and bottom edge; it also hides the idle breathing's 3 px drift. */
 html.vhs .cam-overlay { box-shadow: inset 0 4px #000, inset 0 -4px #000; }
 html.vhs .cam-grain { left: var(--frame-x); right: var(--frame-x); }
@@ -861,8 +861,8 @@ html.vhs .cam-grain::before { opacity: .07; }
 /* At rest the tape keeps playing: a slow breath, compositor-only (translate runs in screen
    space before each paper's inline matrix3d, so canvas and papers move together). */
 @media (prefers-reduced-motion: no-preference) {
-  html.vhs.roam-idle .world-canvas, html.vhs.roam-idle [data-panel]:not([data-off]),
-  html.vhs.roam-idle .decals img:not([data-off]) { animation: l0-breathe 4.8s ease-in-out infinite alternate; }
+  html.vhs.roam-idle:not(.calm) .world-canvas, html.vhs.roam-idle:not(.calm) [data-panel]:not([data-off]),
+  html.vhs.roam-idle:not(.calm) .decals img:not([data-off]) { animation: l0-breathe 4.8s ease-in-out infinite alternate; }
 }
 @keyframes l0-breathe { from { translate: 0 0; } to { translate: 0 3px; } }
 @media (min-aspect-ratio: 4/3) {
@@ -947,35 +947,42 @@ html.roaming .scene-status[data-kind="roam-hint"] {
   clip: rect(0, 0, 0, 0); clip-path: inset(50%);
 }
 
-/* Field recorder: outside the tour layout and above the touch movement controls. */
-.field-recorder {
-  position: fixed; z-index: 27; right: calc(12px + var(--safe-r)); bottom: calc(14px + var(--safe-b));
-  color: #1d2318; font: 13px/1.4 var(--mono);
+/* Breadcrumbs: flat on the carpet, below every panel and drawing, never interactive. */
+.crumbs { display: none; }
+html.world .crumbs { display: block; position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none; }
+.crumbs i {
+  position: fixed; left: 0; top: 0; width: 32px; height: 32px;
+  transform-origin: 0 0; transform: translate(-300vw, 0); opacity: 0;
+  backface-visibility: hidden; pointer-events: none;
+  background: center / contain no-repeat url("../level0/drawings/crumb-0.svg");
 }
-.field-recorder button {
-  min-height: 44px; padding: 4px 9px; font: inherit; font-weight: 700; cursor: pointer;
-  color: inherit; background: #e3e8cf; border: 2px solid #6e6a58; border-radius: 3px;
+.crumbs i[data-k="1"] { background-image: url("../level0/drawings/crumb-1.svg"); }
+.crumbs i[data-k="2"] { background-image: url("../level0/drawings/crumb-2.svg"); }
+html.still .crumbs { display: none; }
+
+/* Sketch map (P): Clark's pencil plan on graph paper, pinned bottom right. */
+.sketch-map {
+  position: fixed; z-index: 27; right: calc(14px + var(--safe-r)); bottom: calc(16px + var(--safe-b));
+  width: 220px; height: 220px; transform: rotate(-1.2deg);
+  border-radius: 2px; box-shadow: 0 2px 0 rgba(0, 0, 0, .25), 0 8px 22px rgba(0, 0, 0, .45);
+  pointer-events: none;
 }
-.field-recorder button:disabled { color: #51564a; cursor: default; }
-.field-recorder kbd { margin-left: 3px; font: inherit; font-weight: 400; }
-.tape-panel {
-  position: absolute; right: 0; bottom: calc(100% + 6px); box-sizing: border-box;
-  width: min(17rem, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
-  padding: 9px 10px; background: #c3c9ad; border: 2px solid #6e6a58; border-radius: 3px;
-}
-.tape-panel p, .tape-panel dl { margin: 0 0 6px; }
-.tape-panel .tape-region, .tape-panel dl { font-size: 12px; }
-.tape-panel dl > div { display: flex; gap: 7px; }
-.tape-panel dt { font-weight: 700; }
-.tape-panel dd { margin: 0; }
+.sketch-map[hidden], html:not(.roaming) .sketch-map { display: none; }
 @media (max-width: 759px), (pointer: coarse) {
-  .field-recorder { right: auto; left: calc(10px + var(--safe-l)); bottom: calc(66px + var(--safe-b)); }
-  .tape-panel {
-    right: auto; left: 0; bottom: 108px;
-    max-height: max(96px, calc(100dvh - 236px - var(--safe-b) - env(safe-area-inset-top, 0px)));
-    overflow: auto; overscroll-behavior: contain;
-  }
+  .sketch-map { right: auto; left: calc(10px + var(--safe-l)); top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; width: 140px; height: 140px; }
+  /* The HUD sheet needs the whole column on a phone. */
+  html.roam-hud .sketch-map { display: none; }
 }
+
+/* Settings sheet inside the lab HUD (H). */
+.rchip-body { max-height: calc(100dvh - 40px - var(--safe-b)); overflow: auto; overscroll-behavior: contain; }
+.settings { display: grid; gap: 4px; padding: 2px 0 6px; font-size: 12px; color: #1d2318; }
+.settings label { display: flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
+.settings select { margin-left: auto; min-height: 30px; font: inherit; color: inherit; background: #e3e8cf; border: 2px solid #6e6a58; border-radius: 3px; }
+.settings input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: #4d5b2c; }
+.settings kbd { margin-left: auto; font: inherit; color: #51564a; }
+.settings button { min-height: 32px; margin-top: 2px; font: 700 12px/1 var(--mono); color: #1d2318; background: #e3e8cf; border: 2px solid #6e6a58; border-radius: 3px; cursor: pointer; }
+@media (max-width: 759px), (pointer: coarse) { .settings label, .settings button { min-height: 44px; } }
 
 /* Procedural level: seed readout and reroll (free roam only), arrival fade after a jump. */
 .rchip-seed { display: flex; align-items: center; gap: 6px; }
@@ -995,6 +1002,6 @@ html.roaming .scene-status[data-kind="roam-hint"] {
 html.roaming .seed-btn { visibility: visible; }
 @media (max-width: 759px) { .seed-btn { min-height: 44px; } }
 @media (prefers-reduced-motion: no-preference) {
-  .world-canvas.arrive, .world-canvas-fast.arrive { animation: arrive 0.3s ease-out 1 both; }
+  html:not(.calm) .world-canvas.arrive, html:not(.calm) .world-canvas-fast.arrive { animation: arrive 0.3s ease-out 1 both; }
 }
 @keyframes arrive { from { opacity: 0; } to { opacity: 1; } }

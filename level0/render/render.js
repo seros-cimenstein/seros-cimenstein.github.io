@@ -45,7 +45,7 @@ window.Level0 = (function () {
     refreshChunk, prefetch, prebakeStep, depthOf, getPlanVersion, ceilAt, floorAt, lampFieldAt,
     floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
     probeRay, windowState, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
-    preStats, lightStats, winStats, isCached, isBaked, previewChunk } = S;
+    preStats, lightStats, winStats, isCached, isBaked, previewChunk, setRayReach, setFogReach } = S;
 
   return {
     CEIL, EYE, CS, MW: CORE_W, MH: CORE_H, DEG, R, setRotation, makeTarget, render,
@@ -54,6 +54,9 @@ window.Level0 = (function () {
     ceilAt, floorAt, heightAt: (x, z, feetY) => ceilAt(x, z, feetY) - floorAt(x, z, feetY), lampFieldAt, floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks,
     hasSeg, visible3,
     windowStorey: () => windowState.ws,
+    // View distance in metres (8 to MAX_DIST): where rays stop, with the haze matched to it.
+    setDrawDistance: (d) => { setRayReach(d); setFogReach(Math.min(MAX_DIST, Math.max(8, d))); },
+    MAX_DIST,
     // For tools and tests: the generator's view of one chunk.
     chunkInfo: (cx, cz) => {
       const ch = chunk(cx, cz);

@@ -5,10 +5,10 @@
     const state = S.st;
     const {
       root, L, $, wireQuantum, stopPrewarm, spacer, modeBtn, reducedMotion, clamp, layout, measureView, segmentAt,
-      stopScroll, computeCamera, shown, activateDecals, clearPanels, currentStop, clearTape, syncHud, drawFast,
+      stopScroll, computeCamera, shown, activateDecals, clearPanels, currentStop, syncHud, drawFast,
       drawStill, canRun, pumpBake, scheduleStill, requestFrame, setAuto,
     } = S;
-    let observe, projectPanels, exitRoam;
+    let observe, projectPanels, exitRoam, resetTrail;
 
     /* ---------- Modes ---------- */
     // Still mode keeps an explicit current stop. W/S step it through the stops in DOM order
@@ -136,7 +136,8 @@
     const seedBtn = $('seed-new');
     function syncSeed() {
       seedOut.textContent = String(L.seed());
-      clearTape();
+      // A new building: the crumbs and the sketch belonged to the old one.
+      resetTrail();
     }
     seedBtn.addEventListener('click', () => {
       // Regenerates only the procedural chunks; the core and the tour stay as they are. The
@@ -158,7 +159,7 @@
 
     Object.assign(S, { stepStill, scanStill, syncModeBtn, setMode, relayout, syncSeed, scheduleStillScan });
     return function link() {
-      ({ observe, projectPanels, exitRoam } = S);
+      ({ observe, projectPanels, exitRoam, resetTrail } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['08-modes'] = install;

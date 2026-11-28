@@ -29,21 +29,14 @@
     const roamHudBtn = $('roam-hud-toggle');
     const roamMuteBtn = $('roam-mute');
     const roamVhsBtn = $('roam-vhs');
-    const tapeHud = $('field-recorder');
-    const tapeToggle = $('tape-toggle');
-    const tapePanel = $('tape-panel');
-    const tapeStatus = $('tape-status');
-    const tapeRegion = $('tape-region');
-    const tapeReading = $('tape-reading');
-    const tapeReturn = $('tape-return');
-    const tapeA = $('tape-a');
-    const tapeB = $('tape-b');
-    const tapeRecord = $('tape-record');
     const plateCells = cells.filter((c) => !c.closest('#rchip'));
     const chipCells = cells.filter((c) => c.closest('#rchip'));
 
     const motionQuery = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
-    const reducedMotion = () => !!(motionQuery && motionQuery.matches);
+    // The HUD's Animations setting overrides the system preference: html.calm forces motion
+    // off, html.lively forces it on (CSS animations still follow the system preference).
+    const reducedMotion = () => S.root.classList.contains('calm') ||
+      (!S.root.classList.contains('lively') && !!(motionQuery && motionQuery.matches));
     const saveData = !!(navigator.connection && navigator.connection.saveData);
     const coarse = window.matchMedia ? matchMedia('(pointer: coarse)').matches : false;
     // Test tools load the page with ?bench to get window.__l0 (see "Bench hook" below).
@@ -154,8 +147,7 @@
     Object.assign(S, {
       status, spacer, where, modeBtn, perfOut, autoBtn, resetBtn, rchip, detOuts, sliders, outputs, panels,
       roamBtns, touchPad, camOverlay, camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn,
-      roamMuteBtn, roamVhsBtn, tapeHud, tapeToggle, tapePanel, tapeStatus, tapeRegion, tapeReading, tapeReturn, tapeA,
-      tapeB, tapeRecord, plateCells, chipCells, motionQuery, reducedMotion, saveData, coarse, bench, DEG,
+      roamMuteBtn, roamVhsBtn, plateCells, chipCells, motionQuery, reducedMotion, saveData, coarse, bench, DEG,
       clamp, wrap, smooth, lerp, lerpAngle, FACE, SLOTS, DECAL_SIZE, LAZY, DECALS,
     });
   }

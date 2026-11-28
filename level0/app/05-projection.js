@@ -117,13 +117,7 @@
       for (const s of q.samples) {
         if (!L.visible(ex, ez, s[0], s[1])) return false;
       }
-      // Homography from element pixels (u, v) to screen pixels, as a CSS matrix3d (column-major).
-      const ox = P.ox, oy = P.oy, pa = P.a, pb = P.b;
-      const m = 'matrix3d(' +
-        (ox * b2 + pa * b0 + pb * b1) + ',' + (oy * b2 + pb * b0 - pa * b1) + ',0,' + b2 + ',' +
-        (ox * c2 + pa * c0 + pb * c1) + ',' + (oy * c2 + pb * c0 - pa * c1) + ',0,' + c2 + ',' +
-        '0,0,1,0,' +
-        (ox * a2 + pa * a0 + pb * a1) + ',' + (oy * a2 + pb * a0 - pa * a1) + ',0,' + a2 + ')';
+      const m = quadMatrix(P, a0, a1, a2, b0, b1, b2, c0, c1, c2);
       if (shown.get(el) !== m) {
         if (el.hasAttribute('data-off')) el.removeAttribute('data-off');
         shown.set(el, m);
@@ -137,6 +131,18 @@
       return true;
     }
 
+    // Homography from element pixels (u, v) to screen pixels, as a CSS matrix3d (column-major).
+    // a is the element origin, b and c its u and v pixel steps, all in camera space.
+    function quadMatrix(P, a0, a1, a2, b0, b1, b2, c0, c1, c2) {
+      const ox = P.ox, oy = P.oy, pa = P.a, pb = P.b;
+      return 'matrix3d(' +
+        (ox * b2 + pa * b0 + pb * b1) + ',' + (oy * b2 + pb * b0 - pa * b1) + ',0,' + b2 + ',' +
+        (ox * c2 + pa * c0 + pb * c1) + ',' + (oy * c2 + pb * c0 - pa * c1) + ',0,' + c2 + ',' +
+        '0,0,1,0,' +
+        (ox * a2 + pa * a0 + pb * a1) + ',' + (oy * a2 + pb * a0 - pa * a1) + ',0,' + a2 + ')';
+    }
+
+    let projectCrumbs, hideCrumbs;
     state.matrixShown = false;
     function projectPanels() {
       if (state.mode !== 'world') return;
@@ -163,15 +169,18 @@
         hideQuad(q.el);
         if (state.looped && q.dc.after) swapDecal(q, i);
       }
+      projectCrumbs(R, P, ex, ey, ez);
     }
 
     function clearPanels() {
       for (const p of panels) { p.style.transform = ''; p.style.opacity = ''; p.style.zIndex = ''; p.style.pointerEvents = ''; p.removeAttribute('data-off'); }
       for (const q of state.decals) hideQuad(q.el);
+      hideCrumbs();
       shown.clear();
     }
 
-    Object.assign(S, { OFF, shown, buildDecals, activateDecals, projectPanels, clearPanels });
+    Object.assign(S, { OFF, shown, quadMatrix, buildDecals, activateDecals, projectPanels, clearPanels });
+    return function link() { ({ projectCrumbs, hideCrumbs } = S); };
   }
   (win.WorldParts || (win.WorldParts = {}))['05-projection'] = install;
 })(window);

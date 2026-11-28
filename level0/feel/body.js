@@ -228,12 +228,14 @@
             const top = ceilingOver(r.x, r.z, feet) - h;
             if (feet > top) { feet = Math.max(top, target); r.vy = 0; }
           }
-          // The floor under the body is found again from the new height: a jump onto a ledge
-          // lands on the ledge, a fall through an open cut lands on the storey below.
-          const land = L.supportAt(r.x, r.z, feet).floorY;
-          if (r.vy <= 0 && feet <= land) {
-            result.impact = -r.vy;
-            feet = land; r.vy = 0; r.air = false;
+          if (r.vy <= 0) {
+            // Keep a ledge sampled before gravity: a single frame can cross its full
+            // support tolerance. Re-query at the new height for dropped storeys.
+            const land = Math.max(target, L.supportAt(r.x, r.z, feet).floorY);
+            if (feet <= land) {
+              result.impact = -r.vy;
+              feet = land; r.vy = 0; r.air = false;
+            }
           }
         } else {
           r.vy = 0;

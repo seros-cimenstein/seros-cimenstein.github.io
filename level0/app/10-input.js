@@ -144,30 +144,30 @@
     } else {
       window.addEventListener('resize', () => { resizeTarget(); relayout(); });
     }
-    if (motionQuery) {
-      const note = $('motion-note');
-      const syncMotion = (e) => {
-        autoBtn.disabled = reducedMotion();
-        if (note) note.hidden = !reducedMotion();
-        if (reducedMotion() && state.auto) setAuto(false);
-        // Reduced motion drops the moving grain and the visual flicker; the hum keeps its stutter.
-        if (e && state.roam) {
-          syncFlicker(state.lastField, true);
-          if (roamFx() && !state.grainBuilt && camGrain) buildGrain();
-          root.classList.toggle('roam-idle', roamFx() && !root.classList.contains('moving'));
-        }
-        // Reduced motion switched on mid-visit: settle into still mode unless walk was chosen.
-        if (e && reducedMotion() && state.mode === 'world') {
-          let chosen = null;
-          try { chosen = sessionStorage.getItem('level0-mode'); } catch (err) { /* private mode */ }
-          if (chosen !== 'world') setMode('still', false);
-        }
-      };
-      syncMotion();
-      if (motionQuery.addEventListener) motionQuery.addEventListener('change', syncMotion);
+    // e: the media query's change event, or 'settings' when the HUD's Animations setting
+    // changed (that one never switches modes: the visitor is roaming and chose it there).
+    const note = $('motion-note');
+    function syncMotion(e) {
+      autoBtn.disabled = reducedMotion();
+      if (note) note.hidden = !reducedMotion();
+      if (reducedMotion() && state.auto) setAuto(false);
+      // Reduced motion drops the moving grain and the visual flicker; the hum keeps its stutter.
+      if (e && state.roam) {
+        syncFlicker(state.lastField, true);
+        if (roamFx() && !state.grainBuilt && camGrain) buildGrain();
+        root.classList.toggle('roam-idle', roamFx() && !root.classList.contains('moving'));
+      }
+      // Reduced motion switched on mid-visit: settle into still mode unless walk was chosen.
+      if (e && e !== 'settings' && reducedMotion() && state.mode === 'world') {
+        let chosen = null;
+        try { chosen = sessionStorage.getItem('level0-mode'); } catch (err) { /* private mode */ }
+        if (chosen !== 'world') setMode('still', false);
+      }
     }
+    syncMotion();
+    if (motionQuery && motionQuery.addEventListener) motionQuery.addEventListener('change', syncMotion);
 
-    Object.assign(S, { anchorPanel });
+    Object.assign(S, { anchorPanel, syncMotion });
   }
   (win.WorldParts || (win.WorldParts = {}))['10-input'] = install;
 })(window);

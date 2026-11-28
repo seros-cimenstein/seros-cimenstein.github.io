@@ -6,10 +6,11 @@
     const {
       root, L, Gait, Body, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, touchPad, camOverlay,
       camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, roamVhsBtn,
-      tapeHud, tapeToggle, tapePanel, reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
-      layout, stopScroll, look, cam, shot, gait, gaitIn, roamFx, shown, clearTape, setTapeOpen, requestFrame,
+      reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
+      layout, stopScroll, look, cam, shot, gait, gaitIn, roamFx, shown, requestFrame,
       scheduleStill, dismissNotice, notice, stepStill, setAuto, resetShotCss, setMode,
     } = S;
+    let toggleCrumbs, toggleSketch, syncSettings, showSketch;
 
     const hashN = (a, b, c) => {
       let h = (a * 374761393 + b * 668265263 + c * 2246822519) >>> 0;
@@ -154,6 +155,7 @@
       try { localStorage.setItem('level0-vhs', state.vhs ? 'on' : 'off'); } catch (e) { /* private mode */ }
       // The picture on screen was drawn with the other look: redraw the still.
       if (state.roam) { state.stale = true; scheduleStill(0); }
+      syncSettings();
     }
     root.classList.toggle('vhs', state.vhs);
     if (roamVhsBtn) roamVhsBtn.setAttribute('aria-pressed', String(state.vhs));
@@ -198,6 +200,41 @@
       if (roamHudBtn) roamHudBtn.setAttribute('aria-pressed', String(roamHud));
     }
 
+    // Noclip (N or the HUD setting): the body lets go of the building and flies where the
+    // camera looks, through walls, floors and ceilings. Off again, it drops from where it is.
+    state.noclip = false;
+    function setNoclip(on) {
+      on = !!on;
+      if (on === state.noclip) return;
+      state.noclip = on;
+      root.classList.toggle('noclip', on);
+      const r = state.roam;
+      if (r) {
+        held.delete('Space');
+        Gait.reset(gait);
+        r.vx = r.vz = r.vy = 0; r.intro = null; r.climb = false;
+        if (on) { r.crouch = 0; r.eyeH = Body.STAND_EYE; r.air = false; }
+        else {
+          // Out of any wall it ended inside, then gravity finds the floor below.
+          const feet = r.ey - r.eyeH, p = body.resolveCircle(r.x, r.z, feet);
+          r.x = p[0]; r.z = p[1]; r.air = true;
+        }
+        requestFrame();
+      }
+      syncSettings();
+    }
+    const NOCLIP_WALK = 3.5, NOCLIP_RUN = 9;
+    // One noclip frame: W/S along the view (pitch included), A/D sideways, Space up, C down.
+    function stepNoclip(r, dt) {
+      const sp = (bodyIn.fast ? NOCLIP_RUN : NOCLIP_WALK) * dt;
+      const yr = r.yaw * DEG, pr = r.pitch * DEG, cp = Math.cos(pr);
+      const f = bodyIn.f, s = bodyIn.s, u = (held.has('Space') ? 1 : 0) - (held.has('KeyC') ? 1 : 0);
+      r.x += (Math.sin(yr) * cp * f + Math.cos(yr) * s) * sp;
+      r.z += (Math.cos(yr) * cp * f - Math.sin(yr) * s) * sp;
+      // Feet never below the ground storey's floor level: the building has no storey under it.
+      r.ey = Math.max(r.eyeH, r.ey + (Math.sin(pr) * f + u) * sp);
+    }
+
     // Moving until the body has settled too: the nod after a stop and a landing play out, and
     // so do a jump, a fall and the crouch easing down, or back up once C is let go and there is
     // room to. Holding C still, fully down, is at rest: the sharp still comes back.
@@ -205,6 +242,7 @@
       const r = state.roam;
       if (!r) return false;
       const c = held.has('KeyC');
+      if (state.noclip) return held.size > 0 || stick.f !== 0 || stick.s !== 0 || !!r.intro;
       return held.size > (c ? 1 : 0) || stick.f !== 0 || stick.s !== 0 || jumpQueued || !!r.intro ||
         Math.abs(r.vx) + Math.abs(r.vz) > 0.02 ||
         r.vy !== 0 || r.air || !Gait.settled(gait) ||
@@ -328,6 +366,7 @@
       bodyIn.jump = jumpQueued;
       bodyIn.crouch = held.has('KeyC');
       jumpQueued = false;
+      if (state.noclip) { stepNoclip(r, dt); return; }
       const x0 = r.x, z0 = r.z;
       const res = body.step(r, bodyIn, dt);
       const yr = r.yaw * DEG, sy = Math.sin(yr), cy = Math.cos(yr);
@@ -378,13 +417,7 @@
       touchPad.hidden = !(state.roam && touchUi);
       if (!state.roam) resetTouch();
       syncCrouch();
-      tapeHud.hidden = !state.roam || !state.Q;
-      if (tapeHud.hidden) {
-        if (tapeHud.contains(document.activeElement)) canvas.focus({ preventScroll: true });
-        setTapeOpen(false);
-        state.tapeCx = state.tapeCz = 0;
-        clearTape();
-      }
+      showSketch();
     }
 
     function startRoam(sound = true) {
@@ -428,8 +461,9 @@
         const movementHint = touchUi
           ? 'Left thumb walks, push past the ring to hurry · drag the right side to look · Jump and Crouch by your right thumb · Tour to leave.'
           : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for lab HUD · M to mute · V for VHS · Esc for tour.';
-        const recorderHint = touchUi ? ' HUD shows the Field recorder.' : ' T opens the field recorder.';
-        const text = movementHint + (state.Q ? recorderHint : '');
+        const toolsHint = touchUi ? ' HUD has the settings, noclip included.'
+          : ' B drops crumbs · P shows the sketch map · N for noclip · H for settings.';
+        const text = movementHint + toolsHint;
         // Announced through the status region, shown as a caption until the first step.
         clearTimeout(notice.t);
         status.textContent = text;
@@ -516,19 +550,18 @@
 
     document.addEventListener('keydown', (e) => {
       if (state.roam && !e.ctrlKey && !e.altKey && !e.metaKey &&
-          (keyTarget(e) || roamBar.contains(e.target) || tapeHud.contains(e.target) || rchip.contains(e.target))) {
+          (keyTarget(e) || roamBar.contains(e.target) || rchip.contains(e.target))) {
         if (e.code === 'KeyR' || e.key === 'Escape') { e.preventDefault(); exitRoam(false); return; }
-        if (e.code === 'KeyH' || e.code === 'KeyM' || e.code === 'KeyV' || (e.code === 'KeyT' && !tapeHud.hidden)) {
+        const tool = { KeyH: 1, KeyM: 1, KeyV: 1, KeyN: 1, KeyB: 1, KeyP: 1 };
+        if (tool[e.code]) {
           e.preventDefault();
           if (e.repeat) return;
           if (e.code === 'KeyH') setRoamHud(!roamHud);
           else if (e.code === 'KeyM') toggleMute();
           else if (e.code === 'KeyV') setVhs(!state.vhs);
-          else {
-            const open = tapePanel.hidden;
-            setTapeOpen(open);
-            (open ? tapeToggle : canvas).focus({ preventScroll: true });
-          }
+          else if (e.code === 'KeyN') setNoclip(!state.noclip);
+          else if (e.code === 'KeyB') toggleCrumbs();
+          else toggleSketch();
           return;
         }
       }
@@ -560,6 +593,7 @@
         e.preventDefault();
         if (state.roam.intro && !e.repeat) state.roam.intro = null;
         if (e.code === 'KeyC') held.add('KeyC');
+        else if (state.noclip) held.add('Space');
         else if (!e.repeat) jumpQueued = true;
         dismissNotice();
         requestFrame();
@@ -702,8 +736,11 @@
 
     Object.assign(S, {
       held, syncField, syncFlicker, stopFlicker, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam,
-      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo,
+      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo, setVhs, setNoclip,
     });
+    return function link() {
+      ({ toggleCrumbs, toggleSketch, syncSettings, showSketch } = S);
+    };
   }
   (win.WorldParts || (win.WorldParts = {}))['09-roam'] = install;
 })(window);

@@ -25,13 +25,19 @@
     const FOG_RES = 32; // LUT entries per metre
     const FOG_N = MAX_DIST * FOG_RES + 1;
     const FOG_LUT = new Float32Array(FOG_N);
-    for (let i = 0; i < FOG_N; i++) FOG_LUT[i] = Math.exp(-(i / FOG_RES) * 0.055);
+    // Rays stop at the view distance d (at most MAX_DIST); the haze thickens to match, so the
+    // cut-off is as far into the fog at 18 m as it is at 36 m.
+    function setFogReach(d) {
+      const k = 0.055 * MAX_DIST / d;
+      for (let i = 0; i < FOG_N; i++) FOG_LUT[i] = Math.exp(-(i / FOG_RES) * k);
+    }
+    setFogReach(MAX_DIST);
     // Texture offsets carried by the classical carpet and ceiling variants.
     const VAR_CARPET = [0.21, 0.37];
     const VAR_CEIL = [0.25, 0.17];
 
     Object.assign(S, { TONE, FOG, LAMP_TINT, DIM_LAMP, DEEP_DIM_LAMP, TINT_LUT, FOG_RES, FOG_N, FOG_LUT,
-      VAR_CARPET, VAR_CEIL });
+      VAR_CARPET, VAR_CEIL, setFogReach });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['09-tone'] = install;
 })(window);

@@ -10,6 +10,9 @@
       LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
+    // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
+    let maxDist = MAX_DIST;
+    const setRayReach = (d) => { maxDist = Math.min(MAX_DIST, Math.max(8, d)); };
 
     const CEIL_EVENTS = 32;   // ceiling/floor span events per column (per-cell terraces/room steps)
     // A sloped plane meets its neighbour to within float32 rounding of its gradient: a step under
@@ -334,7 +337,7 @@
           const dx = f * M[6] + sx * M[0], dz = f * M[8] + sx * M[2];
           const h2c = dx * dx + dz * dz;
           T.colDx[px] = dx; T.colDz[px] = dz; T.colH2[px] = h2c;
-          const tLimit = MAX_DIST / Math.sqrt(h2c);
+          const tLimit = maxDist / Math.sqrt(h2c);
           let mx = cellX, mz = cellZ, t = Infinity, side = 0;
           const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
           const adx = dx > 0 ? dx : -dx, adz = dz > 0 ? dz : -dz;
@@ -368,7 +371,7 @@
         for (let px = 0; px < W; px++, p++) {
           const len = Math.sqrt(colH2[px] + sy2);
           const tw = colT[px];
-          const lim = MAX_DIST / len;
+          const lim = maxDist / len;
           if (tw < lim) {
             const hy = ey + sy * tw;
             if (hy >= 0 && hy <= CEIL) {
@@ -401,7 +404,7 @@
           // d = Rᵀ · (sx, sy, f)
           const dx = bx + sx * m0, dy = by + sx * m1, dz = bz + sx * m2;
           const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          let tLimit = MAX_DIST / len, plane = 0;
+          let tLimit = maxDist / len, plane = 0;
           if (dy < -1e-9) { const t = -ey / dy; if (t < tLimit) { tLimit = t; plane = 1; } }
           else if (dy > 1e-9) { const t = (CEIL - ey) / dy; if (t < tLimit) { tLimit = t; plane = 2; } }
           let mx = cellX, mz = cellZ, t = tLimit, hit = plane, side = 0;
@@ -1116,7 +1119,7 @@
         for (let px = 0; px < W; px++, p++) {
           const sx = px + 0.5 - cx, dx = bx + sx * M[0], dy = by + sx * M[1], dz = bz + sx * M[2];
           const len = Math.sqrt(dx * dx + dz * dz + dy * dy);
-          renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, MAX_DIST / len, invF);
+          renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, maxDist / len, invF);
         }
       }
     }
@@ -1135,7 +1138,7 @@
         K[0] = ex; K[1] = ey; K[2] = ez; K[3] = M[0]; K[4] = M[2]; K[5] = M[6]; K[6] = M[8]; K[7] = f; K[8] = windowState.wVersion;
         for (let px = 0; px < W; px++) {
           const sx = px + 0.5 - cx, dx = f * M[6] + sx * M[0], dz = f * M[8] + sx * M[2];
-          const h2c = dx * dx + dz * dz, limit = MAX_DIST / Math.sqrt(h2c);
+          const h2c = dx * dx + dz * dz, limit = maxDist / Math.sqrt(h2c);
           T.colDx[px] = dx; T.colDz[px] = dz; T.colH2[px] = h2c;
           let mx = Math.floor(ex), mz = Math.floor(ez), ce = wCe[mz * WW + mx], fl = wFl[mz * WW + mx], count = 0, t = Infinity, side = 0, top = CEIL, bot = 0, seg = 0;
           let pmx = mx, pmz = mz;
@@ -1251,7 +1254,7 @@
         const sy = cy - (py + 0.5), sy2 = sy * sy, rowV = vy[py];
         const tFloor = sy < 0 ? -ey / sy : Infinity, tCeil = sy > 0 ? (CEIL - ey) / sy : Infinity;
         for (let px = 0; px < W; px++, p++) {
-          const len = Math.sqrt(colH2[px] + sy2), tw = colT[px], lim = MAX_DIST / len;
+          const len = Math.sqrt(colH2[px] + sy2), tw = colT[px], lim = maxDist / len;
           const thin = T.colThin[px] !== 0;
           const count = T.ceCount[px], wtop = T.colTop[px], wbot = T.colBot[px];
           if (count === 255) {
@@ -1367,7 +1370,7 @@
       // exit with an independent ray-march; the camera-transformed renderers only add shading.
     const probeRay = (ex, ey, ez, dx, dy, dz) => {
       const len = Math.hypot(dx, dy, dz);
-      traceVolume(ex - windowState.wox, ey, ez - windowState.woz, dx, dy, dz, MAX_DIST / len, volumeHit);
+      traceVolume(ex - windowState.wox, ey, ez - windowState.woz, dx, dy, dz, maxDist / len, volumeHit);
       return { hit: volumeHit[0], t: volumeHit[1] * len, side: volumeHit[4], bottom: volumeHit[2], top: volumeHit[3] };
     };
     const getColFallbacks = () => colFallbacks;
@@ -1412,7 +1415,7 @@
 
     Object.assign(S, { windowFlags, hasWindowSegs, hasWindowLean, hasWindowTint,
       DEG, R, setRotation, makeTarget, render, renderPixels, probeRay,
-      getColFallbacks, windowDigest, windowParts, segOut, segHit, leanHit, boundedTime });
+      getColFallbacks, windowDigest, windowParts, segOut, segHit, leanHit, boundedTime, setRayReach });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['10-raycaster'] = install;
 })(window);

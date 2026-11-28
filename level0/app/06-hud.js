@@ -1,11 +1,10 @@
-/* Pose and survey HUD, plus the free-roam field recorder. */
+/* Pose and survey HUD. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
     const {
-      L, canvas, $, markLooped, where, detOuts, sliders, outputs, tapeHud, tapeToggle, tapePanel, tapeStatus,
-      tapeRegion, tapeReading, tapeReturn, tapeA, tapeB, tapeRecord, plateCells, chipCells, segmentAt, look,
+      L, canvas, $, markLooped, where, detOuts, sliders, outputs, plateCells, chipCells, segmentAt, look,
       cam,
     } = S;
 
@@ -66,99 +65,6 @@
       if (surveyOut.recall) setText(surveyOut.recall, st.recallTier ? st.recallTier + (st.recallLoss ? ' (−' + st.recallLoss + ')' : '') : '—');
     }
 
-    /* ---------- Field recorder (roam only) ---------- */
-    let tape = null;
-    state.tapeCx = 0;
-    state.tapeCz = 0;
-
-    function readTape(cx, cz) {
-      const st = state.Q.stats(cx + ',' + cz);
-      // Read the displayed outcome, including first views that adopt a prewarmed plan.
-      // lastP is the Born weight before any geometry veto, not the post-collapse state.
-      if (!st || !st.frozen || !st.measured || !st.lastP) return null;
-      return { k: st.lastK, mode: st.mode, weight: st.lastP[st.lastK], count: st.measureCount };
-    }
-
-    function formatTapeReading(reading) {
-      return 'Layout ' + (reading.k + 1) + ' (' + reading.mode.m + ',' + reading.mode.n + ') · '
-        + (100 * reading.weight).toFixed(1) + '% Born weight';
-    }
-
-    function showTape() {
-      const deep = L.depthOf(state.tapeCx, state.tapeCz) >= 3;
-      let region = 'Here: ' + (deep ? state.tapeCx + ',' + state.tapeCz : 'classical wing');
-      let status = deep ? 'Record this room, then leave it and come back.' : 'Record once you reach the deep rooms.';
-      if (tape) {
-        region += ' · Tape: ' + tape.cx + ',' + tape.cz;
-        const dx = tape.cx - state.tapeCx, dz = tape.cz - state.tapeCz;
-        if (tape.b) {
-          status = tape.a.k === tape.b.k ? 'Same layout. Both readings agree.' :
-            'Layout shifted. The room returned differently.';
-        } else if (dx || dz) {
-          const direction = (dz < 0 ? 'north' : dz > 0 ? 'south' : '') + (dx < 0 ? 'west' : dx > 0 ? 'east' : '');
-          region += ' · Direction: ' + direction + ' (not a route).';
-          status = 'Go several rooms away and turn away. Then return to the taped region.';
-        } else {
-          status = (tape.held ? 'Still held. No new reading. ' : 'Tape A recorded. ')
-            + 'Go several rooms away and turn away before returning.';
-        }
-      }
-      setText(tapeStatus, status);
-      setText(tapeRegion, region);
-      tapeReading.hidden = !tape;
-      tapeReturn.hidden = !(tape && tape.b);
-      setText(tapeA, tape ? formatTapeReading(tape.a) : '');
-      setText(tapeB, tape && tape.b ? formatTapeReading(tape.b) : '');
-      setText(tapeRecord, tape ? 'Clear tape' : 'Record here');
-      tapeRecord.disabled = !tape && !deep;
-    }
-
-    function syncTapePosition() {
-      if (!state.Q || (tapePanel.hidden && (!tape || tape.b))) return false;
-      const cx = Math.floor(cam.eye[0] / L.CS), cz = Math.floor(cam.eye[2] / L.CS);
-      if (cx === state.tapeCx && cz === state.tapeCz) return false;
-      state.tapeCx = cx; state.tapeCz = cz;
-      // A chunk change back into the taped region is a physical return. Its newer reading
-      // may already have resolved in view on the way back, before the player crossed in.
-      if (tape && !tape.b && cx === tape.cx && cz === tape.cz) {
-        const reading = readTape(cx, cz);
-        if (reading && reading.count > tape.a.count) tape.b = reading;
-        tape.held = !tape.b;
-      }
-      if (!tapePanel.hidden) showTape();
-      return true;
-    }
-
-    function clearTape() {
-      if (!tape) return;
-      tape = null;
-      showTape();
-    }
-
-    function setTapeOpen(open) {
-      tapePanel.hidden = !open;
-      tapeToggle.setAttribute('aria-expanded', String(open));
-      tapeHud.classList.toggle('tape-open', !!(state.roam && open));
-      if (!open) return;
-      if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
-      if (!syncTapePosition()) showTape();
-    }
-
-    tapeToggle.addEventListener('click', () => {
-      const open = tapePanel.hidden;
-      setTapeOpen(open);
-      if (!open) canvas.focus({ preventScroll: true });
-    });
-    tapeRecord.addEventListener('click', () => {
-      if (!state.roam || !state.Q || tapePanel.hidden) return;
-      if (tape) { clearTape(); return; }
-      const reading = readTape(state.tapeCx, state.tapeCz);
-      if (!reading) return;
-      tape = { cx: state.tapeCx, cz: state.tapeCz, a: reading, b: null, held: false };
-      showTape();
-      canvas.focus({ preventScroll: true });
-    });
-
     function syncHud() {
       const R = L.R;
       const fmt = (v) => { const r = Math.round(v * 1000) / 1000; return (r < 0 ? '−' : '\u2007') + Math.abs(r).toFixed(3); };
@@ -180,7 +86,7 @@
       updateSurvey();
     }
 
-    Object.assign(S, { currentStop, setText, syncTapePosition, clearTape, setTapeOpen, syncHud });
+    Object.assign(S, { currentStop, setText, syncHud });
   }
   (win.WorldParts || (win.WorldParts = {}))['06-hud'] = install;
 })(window);

@@ -152,17 +152,26 @@ Around the core, Level 0 goes on forever in 16 × 16 m chunks generated from `(c
 - **Critic rubric.** A read-only critic scores the `map-sheet` PNGs 0–3 on six criteria: C1 the building continues across seams (no 16 m checkerboard), C2 rooms close and doors join them, C3 a spine visible for ≥ 32 m, C4 lit, dim and dead runs with a dark room beyond a lit one, C5 no generator bugs (stubs in thresholds, lamps on walls, z-fighting, seam slits), C6 the return pair differs at a glance. PASS needs every criterion ≥ 2 and ≥ 13/18 for each seed; any change to what the deep level looks like needs a PASS on fresh sheets.
 - **Goldens.** `node tools/level0/golden.js --check deep` compares **48 images** and checks column/per-pixel parity at **16** level views. `--check tour` compares **104 images** in the immutable `tools/level0/golden/v18.json` and checks parity at **48** level views.
 
-### Field recorder
+### Breadcrumbs, the sketch map and settings
 
-In **Walk**, choose **Roam**, then press **T** while the room or page has focus, or enable the lab HUD and open **Field recorder**. In a quantum region, **Record here** saves the displayed layout and its Born weight as reading **A**; it does not trigger a measurement.
+In **Roam**, a breadcrumb drops on the carpet every 1.5 m you walk (`level0/app/13-crumbs.js`). Crumbs are small DOM elements projected flat on the floor with the same `matrix3d` homography as the panels, seen up to 13 m and hidden behind walls (`L.visible3`). **B** stops or resumes dropping; the bag holds 240 and the oldest goes first. Nothing drops while jumping, falling, climbing or in noclip. The building still re-collapses out of sight: a crumb whose floor moved or turned to wall is *eaten*, the first time with the note "Something ate the crumbs.", and the sketch map keeps a red x where it was. **New seed** sweeps the trail.
 
-Walk several rooms away and turn your view away, then physically return to the taped region. The direction on the recorder is a bearing, not a route. A nearby return can still be **held** by the camera or body and produces no second reading. Once the region has left observation and resolved again, returning saves reading **B** and reports **Same layout** or **Layout shifted**. A fresh measurement can select the same layout. Prewarming still prepares first visits and bakes known rooms, but it does not suppress the next observation of a previously measured room.
+**P** shows Clark's sketch map (`14-sketch.js`, on by default): a 220 px pencil plan on blue-ruled paper, north up, centred on you with a red marker arrow. Only chunks you have stood in are drawn, each once into its own offscreen canvas: full-height walls heavy with the architect's corner overshoot, low walls thin, overhead soffits dashed, solid mass hatched, lamps as ceiling-fixture boxes (a cross when lit), and the crumb trail dotted. When a chunk's plan hash changes, the new plan is drawn over a faint ghost of the old one. Each storey has its own sheet. Redraws are throttled to about ten a second.
 
-The recorder is optional and holds one tape in memory. Closing it keeps the tape; **Clear tape**, **Back to tour**, **New seed** or reloading discards it. It does not change the guided tour or Still mode.
+**Settings** live in the lab HUD (**H**) under *Settings*; each is kept in `localStorage`:
+
+| Setting | Values | Effect |
+|---|---|---|
+| Render quality (`level0-quality`) | low · normal · high · max | still pixel cap × 0.5 / 1 / 2 / 3.6; largest moving frame 0.6 / 0.82 / 0.9 / 1 of the still; moving-frame budget × 0.85 / 1 / 1.2 / 1.45 (`setRenderQuality`) |
+| View distance (`level0-distance`) | 18 · 26 · 36 m | where rays stop (`setRayReach`); the haze thickens to match (`setFogReach`). 36 m is the ceiling: the loaded window is 5 × 5 chunks of 16 m |
+| VHS camcorder (`level0-vhs`) | on · off | same as **V** |
+| Animations (`level0-motion`) | on · off | `html.calm` / `html.lively` override the system's reduced-motion setting for the JS motion; `calm` also stops the CSS grain, breathing and arrival fades |
+| Breadcrumbs (`level0-crumbs`), Sketch map (`level0-sketch`) | on · off | same as **B**, **P** |
+| Noclip | on · off | same as **N**; not kept |
+
+**Noclip** (**N**) flies along the view at 3.5 m/s (9 with Shift), Space up and C down, through walls and slabs but never below storey 0's floor. Turning it off drops the body where it is, pushed out of any wall.
 
 **Design references.** [The Complex: Expedition](https://store.steampowered.com/app/2172260/The_Complex_Expedition/) and [Found Footage](https://store.steampowered.com/app/1942120/The_Complex_Found_Footage/) are references for slow exploration and dreamlike architecture, not evidence for how those games generate levels. [*Procedural Content Generation in Games*, chapter 3](https://www.pcgbook.com/chapter03.pdf) separates the topology and pacing of dungeon exploration from geometric realization; here the fixed seam openings and walkability rules keep paths connected as interiors vary. OpenStax [§7.1, Wave Functions](https://openstax.org/books/university-physics-volume-3/pages/7-1-wave-functions) and [§7.3, The Schrödinger Equation](https://openstax.org/books/university-physics-volume-3/pages/7-3-the-schrodinger-equation) explain the probability rule and quantum evolution. This model borrows that mathematics for a finite set of layouts. Using the camera and body to observe architecture is fiction, not a claim about how quantum measurement works.
-
-**Earlier browser smoke.** Chromium at 1440 × 900 and touch-emulated 390 × 844: a nearby return to `-3,0` stayed held; two off-frustum revisits advanced the measurement count from 5 to 6 and displayed **Layout shifted** on desktop and **Same layout** on phone. Closing and reopening preserved the tape; changing the seed and rejoining the tour cleared it.
 
 ## The matrix and the projection
 

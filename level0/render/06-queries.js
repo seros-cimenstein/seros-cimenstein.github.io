@@ -52,6 +52,28 @@
       return chunk(cx, cz).solid[(iz - cz * CS) * CS + (ix - cx * CS)] === 1;
     }
 
+    // Caps don't encode which side is up. A vertical face starting at the cap's height
+    // along its edge identifies an underside, including low soffits and floor-level slots.
+    function isCapUnderside(ix, iz, s, y, x0, z0, x1, z1) {
+      const edgeEps = 0.001; // Face endpoints on grid lines can be nudged by 0.5 mm.
+      for (let j = iz - 1; j <= iz + 1; j++) for (let i = ix - 1; i <= ix + 1; i++) {
+        const { src, k } = cellOnStorey(i, j, s);
+        const bounded = src.bounded || src.boundedN;
+        if (!bounded || !bounded[k]) continue;
+        const seg = src.seg, lean = src.segLean, end = k * SEG_STRIDE + src.segN[k] * 4;
+        for (let o = k * SEG_STRIDE; o < end; o += 4) {
+          if (lean[o] !== y || lean[o + 1] <= y) continue;
+          const ax = i - ix + seg[o], az = j - iz + seg[o + 1];
+          const bx = i - ix + seg[o + 2], bz = j - iz + seg[o + 3];
+          if (ax === bx && (Math.abs(ax - x0) < edgeEps || Math.abs(ax - x1) < edgeEps) &&
+              Math.min(bz, z1) - Math.max(az, z0) > edgeEps) return true;
+          if (az === bz && (Math.abs(az - z0) < edgeEps || Math.abs(az - z1) < edgeEps) &&
+              Math.min(bx, x1) - Math.max(ax, x0) > edgeEps) return true;
+        }
+      }
+      return false;
+    }
+
     // 3D support resolution at continuous world (x, z, feetY): resolves stacked floors, stair
     // treads, open voids/drops, mezzanines (walking under AND on top), and tall multi-storey
     // ceilings. Returns { floorY, ceilY, slope, flGx, flGz, vari, storey, solid }. The topmost
@@ -83,10 +105,34 @@
           }
           if (openTop) ceilY = (s + 13) * STOREY_H;
         }
+        let capY = floorY;
+        const capLimit = Math.min(feetY + 0.05, yBase + 1.5);
+        if (capLimit > floorY) {
+          // Caps are clipped to their cells. Only the cells touched by this margin in
+          // the surrounding 3×3 can supply one.
+          const margin = 0.1;
+          const iMin = Math.floor(x - margin), iMax = Math.floor(x + margin);
+          const jMin = Math.floor(z - margin), jMax = Math.floor(z + margin);
+          for (let j = jMin; j <= jMax; j++) for (let i = iMin; i <= iMax; i++) {
+            const { src: cell, k: n } = i === ix && j === iz ? c : cellOnStorey(i, j, s);
+            const bounded = cell.bounded || cell.boundedN;
+            if (!bounded || !bounded[n]) continue;
+            const seg = cell.seg, lean = cell.segLean, end = n * SEG_STRIDE + cell.segN[n] * 4;
+            const dx = x - i, dz = z - j;
+            for (let o = n * SEG_STRIDE; o < end; o += 4) {
+              const y = lean[o], worldY = yBase + y;
+              if (y === -1 || y !== lean[o + 1] || worldY <= capY || worldY > capLimit) continue;
+              const x0 = seg[o], z0 = seg[o + 1], x1 = seg[o + 2], z1 = z0 + lean[o + 3];
+              if (dx < x0 - margin || dx > x1 + margin || dz < z0 - margin || dz > z1 + margin) continue;
+              if (!isCapUnderside(i, j, s, y, x0, z0, x1, z1)) capY = worldY;
+            }
+          }
+        }
+        const onCap = capY > floorY;
+        const flGx = onCap ? 0 : src.flGx[k], flGz = onCap ? 0 : src.flGz[k];
         return {
-          floorY, ceilY,
-          slope: Math.hypot(src.flGx[k], src.flGz[k]),
-          flGx: src.flGx[k], flGz: src.flGz[k],
+          floorY: capY, ceilY,
+          slope: onCap ? 0 : Math.hypot(flGx, flGz), flGx, flGz,
           vari: src.vari[k], storey: s, solid: false,
         };
       }

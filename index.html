@@ -34,7 +34,7 @@
       !!(navigator.connection && navigator.connection.saveData);
     d.classList.add(saved === 'world' ? 'world' : saved === 'still' || calm ? 'still' : 'world');
     // Safety net: if world.js never takes over, fall back to the CSS room. The driver is the
-    // 41st of 42 ordered scripts, so judge 4 s in only once it has loaded or failed; a request
+    // 44th of 45 ordered scripts, so judge 4 s in only once it has loaded or failed; a request
     // that never settles falls back at 15 s.
     var driverSettled = false, waited = false;
     var judge = function () { if (!d.classList.contains('scene-ready')) d.classList.remove('world', 'still'); };
@@ -49,7 +49,7 @@
         'level0/feel/vhs.js', 'level0/feel/audio.js',
         'shared/gait.js',
         'level0/feel/body.js',
-        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/world.js',
+        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/12-settings.js', 'level0/app/13-crumbs.js', 'level0/app/14-sketch.js', 'level0/app/world.js',
         'page/app.js'
       ].forEach(function (f) {
         var s = document.createElement('script'); s.src = f; s.async = false;
@@ -122,6 +122,32 @@
       <p class="rchip-meta mono">coherence <output id="q-coh">—</output> · measured <output id="q-n">0</output></p>
       <p class="rchip-meta mono">T <output id="q-temp">—</output> · twin <output id="q-partner">—</output></p>
       <p class="rchip-meta mono">recall <output id="q-recall">—</output></p>
+    </details>
+    <details class="qsurvey hud-settings" id="hud-settings">
+      <summary class="mono">Settings</summary>
+      <form class="settings mono" id="roam-settings" aria-label="Free roam settings">
+        <label>Render quality
+          <select name="quality">
+            <option value="low">Low · fastest</option>
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="max">Max · sharpest</option>
+          </select>
+        </label>
+        <label>View distance
+          <select name="distance">
+            <option value="18">Near · 18 m</option>
+            <option value="26">Mid · 26 m</option>
+            <option value="36">Far · 36 m</option>
+          </select>
+        </label>
+        <label><input type="checkbox" name="vhs"> VHS camcorder <kbd class="kb-only">V</kbd></label>
+        <label><input type="checkbox" name="motion"> Animations</label>
+        <label><input type="checkbox" name="crumbs"> Breadcrumbs <kbd class="kb-only">B</kbd></label>
+        <label><input type="checkbox" name="sketch"> Sketch map <kbd class="kb-only">P</kbd></label>
+        <label><input type="checkbox" name="noclip"> Noclip <kbd class="kb-only">N</kbd></label>
+        <button type="button" name="sweep">Sweep up the crumbs</button>
+      </form>
     </details>
   </div>
 </div>
@@ -383,19 +409,6 @@
   </div>
 </div>
 
-<section class="field-recorder" id="field-recorder" aria-label="Field recorder" hidden>
-  <button type="button" id="tape-toggle" aria-expanded="false" aria-controls="tape-panel" aria-keyshortcuts="T">
-    Field recorder <kbd class="kb-only" aria-hidden="true">T</kbd>
-  </button>
-  <div class="tape-panel" id="tape-panel" hidden>
-    <p id="tape-status" role="status"></p>
-    <p id="tape-region" class="tape-region"></p>
-    <dl id="tape-reading" hidden>
-      <div><dt>A</dt><dd id="tape-a"></dd></div>
-      <div id="tape-return" hidden><dt>B</dt><dd id="tape-b"></dd></div>
-    </dl>
-    <button type="button" id="tape-record">Record here</button>
-  </div>
-</section>
+<canvas class="sketch-map" id="sketch-map" width="220" height="220" aria-hidden="true" hidden></canvas>
 </body>
 </html>

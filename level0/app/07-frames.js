@@ -25,8 +25,11 @@
     const cost = { fast: [], slow: [], over: [] };   // over: per-frame overhead in ms, last six
     // Moving frames are capped at ~30 fps (see loop), so each may spend up to ~22 ms; phones
     // keep a little more headroom for compositing.
-    const BUDGET = coarse ? 18 : 22;
-    const FAST_MAX = 0.82;  // largest moving frame, as a fraction of the still's size
+    // The HUD's Render quality setting scales these (12-settings.js, setRenderQuality).
+    const BASE_BUDGET = coarse ? 18 : 22;
+    let BUDGET = BASE_BUDGET;
+    let FAST_MAX = 0.82;    // largest moving frame, as a fraction of the still's size
+    let stillPx = 1;        // multiplies the still's pixel cap
     const recent = [];      // the last three moving frames: { r: ms / budget, c: ms per pixel }
     let shrinkWait = 0;     // frames until another shrink is allowed
     let sinceStill = 0;     // moving frames drawn since the last sharp still
@@ -138,7 +141,7 @@
       if (w0 < 2 || h0 < 2) return false;
       const dpr = coarse ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       let w = w0 * dpr, h = h0 * dpr;
-      const cap = saveData ? 120000 : coarse ? 200000 : 300000;
+      const cap = (saveData ? 120000 : coarse ? 200000 : 300000) * stillPx;
       if (w * h > cap) { const s = Math.sqrt(cap / (w * h)); w *= s; h *= s; }
       w = Math.max(64, Math.round(w)); h = Math.max(48, Math.round(h));
       if (still && still.w === w && still.h === h) return true;
@@ -147,6 +150,16 @@
       state.fast = null;
       state.stale = true;
       return true;
+    }
+
+    // q: { px: still pixel cap ×, fast: largest moving frame, budget: moving-frame ms × }.
+    // The cost history was measured at the old sizes, so sizing starts over.
+    function setRenderQuality(q) {
+      stillPx = q.px; FAST_MAX = q.fast; BUDGET = BASE_BUDGET * q.budget;
+      cost.fast.length = 0; cost.slow.length = 0; cost.over.length = 0;
+      recent.length = 0; frameMs.length = 0; shrinkWait = 0; lastPath = '';
+      fastScale = Math.min(fastScale, FAST_MAX);
+      if (still) { resizeTarget(); state.stale = true; scheduleStill(0); }
     }
 
     function ensureFast() {
@@ -372,7 +385,7 @@
 
     Object.assign(S, {
       resizeTarget, drawFast, drawStill, canRun, pumpBake, scheduleStill, requestFrame, dismissNotice, notice,
-      setAuto, resetShotCss, framesSettled,
+      setAuto, resetShotCss, framesSettled, setRenderQuality,
     });
     return function link() {
       ({ projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam } = S);
