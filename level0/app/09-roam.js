@@ -10,7 +10,7 @@
       layout, stopScroll, look, cam, shot, gait, gaitIn, roamFx, shown, requestFrame,
       scheduleStill, dismissNotice, notice, stepStill, setAuto, resetShotCss, setMode,
     } = S;
-    let toggleCrumbs, toggleSketch, syncSettings, showSketch;
+    let toggleCrumbs, toggleSketch, syncSettings, showSketch, syncPhone;
 
     const hashN = (a, b, c) => {
       let h = (a * 374761393 + b * 668265263 + c * 2246822519) >>> 0;
@@ -257,8 +257,13 @@
     // Space queues one jump for the next frame; C is crouch while held.
     let jumpQueued = false;
     // The touch stick (see the touch pad below): f and s are -1..1 like the keys, analog.
-    const stick = { id: -1, f: 0, s: 0, fast: false, x0: 0, y0: 0 };
+    // lock: auto-run, latched by holding the stick far forward.
+    const stick = { id: -1, f: 0, s: 0, fast: false, x0: 0, y0: 0, lock: false, farAt: 0 };
     const touchUi = coarse;
+    // Look settings (12-settings.js writes them): speed multiplies every look input, invert
+    // flips up and down, haptics allows short vibrations on phones that have them.
+    const aim = { speed: 1, invert: false, haptics: true };
+    const buzz = (ms) => { if (aim.haptics && touchUi && navigator.vibrate) navigator.vibrate(ms); };
 
     // Free floor ahead of (x, z) along heading yaw, in metres (0.05 m steps, capped).
     function clearAhead(x, z, yaw, max) {
@@ -389,6 +394,7 @@
         if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1);
         if (res.impact > 1.2) r.audio.land(Math.min(1, res.impact / 5), fl.vari, fl.ceilH);
       }
+      if (res.impact > 1.2) buzz(Math.round(8 + Math.min(1, res.impact / 5) * 14));
     }
 
     // Degrees per arrow-key press (Shift: a bigger step), for the tour and free roam alike.
@@ -418,6 +424,7 @@
       if (!state.roam) resetTouch();
       syncCrouch();
       showSketch();
+      syncPhone();
     }
 
     function startRoam(sound = true) {
@@ -459,9 +466,9 @@
       if (!roamHinted) {
         roamHinted = true;
         const movementHint = touchUi
-          ? 'Left thumb walks, push past the ring to hurry · drag the right side to look · Jump and Crouch by your right thumb · Tour to leave.'
+          ? 'Left thumb walks, push past the ring to hurry, hold it far forward to auto-run · drag the right side or Jump/Crouch to look · Tour to leave.'
           : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for lab HUD · M to mute · V for VHS · Esc for tour.';
-        const toolsHint = touchUi ? ' HUD has the settings, noclip included.'
+        const toolsHint = touchUi ? ' Tap the map to unfold it · HUD has the settings: look speed, tilt to look, noclip.'
           : ' B drops crumbs · P shows the sketch map · N for noclip · H for settings.';
         const text = movementHint + toolsHint;
         // Announced through the status region, shown as a caption until the first step.
@@ -636,27 +643,41 @@
 
     // Touch: the pad covers the room while roaming, so no swipe scrolls the page (a scroll
     // leaves free roam). A touch on the left half becomes a floating stick under the thumb:
-    // analog walk and strafe, hurrying once pushed well past the ring. A drag on the right
-    // half looks around, yaw and pitch, at once with the stick. Jump is one press, Crouch
-    // toggles (a held button would pin the thumb that looks).
+    // analog walk and strafe, hurrying once pushed past the ring; the base follows a thumb that
+    // slides further, and holding it far forward for a moment latches auto-run (a touch on
+    // the left half lets go). A drag on the right half looks around, and so does a drag that
+    // starts on Jump or Crouch, so the right thumb never has to leave the look. Jump is one
+    // press, Crouch toggles.
     const stickEl = touchPad.querySelector('.stick'), knobEl = touchPad.querySelector('.stick-knob');
     const jumpBtn = touchPad.querySelector('[data-touch="jump"]');
     const crouchBtn = touchPad.querySelector('[data-touch="crouch"]');
-    const STICK_R = 52, STICK_DEAD = 0.12, STICK_RUN = 1.3;
-    const look1 = { id: -1, x: 0, y: 0 };
+    const STICK_R = 52, STICK_DEAD = 0.12, STICK_RUN = 1.3, STICK_FOLLOW = 1.7, LOCK_MS = 650;
+    const look1 = { id: -1, x: 0, y: 0, t: 0 };
     function cutIntro() {
       if (state.roam && state.roam.intro && state.roam.intro.t0 < performance.now() - 50) state.roam.intro = null;
     }
     function syncCrouch() { crouchBtn.setAttribute('aria-pressed', String(!!state.roam && held.has('KeyC'))); }
     function resetStick() {
-      stick.id = -1; stick.f = stick.s = 0; stick.fast = false;
-      stickEl.classList.remove('active', 'run');
+      stick.id = -1; stick.f = stick.s = 0; stick.fast = false; stick.lock = false; stick.farAt = 0;
+      stickEl.classList.remove('active', 'run', 'locked');
       stickEl.style.left = stickEl.style.top = '';
       knobEl.style.transform = '';
     }
     function resetTouch() { resetStick(); look1.id = -1; }
+    function placeStick() {
+      stickEl.style.left = (stick.x0 - STICK_R) + 'px';
+      stickEl.style.top = (stick.y0 - STICK_R) + 'px';
+    }
     function moveStick(e) {
-      const dx = e.clientX - stick.x0, dy = e.clientY - stick.y0, d = Math.hypot(dx, dy);
+      let dx = e.clientX - stick.x0, dy = e.clientY - stick.y0, d = Math.hypot(dx, dy);
+      // A thumb that slides on past the run zone drags the base with it, so turning back
+      // never needs the long way across the screen.
+      if (d > STICK_R * STICK_FOLLOW) {
+        const pull = 1 - STICK_R * STICK_FOLLOW / d;
+        stick.x0 += dx * pull; stick.y0 += dy * pull;
+        dx = e.clientX - stick.x0; dy = e.clientY - stick.y0; d = STICK_R * STICK_FOLLOW;
+        placeStick();
+      }
       const m = Math.min(1, d / STICK_R), k = d > 0 ? Math.min(d, STICK_R) / d : 0;
       const live = m > STICK_DEAD;
       // Rescaled past the dead zone, so a light push is a slow walk rather than a jump in speed.
@@ -664,48 +685,77 @@
       stick.f = -dy / STICK_R * g * (d > STICK_R ? STICK_R / d : 1);
       stick.s = dx / STICK_R * g * (d > STICK_R ? STICK_R / d : 1);
       stick.fast = d > STICK_R * STICK_RUN;
+      // Far forward and held there: latch auto-run (a short buzz says so).
+      const ahead = stick.fast && -dy > d * 0.9;
+      if (!ahead) stick.farAt = 0;
+      else if (!stick.farAt) stick.farAt = performance.now();
+      else if (!stick.lock && performance.now() - stick.farAt > LOCK_MS) { stick.lock = true; buzz(20); }
+      if (stick.lock && !ahead && -dy < d * 0.5) stick.lock = false;
       stickEl.classList.toggle('run', stick.fast);
+      stickEl.classList.toggle('locked', stick.lock);
       knobEl.style.transform = 'translate(' + (dx * k).toFixed(1) + 'px,' + (dy * k).toFixed(1) + 'px)';
+    }
+    function startLook(e) {
+      look1.id = e.pointerId; look1.x = e.clientX; look1.y = e.clientY; look1.t = e.timeStamp;
     }
     touchPad.addEventListener('pointerdown', (e) => {
       if (!state.roam || e.target.closest('button')) return;
       e.preventDefault();
       cutIntro();
       if (e.clientX < window.innerWidth / 2 && stick.id < 0) {
+        if (stick.lock) resetStick();
         stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY;
-        stickEl.style.left = (e.clientX - STICK_R) + 'px';
-        stickEl.style.top = (e.clientY - STICK_R) + 'px';
+        placeStick();
         stickEl.classList.add('active');
         moveStick(e);
       } else if (look1.id < 0) {
-        look1.id = e.pointerId; look1.x = e.clientX; look1.y = e.clientY;
+        startLook(e);
       } else return;
       touchPad.setPointerCapture(e.pointerId);
       dismissNotice();
       requestFrame();
     });
+    // Moves from the pad and, bubbling up, from a drag that started on Jump or Crouch.
     touchPad.addEventListener('pointermove', (e) => {
       if (e.pointerId === stick.id) { moveStick(e); requestFrame(); return; }
       if (e.pointerId !== look1.id) return;
-      // About 100 degrees across the short side of the screen; drag right turns right.
-      const k = 100 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
-      turn((e.clientX - look1.x) * k, -(e.clientY - look1.y) * k);
-      look1.x = e.clientX; look1.y = e.clientY;
+      // About 100 degrees across the short side of the screen at speed 1; a quick flick
+      // turns up to 60 % further, so a slow drag still aims finely.
+      const dx = e.clientX - look1.x, dy = e.clientY - look1.y, dt = Math.max(1, e.timeStamp - look1.t);
+      const v = Math.hypot(dx, dy) / dt;
+      const k = 100 / Math.max(320, Math.min(window.innerWidth, window.innerHeight)) * aim.speed *
+        (1 + 0.6 * clamp((v - 0.4) / 1.4, 0, 1));
+      turn(dx * k, -dy * k * (aim.invert ? -1 : 1));
+      look1.x = e.clientX; look1.y = e.clientY; look1.t = e.timeStamp;
       requestFrame();
     });
     const touchUp = (e) => {
-      if (e.pointerId === stick.id) { resetStick(); requestFrame(); }
-      else if (e.pointerId === look1.id) look1.id = -1;
+      if (e.pointerId === stick.id) {
+        if (stick.lock) {
+          // Auto-run: straight ahead at a hurry until the next touch on the left half.
+          stick.id = -1; stick.f = 1; stick.s = 0; stick.fast = true;
+          knobEl.style.transform = 'translate(0px,' + (-STICK_R) + 'px)';
+        } else resetStick();
+        requestFrame();
+      } else if (e.pointerId === look1.id) look1.id = -1;
     };
     touchPad.addEventListener('pointerup', touchUp);
     touchPad.addEventListener('pointercancel', touchUp);
     touchPad.addEventListener('lostpointercapture', touchUp);
     touchPad.addEventListener('contextmenu', (e) => e.preventDefault());
+    // A press on Jump or Crouch also starts a look drag with that thumb.
+    function buttonLook(btn, e) {
+      if (look1.id >= 0) return;
+      startLook(e);
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* already released */ }
+    }
     jumpBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (!state.roam) return;
       cutIntro();
       jumpQueued = true;
+      buzz(8);
+      buttonLook(jumpBtn, e);
       dismissNotice();
       requestFrame();
     });
@@ -715,6 +765,8 @@
       cutIntro();
       if (!held.delete('KeyC')) held.add('KeyC');
       syncCrouch();
+      buzz(6);
+      buttonLook(crouchBtn, e);
       dismissNotice();
       requestFrame();
     });
@@ -730,16 +782,16 @@
     // Pointer lock is opt-in: a click on the room while roaming. Esc releases it.
     document.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== canvas || !state.roam) return;
-      turn(-e.movementX * 0.15, -e.movementY * 0.15);
+      turn(-e.movementX * 0.15 * aim.speed, -e.movementY * 0.15 * aim.speed * (aim.invert ? -1 : 1));
       requestFrame();
     });
 
     Object.assign(S, {
       held, syncField, syncFlicker, stopFlicker, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam,
-      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo, setVhs, setNoclip,
+      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo, setVhs, setNoclip, aim, buzz,
     });
     return function link() {
-      ({ toggleCrumbs, toggleSketch, syncSettings, showSketch } = S);
+      ({ toggleCrumbs, toggleSketch, syncSettings, showSketch, syncPhone } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['09-roam'] = install;

@@ -823,6 +823,12 @@ html.roaming:not(.roam-hud) .ceiling { visibility: hidden; }
 @media (max-width: 759px) {
   /* Leave the touch stick below the R sheet only during roam. */
   html.roaming .rchip { bottom: calc(200px + var(--safe-b)); }
+  /* Between the touch controls and the roam bar (shifted down under the header while the HUD is open). */
+  html.roaming .rchip-body { max-height: calc(100dvh - 320px - var(--safe-b) - env(safe-area-inset-top, 0px)); }
+}
+@media (max-height: 500px) and (min-width: 760px) {
+  /* Phone on its side: the sheet scrolls between the header and the bottom edge. */
+  html.roaming .rchip-body { max-height: calc(100dvh - 84px - var(--safe-b)); }
 }
 
 .cam-overlay[hidden], .roam-bar[hidden] { display: none; }
@@ -911,7 +917,7 @@ html.vhs .cam-caption { left: calc(var(--frame-x) + 26px); bottom: calc(56px + v
 .roam-bar {
   position: fixed; z-index: 28;
   top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + var(--safe-r));
-  display: flex; gap: 6px; align-items: center;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center;
   max-width: calc(100vw - 24px - var(--safe-l) - var(--safe-r));
   opacity: 0.55; transition: opacity 0.15s ease;
 }
@@ -928,7 +934,8 @@ html.roam-hud .roam-bar { top: calc(64px + env(safe-area-inset-top, 0px)); }
   color: inherit; border-color: currentColor; background: transparent;
 }
 #roam-hud-toggle[aria-pressed="true"],
-#roam-mute[aria-pressed="true"] {
+#roam-mute[aria-pressed="true"],
+#roam-full[aria-pressed="true"] {
   color: #1e1e1c; background: rgba(232, 197, 71, 0.92); border-color: #e8c547;
 }
 @media (pointer: coarse), (max-width: 759px) {
@@ -960,24 +967,37 @@ html.world .crumbs { display: block; position: fixed; left: 0; top: 0; width: 0;
 .crumbs i[data-k="2"] { background-image: url("../level0/drawings/crumb-2.svg"); }
 html.still .crumbs { display: none; }
 
-/* Sketch map (P): Clark's pencil plan on graph paper, pinned bottom right. */
+/* Sketch map (P): Clark's pencil plan on graph paper, pinned bottom right; a tap unfolds it. */
 .sketch-map {
   position: fixed; z-index: 27; right: calc(14px + var(--safe-r)); bottom: calc(16px + var(--safe-b));
   width: 220px; height: 220px; transform: rotate(-1.2deg);
   border-radius: 2px; box-shadow: 0 2px 0 rgba(0, 0, 0, .25), 0 8px 22px rgba(0, 0, 0, .45);
-  pointer-events: none;
+  cursor: zoom-in; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
+.sketch-map.big { width: min(440px, 46vw, 80vh); height: min(440px, 46vw, 80vh); transform: rotate(-0.6deg); cursor: zoom-out; }
 .sketch-map[hidden], html:not(.roaming) .sketch-map { display: none; }
 @media (max-width: 759px), (pointer: coarse) {
-  .sketch-map { right: auto; left: calc(10px + var(--safe-l)); top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; width: 140px; height: 140px; }
+  /* Below the roam bar, which spans the top of a phone. */
+  .sketch-map { right: auto; left: calc(10px + var(--safe-l)); top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto; width: 140px; height: 140px; }
+  .sketch-map.big { width: min(88vw, 62vh); height: min(88vw, 62vh); }
   /* The HUD sheet needs the whole column on a phone. */
   html.roam-hud .sketch-map { display: none; }
+}
+
+/* Touch stick latched on auto-run: it stays where it was, knob forward, until the next touch. */
+.stick.locked { opacity: 0.85; border-color: #e8c547; }
+.stick.locked::after {
+  content: 'AUTO-RUN'; position: absolute; top: 100%; margin-top: 6px;
+  font: 700 11px/1 var(--mono); letter-spacing: 0.06em; color: #e8c547; text-shadow: 0 1px 2px #000;
 }
 
 /* Settings sheet inside the lab HUD (H). */
 .rchip-body { max-height: calc(100dvh - 40px - var(--safe-b)); overflow: auto; overscroll-behavior: contain; }
 .settings { display: grid; gap: 4px; padding: 2px 0 6px; font-size: 12px; color: #1d2318; }
 .settings label { display: flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
+.settings label[hidden] { display: none; }
+.settings input[type="range"] { flex: 1; min-width: 80px; margin: 0; accent-color: #4d5b2c; }
+.settings output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
 .settings select { margin-left: auto; min-height: 30px; font: inherit; color: inherit; background: #e3e8cf; border: 2px solid #6e6a58; border-radius: 3px; }
 .settings input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: #4d5b2c; }
 .settings kbd { margin-left: auto; font: inherit; color: #51564a; }

@@ -1,10 +1,11 @@
-/* Free-roam settings in the lab HUD (H): render quality, view distance, VHS, animations,
-   breadcrumbs, the sketch map and noclip. Each choice is remembered per browser. */
+/* Free-roam settings in the lab HUD (H): render quality, view distance, look speed and
+   direction, tilt to look, vibration, VHS, animations, breadcrumbs, the sketch map and noclip.
+   Each choice except noclip and tilt is remembered per browser. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
-    const { root, L, $, canvas } = S;
+    const { root, L, $, canvas, aim } = S;
     let setRenderQuality, setVhs, setNoclip, syncMotion, setCrumbs, setSketch, sweepCrumbs, scheduleStill, requestFrame;
 
     // px multiplies the still's pixel cap, fast is the largest moving frame (a fraction of the
@@ -30,6 +31,10 @@
     const motion = get('motion');
     root.classList.toggle('calm', motion === 'off');
     root.classList.toggle('lively', motion === 'on');
+    aim.speed = Math.min(2.5, Math.max(0.4, +get('look') || 1));
+    aim.invert = get('invert') === 'on';
+    aim.haptics = get('haptics') !== 'off';
+    const showLook = () => { f.lookval.value = aim.speed.toFixed(1) + '×'; };
 
     // The form shows the live state: VHS and noclip also change by key (V, N), crumbs (B) and
     // the sketch (P) too.
@@ -41,6 +46,11 @@
       f.crumbs.checked = !!S.crumbsOn();
       f.sketch.checked = !!S.sketchOn();
       f.noclip.checked = !!state.noclip;
+      f.look.value = String(aim.speed);
+      showLook();
+      f.invert.checked = aim.invert;
+      f.tilt.checked = S.tiltOn();
+      f.haptics.checked = aim.haptics;
     }
 
     function applyView() {
@@ -52,8 +62,11 @@
     }
 
     form.addEventListener('submit', (e) => e.preventDefault());
+    // The look speed reads out while the slider moves; it is kept when let go.
+    f.look.addEventListener('input', () => { aim.speed = +f.look.value; showLook(); });
     form.addEventListener('change', (e) => {
       const t = e.target;
+      if (t.name === 'tilt') { S.setTilt(t.checked); return; }   // async: iOS may ask first
       if (t.name === 'quality' && QUALITY[t.value]) { pick.quality = t.value; put('quality', t.value); applyView(); }
       else if (t.name === 'distance') { pick.distance = +t.value; put('distance', t.value); applyView(); }
       else if (t.name === 'vhs') setVhs(t.checked);
@@ -67,6 +80,13 @@
       } else if (t.name === 'crumbs') setCrumbs(t.checked);
       else if (t.name === 'sketch') setSketch(t.checked);
       else if (t.name === 'noclip') setNoclip(t.checked);
+      else if (t.name === 'look') put('look', String(aim.speed));
+      else if (t.name === 'invert') { aim.invert = t.checked; put('invert', t.checked ? 'on' : 'off'); }
+      else if (t.name === 'haptics') {
+        aim.haptics = t.checked;
+        put('haptics', t.checked ? 'on' : 'off');
+        S.buzz(15);
+      }
       syncSettings();
     });
     f.sweep.addEventListener('click', () => { sweepCrumbs(); canvas.focus({ preventScroll: true }); });
@@ -77,6 +97,9 @@
     return function link() {
       ({ setRenderQuality, setVhs, setNoclip, syncMotion, setCrumbs, setSketch, sweepCrumbs, scheduleStill, requestFrame } = S);
       L.setDrawDistance(pick.distance);
+      // Controls the device can't use stay out of the sheet (15-phone.js knows about tilt).
+      f.tilt.closest('label').hidden = !S.canTilt;
+      f.haptics.closest('label').hidden = !(S.coarse && navigator.vibrate);
       setRenderQuality(QUALITY[pick.quality]);
       syncSettings();
     };

@@ -56,6 +56,7 @@
 │   │   ├── 12-settings.js — free-roam settings in the lab HUD (quality, view distance, VHS, animations, noclip)
 │   │   ├── 13-crumbs.js — breadcrumbs dropped while walking, and the ones that get eaten
 │   │   ├── 14-sketch.js — Clark's pencil sketch map of the rooms you have walked
+│   │   ├── 15-phone.js — phone comforts in free roam: full screen, screen kept awake, tilt to look
 │   │   └── world.js — installs layers and starts the page driver
 │   ├── level0/drawings/ — Clark's drawings (SVG), tour only
 │   └── level0/feel/

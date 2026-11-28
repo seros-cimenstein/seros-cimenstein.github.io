@@ -12,7 +12,7 @@
     const CS = 16;
     const canvas = $('sketch-map');
     const ctx = canvas.getContext('2d');
-    const SIZE = 220;          // CSS pixels
+    let SIZE = 220;            // CSS pixels, from the canvas's laid-out width
     const PPM = 8;             // pixels per metre: the sheet shows about 27 m across
     const INK = '#3b3934', PAPER = '#efe7d0', RED = '#b8322a';
     const sheets = new Map();  // 'storey:pcx:cz' -> { hash, img, ghost }
@@ -253,12 +253,19 @@
     }
 
     function sizeSheet() {
-      const d = Math.min(2, window.devicePixelRatio || 1);
-      if (d === dpr && canvas.width === SIZE * d) return;
-      dpr = d;
+      const d = Math.min(2, window.devicePixelRatio || 1), s = Math.round(canvas.offsetWidth) || SIZE;
+      if (d !== dpr) sheets.clear();   // chunk sheets are drawn at the device pixel ratio
+      if (d === dpr && s === SIZE && canvas.width === s * d) return;
+      dpr = d; SIZE = s;
       canvas.width = canvas.height = SIZE * dpr;
-      sheets.clear();
     }
+    // A tap (or click) unfolds the sheet to show more of the plan; another folds it.
+    canvas.addEventListener('click', () => {
+      canvas.classList.toggle('big');
+      sizeSheet();
+      syncSketch(true);
+    });
+    window.addEventListener('resize', () => { if (!canvas.hidden) { sizeSheet(); syncSketch(true); } });
 
     function showSketch() {
       const want = on && !!state.roam;
