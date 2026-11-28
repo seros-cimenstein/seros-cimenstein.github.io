@@ -5,7 +5,7 @@
     const state = S.st;
     const {
       root, L, $, wireQuantum, stopPrewarm, spacer, modeBtn, reducedMotion, clamp, layout, measureView, segmentAt,
-      stopScroll, computeCamera, shown, clearPanels, currentStop, clearTape, syncHud, drawFast,
+      stopScroll, computeCamera, shown, activateDecals, clearPanels, currentStop, clearTape, syncHud, drawFast,
       drawStill, canRun, pumpBake, scheduleStill, requestFrame, setAuto,
     } = S;
     let observe, projectPanels, exitRoam;
@@ -82,6 +82,7 @@
         stepLock = performance.now() + 200;
         requestStill();
       } else {
+        activateDecals();
         layout();
         const target = active && active.panel ? state.stops.find((s) => s.panel === active.panel) : state.stops[0];
         window.scrollTo(0, target ? stopScroll(target) : 0);

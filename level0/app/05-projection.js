@@ -1,11 +1,12 @@
-/* Tour panel projection and visibility. */
+/* Tour panel and drawing projection and visibility. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
-    const { L, panels, DEG, clamp, look, cam, shot, proj } = S;
+    const { L, panels, DEG, clamp, DECAL_SIZE, LAZY, DECALS, wallQuad, tiltQuad, look, cam, shot, proj } = S;
     const OFF = 'translate(-300vw, 0)';
     const shown = new Map();
+    state.decals = [];        // wall quads for Clark's drawings, built once per layout
 
     function hideQuad(el) {
       if (shown.get(el) === OFF) return;
@@ -17,6 +18,62 @@
       el.setAttribute('data-off', '');
     }
 
+    // Clark's drawings hang in an aria-hidden layer below every panel; built once, re-quadded on layout.
+    function buildDecals() {
+      const layer = document.getElementById('decals') || (() => {
+        const d = document.createElement('div');
+        d.id = 'decals';
+        d.className = 'decals';
+        d.setAttribute('aria-hidden', 'true');
+        document.getElementById('main').prepend(d);
+        return d;
+      })();
+      if (!layer.childElementCount) {
+        for (const dc of DECALS) {
+          if (state.looped && dc.after) { dc.file = dc.after; dc.after = null; }
+          const [w, h] = DECAL_SIZE[dc.file];
+          const img = document.createElement('img');
+          img.dataset.src = 'level0/drawings/' + dc.file + '.svg';
+          img.alt = '';
+          img.width = w; img.height = h;
+          img.decoding = 'async';
+          img.draggable = false;
+          layer.appendChild(img);
+        }
+      }
+      state.decals = DECALS.map((dc, i) => decalQuad(dc, layer.children[i]));
+    }
+    function decalQuad(dc, el) {
+      const [w, h] = DECAL_SIZE[dc.file];
+      const q = wallQuad(dc, w, h, dc.width / w, dc.top, dc.height ? dc.height / h : dc.width / w);
+      if (dc.tilt) tiltQuad(q, dc.tilt);
+      return Object.assign(q, { el, dc, decal: true, lazy: LAZY.has(dc.file) });
+    }
+    // Swaps a drawing for its after-the-loop version. Only called while it is hidden.
+    function swapDecal(q, i) {
+      const dc = q.dc;
+      dc.file = dc.after; dc.after = null;
+      const [w, h] = DECAL_SIZE[dc.file];
+      const img = q.el, url = 'level0/drawings/' + dc.file + '.svg';
+      img.width = w; img.height = h;
+      if (img.dataset.src) img.dataset.src = url; else img.src = url;
+      shown.delete(img);
+      state.decals[i] = decalQuad(dc, img);
+      hideQuad(img);
+    }
+
+    // The drawings only download once Walk mode is in use.
+    let decalsOn = false;
+    function activateDecals() {
+      decalsOn = true;
+      for (const q of state.decals) {
+        const img = q.el;
+        if (q.lazy || !img.dataset.src) continue;
+        img.src = img.dataset.src;
+        img.removeAttribute('data-src');
+      }
+    }
+
     // Projects one wall quad. Returns false when it must stay hidden. P is the screen map:
     // focal length f, then a rotation-scale (a, b) about the origin (ox, oy), so the papers
     // follow the canvas's CSS roll and zoom and the lens shift exactly (identity: a = f, b = 0,
@@ -25,7 +82,7 @@
       const el = q.el;
       const toEye = (ex - q.wallX) * q.n[0] + (ez - q.wallZ) * q.n[1];
       const dist = Math.hypot(ex - q.center[0], ey - q.center[1], ez - q.center[2]);
-      const maxDist = 11;
+      const maxDist = q.decal ? 14 : 11;
       if (toEye < 0.05 || dist > maxDist) return false;
       const C = q.corner, U = q.U, V = q.V;
       const qx = C[0] - ex, qy = C[1] - ey, qz = C[2] - ez;
@@ -37,7 +94,7 @@
       // Nose against the wall, an element would be blown up to many times the screen; that
       // is unreadable and expensive to paint, so it waits until you step back.
       const zc = a2 + 0.5 * (w * b2 + h * c2);
-      if (P.f * Math.hypot(U[0], U[2]) / zc > 3) return false;
+      if (P.f * Math.hypot(U[0], U[2]) / zc > (q.decal ? 4 : 3)) return false;
       // Screen positions of the four corners: hide anything entirely off screen (fewer
       // composited layers), and at a stop hide other papers the screen edge would cut.
       let left = 0, right = 0, above = 0, below = 0, cut = false;
@@ -52,7 +109,10 @@
       }
       if (left === 4 || right === 4 || above === 4 || below === 4 || (edgeRule && cut)) return false;
       const facing = toEye / Math.max(0.001, Math.hypot(ex - q.center[0], ez - q.center[2]));
-      const op = clamp((maxDist - dist) / 3, 0, 1) * clamp((facing - 0.2) / 0.25, 0, 1);
+      const fade = clamp((maxDist - dist) / 3, 0, 1) * clamp((facing - 0.2) / 0.25, 0, 1);
+      // Drawings get a little distance haze, but marker stays marker: at least 0.8 opacity
+      // until the distance fade (beyond 11 m) takes over.
+      const op = q.decal ? fade * clamp(0.97 - dist * 0.012, 0.8, 0.97) : fade;
       if (op <= 0.01) return false;
       for (const s of q.samples) {
         if (!L.visible(ex, ez, s[0], s[1])) return false;
@@ -69,8 +129,10 @@
         shown.set(el, m);
         el.style.transform = m;
         el.style.opacity = op.toFixed(3);
-        el.style.zIndex = String(2000 - Math.round(dist * 100));
-        el.style.pointerEvents = op > 0.5 ? 'auto' : 'none';
+        if (!q.decal) {
+          el.style.zIndex = String(2000 - Math.round(dist * 100));
+          el.style.pointerEvents = op > 0.5 ? 'auto' : 'none';
+        }
       }
       return true;
     }
@@ -91,14 +153,25 @@
         if (projectQuad(st, R, P, ex, ey, ez, edge)) { if (st.panel.dataset.panel === 'matrix') state.matrixShown = true; }
         else hideQuad(st.el);
       }
+      for (let i = 0; i < state.decals.length; i++) {
+        const q = state.decals[i];
+        if (q.lazy && decalsOn && Math.abs(ex - q.center[0]) + Math.abs(ez - q.center[2]) < 24) {
+          q.lazy = false;
+          if (q.el.dataset.src) { q.el.src = q.el.dataset.src; q.el.removeAttribute('data-src'); }
+        }
+        if (projectQuad(q, R, P, ex, ey, ez, false)) continue;
+        hideQuad(q.el);
+        if (state.looped && q.dc.after) swapDecal(q, i);
+      }
     }
 
     function clearPanels() {
       for (const p of panels) { p.style.transform = ''; p.style.opacity = ''; p.style.zIndex = ''; p.style.pointerEvents = ''; p.removeAttribute('data-off'); }
+      for (const q of state.decals) hideQuad(q.el);
       shown.clear();
     }
 
-    Object.assign(S, { OFF, shown, projectPanels, clearPanels });
+    Object.assign(S, { OFF, shown, buildDecals, activateDecals, projectPanels, clearPanels });
   }
   (win.WorldParts || (win.WorldParts = {}))['05-projection'] = install;
 })(window);

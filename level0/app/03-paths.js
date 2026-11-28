@@ -105,17 +105,17 @@
 
     // A rectangle on a wall: top-left corner, steps per element pixel along (U) and down (V)
     // the wall, plus sample points for the occlusion test.
-    function wallQuad(slot, w, h, s, yTop) {
+    function wallQuad(slot, w, h, s, yTop, sy = s) {
       const face = FACE[slot.face], n = face.n, r = face.r;
       const wallX = slot.face === 'N' || slot.face === 'S' ? slot.c : slot.wall;
       const wallZ = slot.face === 'N' || slot.face === 'S' ? slot.wall : slot.c;
-      const W = w * s, H = h * s;
+      const W = w * s, H = h * sy;
       const samples = [];
       for (const t of [-0.46, -0.23, 0, 0.23, 0.46]) samples.push([wallX + n[0] * 0.05 + r[0] * W * t, wallZ + n[1] * 0.05 + r[1] * W * t]);
       return {
         w, h, wallX, wallZ, n, samples,
         corner: [wallX + n[0] * 0.004 - r[0] * W / 2, yTop, wallZ + n[1] * 0.004 - r[1] * W / 2],
-        U: [r[0] * s, 0, r[1] * s], V: [0, -s, 0],
+        U: [r[0] * s, 0, r[1] * s], V: [0, -sy, 0],
         center: [wallX + n[0] * 0.05, yTop - H / 2, wallZ + n[1] * 0.05],
       };
     }
@@ -202,7 +202,7 @@
       if (state.mode === 'world') spacer.style.height = (total + state.view.h) + 'px';
     }
 
-    Object.assign(S, { along, layout, measureView });
+    Object.assign(S, { along, wallQuad, tiltQuad, layout, measureView });
   }
   (win.WorldParts || (win.WorldParts = {}))['03-paths'] = install;
 })(window);

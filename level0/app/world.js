@@ -25,9 +25,9 @@
   const state = {
     noteDraw: null,   // ?bench profiler: records the moving frame's render+paint cost
     Q: undefined, observedNow: undefined, prewarmQ: undefined, prebakeQ: undefined,
-    prewarmKey: undefined, view: undefined, stops: undefined, segs: undefined,
+    prewarmKey: undefined, looped: undefined, view: undefined, stops: undefined, segs: undefined,
     mode: undefined, stillStop: undefined, lastScrollY: undefined, dwellStop: undefined,
-    roam: undefined, blend: undefined, matrixShown: undefined,
+    roam: undefined, blend: undefined, decals: undefined, matrixShown: undefined,
     tapeCx: undefined, tapeCz: undefined, fast: undefined, fastCanvas: undefined, visible: undefined,
     baked: undefined, stale: undefined, raf: undefined, stillJob: undefined, auto: undefined,
     stillScan: undefined, lastField: undefined, stepsAtStop: undefined, grainBuilt: undefined,
@@ -48,7 +48,7 @@
   for (const link of links) link();
 
   const {
-    status, where, modeBtn, rchip, roamBtns, layout, stopScroll, computeCamera,
+    status, where, modeBtn, rchip, roamBtns, layout, stopScroll, computeCamera, buildDecals, activateDecals,
     projectPanels, syncHud, resizeTarget, pumpBake, scanStill, syncModeBtn, syncSeed, anchorPanel,
   } = S;
 
@@ -65,6 +65,7 @@
   status.hidden = false;
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   layout();
+  buildDecals();
   if (state.mode === 'world') {
     const sel = anchorPanel[location.hash];
     const p = sel && document.querySelector(sel);
@@ -74,6 +75,7 @@
     state.stillStop = state.stops[0];
     scanStill();
   }
+  if (state.mode === 'world') activateDecals();
   syncModeBtn();
   computeCamera();
   projectPanels();

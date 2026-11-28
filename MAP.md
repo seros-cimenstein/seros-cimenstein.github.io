@@ -43,10 +43,10 @@
 │   ├── level0/app/
 │   │   ├── parts.json — browser load order
 │   │   ├── 01-deep.js — quantum observation, prewarming and return visits
-│   │   ├── 02-panels.js — scene controls and panel wall slots
+│   │   ├── 02-panels.js — scene controls, panel wall slots and Clark's drawing placements
 │   │   ├── 03-paths.js — tour stops, pathfinding and scroll distances
 │   │   ├── 04-camera.js — tour and roam camera poses and look offsets
-│   │   ├── 05-projection.js — tour panel projection and visibility
+│   │   ├── 05-projection.js — tour panel and drawing projection and visibility
 │   │   ├── 06-hud.js — pose display, quantum survey and field recorder
 │   │   ├── 07-frames.js — frame budgets, stills and light-bake scheduling
 │   │   ├── 08-modes.js — Walk and Still modes, relayout and seed control
@@ -54,6 +54,7 @@
 │   │   ├── 10-input.js — tour input, visibility, resize and motion preferences
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   └── world.js — installs layers and starts the page driver
+│   ├── level0/drawings/ — Clark's drawings (SVG), tour only
 │   └── level0/feel/
 │       ├── audio.js — synthesized roam sound
 │       ├── vhs.js — camcorder post pass for free roam (VHS, on by default)

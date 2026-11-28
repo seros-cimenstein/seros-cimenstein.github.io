@@ -21,7 +21,7 @@
     //                    the same refocus and redraw as walking; returns the pose.
     //   timings          ms of focus (window moves), projectPanels and bake (slices that
     //                    baked): { last, total, n }, bake also chunks.
-    //   shownCore()      { key, shown, transform } for every core panel; transform
+    //   shownCore()      { key, shown, transform } for every core panel and drawing; transform
     //                    is the exact string written to style.transform (which reads back
     //                    rounded to 6 significant digits), null while hidden.
     // The timers wrap L.focus, L.bakeStep and projectPanels here. Without ?bench
@@ -54,10 +54,11 @@
       });
       // A 0 ms bake slice does no work; it only reports whether bake work is left.
       const settled = () => framesSettled() && !(bake0(0) & 1);
-      // Panels keyed by kind and DOM order among their kind.
+      // Panels keyed by kind and DOM order among their kind, drawings by index and file.
       function shownCore() {
         const seen = {}, els = [];
         for (const p of panels) { const k = p.dataset.panel, n = seen[k] || 0; seen[k] = n + 1; els.push([k + ' ' + n, p]); }
+        state.decals.forEach((q, i) => els.push(['decal ' + i + ' ' + q.dc.file, q.el]));
         return els.map(([key, el]) => { const m = shown.get(el), on = !!m && m !== OFF; return { key, shown: on, transform: on ? m : null }; });
       }
       window.__l0 = {

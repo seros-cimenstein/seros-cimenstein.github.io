@@ -185,18 +185,20 @@
     }
 
     /* ---------- Coming back ---------- */
-    // After the walk comes round to Room 0, the header reads "Level 0?". On a later visit
-    // or reload after the loop, one of Room 0's lamps is out.
+    // After the walk has come round to Room 0 once this session, or on any later visit, the
+    // building is quietly different: two of Room 0's drawings are replaced by after-the-loop
+    // versions (only while out of view), the header reads "Level 0?", and on a later visit or
+    // reload one of Room 0's lamps is out. Nothing animates and nothing near the CV or links changes.
     const kv = (s, k, v) => { try { if (v === undefined) return s.getItem(k); s.setItem(k, v); } catch (e) { /* storage off */ } return null; };
     let visits = +kv(localStorage, 'level0-visits') || 0;
     if (!kv(sessionStorage, 'level0-counted')) { visits++; kv(localStorage, 'level0-visits', String(visits)); kv(sessionStorage, 'level0-counted', '1'); }
-    let looped = visits > 1 || kv(sessionStorage, 'level0-looped') === '1';
-    if (looped) L.killLamp(7, 7);            // Room 0's back corner, set before any chunk is built
+    state.looped = visits > 1 || kv(sessionStorage, 'level0-looped') === '1';
+    if (state.looped) L.killLamp(7, 7);            // Room 0's back corner, set before any chunk is built
     const levelQ = document.querySelector('.level-q');
-    if (looped && levelQ) levelQ.hidden = false;
+    if (state.looped && levelQ) levelQ.hidden = false;
     function markLooped() {
-      if (looped) return;
-      looped = true;
+      if (state.looped) return;
+      state.looped = true;
       kv(sessionStorage, 'level0-looped', '1');
       if (levelQ) levelQ.hidden = false;
     }
