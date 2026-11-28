@@ -544,29 +544,20 @@ html:not(.world) .card:nth-child(4n + 2), html:not(.world) .pinned:nth-child(3),
 .skills dt { font: 400 15px/1.4 var(--hand); text-transform: uppercase; letter-spacing: 0.05em; color: var(--red); }
 .skills dd { margin: 2px 0 0; }
 
-/* ---------- Contact: an office door ---------- */
-.office-door {
-  position: relative; max-width: 600px; margin: 0 auto;
-  padding: 26px 44px 40px 22px;
-  background: #c9b07a;
-  border: 12px solid #ebe3c9; border-bottom: 0;
-  box-shadow: inset 0 0 0 1px #b3a986;
+/* ---------- Contact: Clark's sign-off, written on the wallpaper like Room 0 ---------- */
+.contact-note { display: grid; gap: 10px; margin-top: 26px; }
+.contact-note p { margin: 0; }
+.contact-name {
+  justify-self: start;
+  font: 400 2.2rem/1.02 var(--hand); text-transform: uppercase; letter-spacing: 0.03em; color: var(--marker);
+  -webkit-text-stroke: 0.02em var(--marker);
+  text-shadow: 0.045em 0.03em 0 rgba(43, 33, 18, 0.34);
 }
-.office-door::after {
-  /* Door handle. */
-  content: ""; position: absolute; right: 9px; top: 58%; width: 26px; height: 9px; border-radius: 5px;
-  background: linear-gradient(#e2dccb, #9b9480);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
+.contact-line {
+  max-width: 30em; font: 400 1.2rem/1.35 var(--hand-calm); letter-spacing: 0.02em; color: var(--marker);
+  text-wrap: balance;
 }
-.door-panel { display: grid; gap: 14px; padding: 20px 18px; font: 16px/1.5 var(--sans); background: var(--clark-mframe); }
-.door-panel p { margin: 0; }
-.door-name {
-  justify-self: start; padding: 0 4px 10px 0;
-  font: 400 2rem/1.05 var(--hand); text-transform: uppercase; letter-spacing: 0.04em; color: var(--marker);
-  -webkit-text-stroke: 0.018em var(--marker);
-  background: var(--clark-underline-red) left bottom / 100% 10px no-repeat;
-}
+.contact-note .actions { margin-top: 8px; }
 
 /* ---------- Carpet ---------- */
 .foot {
@@ -742,7 +733,7 @@ html.world .card-wide { display: flex; }
 html.world .card-more { width: min(760px, 94vw); }
 html.world .card-wide > .shot { order: 0; }
 html.world .room-head { margin: 0; }
-html.world .office-door { max-width: none; }
+html.world .contact-note { margin-top: 30px; }
 html.world .card, html.world .pinned, html.world .memo { box-shadow: 0 2px 3px rgba(40, 28, 6, 0.4); }
 html.world .walk-hint { margin-top: 12px; }
 
@@ -751,7 +742,7 @@ html.still .walk-hint, html.still .rchip, html.still .decals { display: none; }
 html.still main { position: relative; z-index: 1; }
 /* Still mode lays the page over the render, where the name would cross the ceiling:
    Clark's lettering goes on an offcut of the same wallpaper, pinned up. */
-html.still .panel-plaque, html.still .room-plaque {
+html.still .panel-plaque, html.still .room-plaque, html.still .contact-note {
   padding: 14px 16px 16px; background-color: var(--wall); border-radius: 2px; box-shadow: var(--paper-shadow);
 }
 html.still .room-plaque { background: var(--clark-underline-red) 16px bottom 8px / calc(100% - 32px) 12px no-repeat, var(--wall); padding-bottom: 22px; }

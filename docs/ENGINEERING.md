@@ -59,7 +59,7 @@ The core is carved out of a 48 × 32 m rectangle in `level0/render/01-chunks.js`
 3. Entrance room, south wall: the matrix plate. The camera faces +z here, so with no look offset R is the identity.
 4. Corridor A: the Work sign, then the six project papers on alternating walls (the in-page *Work* link lands on the first), ending with *More work*. There is a dead lamp halfway along.
 5. Corridor B: the Profile sign and four pinned papers; another lamp near the end is dead.
-6. The west end of corridor B: the office door (contact).
+6. The west end of corridor B: contact, written on the wallpaper in Clark's hand like Room 0 (name, one line, the CV box with its red arrow, underlined links); no door panel.
 7. Corridor C, west wall: the footer plaque, "You have been here before".
 8. The walk ends back at the entrance plaque.
 
@@ -80,7 +80,7 @@ Two deliberate seams are visible on the route: corridor A's ceiling grid is off 
   - The HORUS photo is taped to its case file.
 - **The papers have hung there a long time.** Each has a yellowed sheet and a faint tide mark in one corner. Some have a torn bottom edge, and each hangs up to 0.9° off true: in Walk mode the paper's quad is rotated on the wall, otherwise CSS rotates it.
   - A few dates and headings get a red ring, a double underline or heavier lettering.
-- **Contrast.** On paper (29 sampled lines across the memo, matrix plate, HORUS and DevDeck papers, Skills and the contact door), the 2nd-percentile background pixel next to a glyph gives at least 5.3:1 (manila meta and stack lines), 5.96:1 for pencil on the plate, and 6–12.8:1 elsewhere. Room signs and filters on the lit wallpaper give 6.2–9:1, and the footer on the carpet 8.7–12:1.
+- **Contrast.** On paper (29 sampled lines across the memo, matrix plate, HORUS and DevDeck papers and Skills), the 2nd-percentile background pixel next to a glyph gives at least 5.3:1 (manila meta and stack lines), 5.96:1 for pencil on the plate, and 6–12.8:1 elsewhere. Room signs and filters on the lit wallpaper give 6.2–9:1, and the footer on the carpet 8.7–12:1. The contact lettering is marker on the wallpaper, the same colour as Room 0's.
   - A single darkest pixel can be lower: 1.8–1.9:1 on two lines, where the red ring around a date passes within 2 px of a letter.
 - **Projection and culling.** Panels use a `matrix3d` homography. Hidden papers carry `data-off`, which keeps them off compositor layers while moving.
 - **Clark's drawings hang in the tour only.** Marker, crayon and pencil scrawls on the wallpaper of Room 0 and corridors A–C, 39 fixed placements in `DECALS` (`level0/app/02-panels.js`); the generated maze has none.
