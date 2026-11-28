@@ -94,7 +94,7 @@
       tally: [360, 200], loop: [400, 320], figure: [240, 360], 'mural-a': [800, 840], 'mural-b': [800, 840],
       'same-room': [600, 629], 'note-came-back': [560, 280], 'figure-tall': [400, 580],
       'eyes-lamp': [440, 330], 'measure': [720, 450], 'spiral': [440, 440], 'tally-wall': [560, 400],
-      'calendar': [440, 340], 'plans-moving': [620, 320], 'loop-came-back': [420, 300],
+      'calendar': [420, 640], 'plans-moving': [620, 320], 'loop-came-back': [420, 300],
       'map-again': [640, 430], 'string-1m': [340, 44], 'tag-q': [80, 110],
       'margin-circle': [240, 150], 'margin-underline': [320, 40], 'margin-again': [220, 90],
       'margin-before': [380, 70], 'margin-q': [160, 120],
@@ -132,7 +132,7 @@
       { file: 'margin-circle', face: 'N', wall: 6, c: 26.4, width: 0.6, top: 1.95 },
       { file: 'margin-again', face: 'S', wall: 10, c: 35.15, width: 0.62, top: 2.35 },
       { file: 'eyes-lamp', face: 'S', wall: 10, c: 31.5, width: 1.3, top: 2.55 },      // under the dead lamp at (31, 7)
-      { file: 'calendar', face: 'W', wall: 27, c: 3, width: 1.2, top: 2.05 },        // the alcove, a side room
+      { file: 'calendar', face: 'W', wall: 27, c: 3, width: 0.66, top: 2.1 },        // the alcove, a side room: a printed wall calendar on a nail
       { file: 'plans-moving', face: 'N', wall: 6, c: 44.2, width: 1.8, top: 2.1 },
       { file: 'spiral', face: 'E', wall: 46, c: 14, width: 1.3, top: 2.15 },        // the connector
       // Corridor B, deeper into the tour: the big walls.
