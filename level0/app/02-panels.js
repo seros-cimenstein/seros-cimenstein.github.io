@@ -20,12 +20,15 @@
     const roamBtns = Array.from(document.querySelectorAll('[data-roam]'));
     const touchPad = $('touch-pad');
     const camOverlay = $('cam-overlay');
+    const camMode = $('cam-mode');
+    const camCounter = $('cam-counter');
     const camCaption = $('cam-caption');
     const camFlicker = $('cam-flicker');
     const camGrain = $('cam-grain');
     const roamBar = $('roam-bar');
     const roamHudBtn = $('roam-hud-toggle');
     const roamMuteBtn = $('roam-mute');
+    const roamVhsBtn = $('roam-vhs');
     const tapeHud = $('field-recorder');
     const tapeToggle = $('tape-toggle');
     const tapePanel = $('tape-panel');
@@ -85,8 +88,8 @@
 
     Object.assign(S, {
       status, spacer, where, modeBtn, perfOut, autoBtn, resetBtn, rchip, detOuts, sliders, outputs, panels,
-      roamBtns, touchPad, camOverlay, camCaption, camFlicker, camGrain, roamBar, roamHudBtn,
-      roamMuteBtn, tapeHud, tapeToggle, tapePanel, tapeStatus, tapeRegion, tapeReading, tapeReturn, tapeA,
+      roamBtns, touchPad, camOverlay, camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn,
+      roamMuteBtn, roamVhsBtn, tapeHud, tapeToggle, tapePanel, tapeStatus, tapeRegion, tapeReading, tapeReturn, tapeA,
       tapeB, tapeRecord, plateCells, chipCells, motionQuery, reducedMotion, saveData, coarse, bench, DEG,
       clamp, wrap, smooth, lerp, lerpAngle, FACE, SLOTS,
     });

@@ -842,6 +842,49 @@ html.roaming:not(.roam-hud) .field-recorder:not(.tape-open) { display: none; }
   html.roam-idle .cam-grain { display: block; }
   html.roam-idle .cam-grain::before { animation: tape-grain .4s steps(1, end) infinite; }
 }
+
+/* VHS (on by default, V or the roam bar's VHS button): free roam as recovered camcorder footage.
+   level0/feel/vhs.js treats the image inside a 4:3 pillarbox; the OSD reads PLAY and a counter. */
+.cam-osd { display: none; }
+html.vhs { --frame-x: max(0px, calc((100vw - 100vh * 4 / 3) / 2)); }
+@supports (height: 100lvh) {
+  html.vhs { --frame-x: max(0px, calc((100vw - 100lvh * 4 / 3) / 2)); }
+}
+html.roaming.vhs [data-panel] { filter: saturate(.8) contrast(.92); }
+/* A camcorder's top and bottom edge; it also hides the idle breathing's 3 px drift. */
+html.vhs .cam-overlay { box-shadow: inset 0 4px #000, inset 0 -4px #000; }
+html.vhs .cam-grain { left: var(--frame-x); right: var(--frame-x); }
+/* The tape's grain is coarser than the clean picture's. */
+html.vhs .cam-grain::before { opacity: .07; }
+/* At rest the tape keeps playing: a slow breath, compositor-only (translate runs in screen
+   space before each paper's inline matrix3d, so canvas and papers move together). */
+@media (prefers-reduced-motion: no-preference) {
+  html.vhs.roam-idle .world-canvas, html.vhs.roam-idle [data-panel]:not([data-off]) { animation: l0-breathe 4.8s ease-in-out infinite alternate; }
+}
+@keyframes l0-breathe { from { translate: 0 0; } to { translate: 0 3px; } }
+@media (min-aspect-ratio: 4/3) {
+  html.vhs .cam-overlay::before, html.vhs .cam-overlay::after {
+    content: ''; position: absolute; top: 0; bottom: 0; width: var(--frame-x); background: #000;
+  }
+  html.vhs .cam-overlay::before { left: 0; }
+  html.vhs .cam-overlay::after { right: 0; }
+}
+html.vhs .cam-osd {
+  display: block; position: absolute; left: calc(var(--frame-x) + 26px);
+  font: 700 15px/1.2 var(--mono); letter-spacing: .12em;
+  color: rgba(240, 240, 230, .82); text-shadow: 1px 1px 0 rgba(0, 0, 0, .55);
+}
+html.vhs .cam-osd-top { top: calc(22px + env(safe-area-inset-top, 0px)); }
+html.vhs .cam-osd-bottom { bottom: calc(24px + var(--safe-b)); display: flex; gap: 14px; }
+html.vhs .cam-caption { left: calc(var(--frame-x) + 26px); bottom: calc(56px + var(--safe-b)); max-width: min(520px, calc(100vw - 2 * var(--frame-x) - 52px)); }
+@media (pointer: coarse) {
+  html.vhs .cam-osd-bottom { bottom: calc(170px + var(--safe-b)); }
+  html.vhs .cam-caption { bottom: calc(202px + var(--safe-b)); }
+}
+@media (pointer: coarse) and (max-width: 759px) {
+  html.vhs .cam-osd-bottom { bottom: calc(212px + var(--safe-b)); }
+  html.vhs .cam-caption { bottom: calc(244px + var(--safe-b)); }
+}
 @keyframes tape-grain {
   0% { transform: translate(0, 0); }
   20% { transform: translate(-23px, 41px); }

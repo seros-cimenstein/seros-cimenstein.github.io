@@ -5,10 +5,10 @@
     const state = S.st;
     const {
       root, L, Gait, Body, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, touchPad, camOverlay,
-      camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, tapeHud, tapeToggle,
-      tapePanel, reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle, layout, stopScroll,
-      look, cam, shot, gait, gaitIn, roamFx, shown, clearTape, setTapeOpen, requestFrame,
-      dismissNotice, notice, stepStill, setAuto, resetShotCss, setMode,
+      camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, roamVhsBtn,
+      tapeHud, tapeToggle, tapePanel, reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
+      layout, stopScroll, look, cam, shot, gait, gaitIn, roamFx, shown, clearTape, setTapeOpen, requestFrame,
+      scheduleStill, dismissNotice, notice, stepStill, setAuto, resetShotCss, setMode,
     } = S;
 
     const hashN = (a, b, c) => {
@@ -29,12 +29,18 @@
     const MOVE_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1 };
     // Moving time of the take, in ms: it spaces the phantom footstep's echoes.
     let walkMs = 0, lastWalkT = 0;
+    // The camcorder: free roam as recovered VHS footage (level0/feel/vhs.js plus the OSD). On
+    // by default; V or the VHS button switches to the clean picture, remembered per browser.
+    const vhs = { frame: 0, wear: 0.08, gain: 1, roll: 0, rollAge: 0, lastYaw: NaN, lastT: 0, yawRate: 0,
+      tapeMs: 0, shownSec: -1, depth: 0, recall: 0 };
+    try { state.vhs = localStorage.getItem('level0-vhs') !== 'off'; } catch (e) { state.vhs = true; }
     state.lastField = null;
     state.stepsAtStop = 0;
     let stopCount = 0, lastEchoMs = -Infinity, echoArmed = true, restAt = 0;
 
     // The field under the body, at most every 0.25 m or on a chunk/storey change: it drives the
-    // cross-floor hum, atrium reverb and the failing-fixture flicker.
+    // cross-floor hum, atrium reverb, the failing-fixture flicker and the tape's wear (depth and
+    // recall) and splice on leaving the CV behind.
     function syncField(x, z, ey) {
       const y = ey !== undefined ? ey : (state.roam ? state.roam.ey : L.EYE);
       const cx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
@@ -46,6 +52,11 @@
       const f = L.lampFieldAt(x, z, y);
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
       state.lastField = f;
+      const st = state.Q ? state.Q.stats(cx + ',' + cz) : null;
+      vhs.recall = (st && st.recallLoss) || 0;
+      vhs.wear = f.depth <= 2 ? 0.08 : Math.min(0.85, 0.2 + 0.09 * (f.depth - 3) + 0.06 * vhs.recall);
+      if (vhs.depth <= 2 && f.depth >= 3 && !reducedMotion()) { vhs.roll = 6; vhs.rollAge = 0; }
+      vhs.depth = f.depth;
       syncFlicker(f, false);
     }
 
@@ -91,6 +102,61 @@
       if (t0 - lastWalkT < 100) walkMs += t0 - lastWalkT;
       lastWalkT = t0;
     }
+
+    // Pillarbox columns of a target: the tape image is 4:3 inside the wider canvas. A resting
+    // frame has no turn comb and no tracking roll.
+    function vhsParams(T, resting) {
+      const vis = Math.min(1, (4 / 3) / (state.view.w / state.view.h)), x0 = Math.round(T.w * (1 - vis) / 2);
+      return {
+        frame: bench ? 0 : vhs.frame,
+        seed: hashN(Math.floor(cam.eye[0]), Math.floor(cam.eye[2]), L.seed()),
+        wear: vhs.wear, gain: bench || reducedMotion() ? 1 : vhs.gain,
+        yawRate: bench || resting ? 0 : vhs.yawRate || 0, kf: state.view.kf,
+        still: reducedMotion(),
+        roll: bench || resting ? 0 : vhs.roll, rollAge: vhs.rollAge,
+        x0, x1: T.w - x0,
+      };
+    }
+
+    // One moving frame of tape: the operator's turn rate, auto-gain, the running counter and
+    // the odd tracking error, likelier as the tape wears.
+    function tapeFrame(t0) {
+      // A gap over 100 ms is a resume after a stop or pause: no turn rate and no tape time for it.
+      const gap = t0 - vhs.lastT, resumed = !(gap < 100);
+      vhs.yawRate = resumed || Number.isNaN(vhs.lastYaw) ? 0 : wrap(cam.yaw - vhs.lastYaw) / Math.max(0.016, gap / 1000);
+      const mean = window.VHS.apply(state.fast, vhsParams(state.fast, false));
+      if (!bench && !reducedMotion()) vhs.gain += (clamp(0.32 / Math.max(0.05, mean), 0.8, 1.15) - vhs.gain) * 0.12;
+      vhs.frame++;
+      if (!resumed) vhs.tapeMs += gap;
+      vhs.lastYaw = cam.yaw; vhs.lastT = t0;
+      if (vhs.roll > 0) { vhs.roll--; vhs.rollAge++; }
+      else if (!reducedMotion() && !bench && hashN(vhs.frame, 0x7ac, L.seed()) / 4294967296 < 0.002 + 0.012 * vhs.wear) {
+        vhs.roll = 4 + (hashN(vhs.frame, 0x7ad, L.seed()) & 3); vhs.rollAge = 0;
+      }
+      showCounter();
+    }
+
+    function showCounter() {
+      const s = Math.floor(vhs.tapeMs / 1000);
+      if (s === vhs.shownSec || !camCounter) return;
+      vhs.shownSec = s;
+      const m = Math.floor(s / 60) % 60, sec = s % 60;
+      camCounter.textContent = Math.floor(s / 3600) + ':' + (m < 10 ? '0' : '') + m + ':' + (sec < 10 ? '0' : '') + sec;
+    }
+
+    function setVhs(on) {
+      state.vhs = !!on;
+      root.classList.toggle('vhs', state.vhs);
+      if (roamVhsBtn) {
+        roamVhsBtn.setAttribute('aria-pressed', String(state.vhs));
+        roamVhsBtn.title = state.vhs ? 'Clean picture (V)' : 'VHS camcorder look (V)';
+      }
+      try { localStorage.setItem('level0-vhs', state.vhs ? 'on' : 'off'); } catch (e) { /* private mode */ }
+      // The picture on screen was drawn with the other look: redraw the still.
+      if (state.roam) { state.stale = true; scheduleStill(0); }
+    }
+    root.classList.toggle('vhs', state.vhs);
+    if (roamVhsBtn) roamVhsBtn.setAttribute('aria-pressed', String(state.vhs));
 
     function hideRoamHint() {
       if (status.dataset.kind === 'roam-hint') { status.hidden = true; status.dataset.kind = ''; }
@@ -330,6 +396,11 @@
       echoArmed = true;
       lastAudioX = lastAudioZ = lastAudioCx = lastAudioCz = NaN;
       lastWalkT = 0;
+      // A fresh take: the counter keeps running for the session; starting deep is no splice.
+      vhs.frame = 0; vhs.roll = 0; vhs.lastYaw = NaN; vhs.shownSec = -1;
+      vhs.depth = L.lampFieldAt(cam.eye[0], cam.eye[2], cam.eye[1]).depth;
+      if (camMode) camMode.textContent = 'PLAY \u25B8';
+      showCounter();
       setRoamHud(false);
       state.roam = {
         x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0,
@@ -356,7 +427,7 @@
         roamHinted = true;
         const movementHint = touchUi
           ? 'Left thumb walks, push past the ring to hurry · drag the right side to look · Jump and Crouch by your right thumb · Tour to leave.'
-          : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for lab HUD · M to mute · Esc for tour.';
+          : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for lab HUD · M to mute · V for VHS · Esc for tour.';
         const recorderHint = touchUi ? ' HUD shows the Field recorder.' : ' T opens the field recorder.';
         const text = movementHint + (state.Q ? recorderHint : '');
         // Announced through the status region, shown as a caption until the first step.
@@ -447,11 +518,12 @@
       if (state.roam && !e.ctrlKey && !e.altKey && !e.metaKey &&
           (keyTarget(e) || roamBar.contains(e.target) || tapeHud.contains(e.target) || rchip.contains(e.target))) {
         if (e.code === 'KeyR' || e.key === 'Escape') { e.preventDefault(); exitRoam(false); return; }
-        if (e.code === 'KeyH' || e.code === 'KeyM' || (e.code === 'KeyT' && !tapeHud.hidden)) {
+        if (e.code === 'KeyH' || e.code === 'KeyM' || e.code === 'KeyV' || (e.code === 'KeyT' && !tapeHud.hidden)) {
           e.preventDefault();
           if (e.repeat) return;
           if (e.code === 'KeyH') setRoamHud(!roamHud);
           else if (e.code === 'KeyM') toggleMute();
+          else if (e.code === 'KeyV') setVhs(!state.vhs);
           else {
             const open = tapePanel.hidden;
             setTapeOpen(open);
@@ -520,6 +592,11 @@
     if (roamMuteBtn) roamMuteBtn.addEventListener('click', () => {
       if (!state.roam) return;
       toggleMute();
+      canvas.focus({ preventScroll: true });
+    });
+    if (roamVhsBtn) roamVhsBtn.addEventListener('click', () => {
+      if (!state.roam) return;
+      setVhs(!state.vhs);
       canvas.focus({ preventScroll: true });
     });
 
@@ -624,7 +701,7 @@
     });
 
     Object.assign(S, {
-      held, syncField, syncFlicker, stopFlicker, walkClock, roamStopped, roamMoving, stepRoam,
+      held, syncField, syncFlicker, stopFlicker, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam,
       keyStep, turn, startRoam, buildGrain, exitRoam, roamTo,
     });
   }

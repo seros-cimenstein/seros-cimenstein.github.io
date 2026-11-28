@@ -7,7 +7,7 @@
       root, L, canvas, ctx, status, perfOut, autoBtn, reducedMotion, saveData, coarse, clamp, wrap, look, cam,
       shot, roamFx, shotCss, computeCamera, setText, syncHud,
     } = S;
-    let projectPanels, setMode, walkClock, roamStopped, roamMoving, stepRoam;
+    let projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam;
 
     /* ---------- Frame scheduling ---------- */
     let still = null;
@@ -181,7 +181,11 @@
       ensureFast();   // (allocating a new target is not part of the render cost)
       const t0 = performance.now();
       L.render(state.fast, cam.eye, L.R, 0, state.fast.h, state.view.kf, shot.lens / state.view.h);
-      if (state.roam) walkClock(t0);
+      if (state.roam) {
+        walkClock(t0);
+        // The camcorder pass runs inside t0..t1, so the size model pays for it per pixel.
+        if (state.vhs && window.VHS) tapeFrame(t0);
+      }
       const t1 = performance.now();
       fastCtx.putImageData(state.fast.img, 0, 0);
       const css = shotCss();
@@ -250,6 +254,8 @@
         } while (y < target.h && performance.now() - t0 < 10);
         busy += performance.now() - t0;
         if (y < target.h) { setTimeout(slice, 0); return; }
+        // A still in free roam is the tape still playing: the same signal, at rest.
+        if (state.roam && state.vhs && window.VHS) window.VHS.apply(target, vhsParams(target, true));
         ctx.putImageData(target.img, 0, 0);
         if (css !== stillCss) { canvas.style.transform = css; stillCss = css; }
         root.classList.toggle('roam-idle', !!state.roam && roamFx());
@@ -369,7 +375,7 @@
       setAuto, resetShotCss, framesSettled,
     });
     return function link() {
-      ({ projectPanels, setMode, walkClock, roamStopped, roamMoving, stepRoam } = S);
+      ({ projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['07-frames'] = install;

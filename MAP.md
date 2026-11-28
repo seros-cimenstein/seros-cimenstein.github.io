@@ -50,12 +50,13 @@
 │   │   ├── 06-hud.js — pose display, quantum survey and field recorder
 │   │   ├── 07-frames.js — frame budgets, stills and light-bake scheduling
 │   │   ├── 08-modes.js — Walk and Still modes, relayout and seed control
-│   │   ├── 09-roam.js — free-roam movement, controls, sound and fixture flicker
+│   │   ├── 09-roam.js — free-roam movement, controls, sound, fixture flicker and the VHS camcorder state
 │   │   ├── 10-input.js — tour input, visibility, resize and motion preferences
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   └── world.js — installs layers and starts the page driver
 │   └── level0/feel/
 │       ├── audio.js — synthesized roam sound
+│       ├── vhs.js — camcorder post pass for free roam (VHS, on by default)
 │       └── body.js — roam body: stairs, ladders, chutes, falls, jump and crouch
 ├── Lab (/?lab)
 │   ├── lab.html — lab page, HUD and import map
