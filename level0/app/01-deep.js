@@ -34,6 +34,8 @@
       };
       if (TEMPERATURE !== undefined) opts.temperature = TEMPERATURE;
       state.Q = window.Quantum ? window.Quantum.create(opts) : null;
+      // Plain rooms (12-settings.js) carry over to a new seed's system.
+      if (state.Q) state.Q.keep = !!state.plain;
       L.setPlanSource(state.Q ? (cx, cz) => state.Q.layout(cx + ',' + cz) : null);
       state.observedNow = new Set();
       deferredBakes.clear();

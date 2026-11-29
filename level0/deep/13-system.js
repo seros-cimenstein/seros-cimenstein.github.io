@@ -247,6 +247,15 @@
                 pushLog({ t: time, type: 'adopt', region: r.id, k: r.lastK });
                 continue;
               }
+              // Plain rooms (the host's setting): a region already measured keeps its plan, so
+              // nothing seen before changes while the visitor walks or turns away and back.
+              if (sys.keep && r.measured) {
+                r.frozen = true;
+                r.tLast = time;
+                frozen.add(r.id);
+                still.push(r.id);
+                continue;
+              }
               if (r.measured && r.measureCount > 0 && r.recallLoss < 4 &&
                 Number.isFinite(r.lastThawedAt) && time - r.lastThawedAt >= 2500) {
                 r.recallLoss++;
@@ -461,6 +470,7 @@
       sys.prearm = prearm;
       sys.setConstraint = (fn) => { sys.constraint = typeof fn === 'function' ? fn : null; };
       sys.constraint = null;
+      sys.keep = false;
       return sys;
     }
 

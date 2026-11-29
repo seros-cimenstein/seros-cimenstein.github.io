@@ -1,6 +1,6 @@
 /* Free-roam settings in the lab HUD (H): render quality, view distance, look speed and
-   direction, tilt to look, vibration, VHS, animations, breadcrumbs, the sketch map and noclip.
-   Each choice except noclip and tilt is remembered per browser. */
+   direction, tilt to look, vibration, plain rooms, VHS, animations, breadcrumbs, the sketch
+   map and noclip. Each choice except noclip and tilt is remembered per browser. */
 'use strict';
 (function (win) {
   function install(S) {
@@ -34,6 +34,8 @@
     aim.speed = Math.min(2.5, Math.max(0.4, +get('look') || 1));
     aim.invert = get('invert') === 'on';
     aim.haptics = get('haptics') !== 'off';
+    // Plain rooms (on unless turned off): a room once seen keeps its plan (13-system.js keep).
+    state.plain = get('plain') !== 'off';
     const showLook = () => { f.lookval.value = aim.speed.toFixed(1) + '×'; };
 
     // The form shows the live state: VHS and noclip also change by key (V, N), crumbs (B) and
@@ -51,6 +53,7 @@
       f.invert.checked = aim.invert;
       f.tilt.checked = S.tiltOn();
       f.haptics.checked = aim.haptics;
+      f.plain.checked = !!state.plain;
     }
 
     function applyView() {
@@ -86,6 +89,10 @@
         aim.haptics = t.checked;
         put('haptics', t.checked ? 'on' : 'off');
         S.buzz(15);
+      } else if (t.name === 'plain') {
+        state.plain = t.checked;
+        put('plain', t.checked ? 'on' : 'off');
+        if (state.Q) state.Q.keep = t.checked;
       }
       syncSettings();
     });
@@ -100,6 +107,7 @@
       // Controls the device can't use stay out of the sheet (15-phone.js knows about tilt).
       f.tilt.closest('label').hidden = !S.canTilt;
       f.haptics.closest('label').hidden = !(S.coarse && navigator.vibrate);
+      if (state.Q) state.Q.keep = !!state.plain;
       setRenderQuality(QUALITY[pick.quality]);
       syncSettings();
     };
