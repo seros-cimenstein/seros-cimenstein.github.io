@@ -1,8 +1,82 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="84" alt="Level 0 doorway logo">
+
 # Portfolio: Şeref Çimen
 
-A static personal site with the CV. The page at `/` is Level 0, a software-rendered Backrooms office you walk through by scrolling, with the name, availability, CV, contact links, featured projects and profile hung on its walls. Plain HTML, CSS and JavaScript: no build step, no frameworks, and no fonts or scripts from other servers.
+**Walk through Backrooms Level 0 to read my CV and see what I’ve built.**
 
-## Run it
+At `/`, scroll through a software-rendered office with my name, availability, CV, contact links, featured projects and profile on its walls. The same content is available without the walk.
+
+[Visit the portfolio](https://seros-cimenstein.github.io/) · [Download the CV (PDF)](Seref_Cimen_CV.pdf)
+
+![HTML](https://img.shields.io/badge/HTML-static-e34f26?logo=html5&logoColor=white) ![CSS](https://img.shields.io/badge/CSS-local-663399?logo=css&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-vanilla-f7df1e?logo=javascript&logoColor=black) ![three.js](https://img.shields.io/badge/Lab-three.js-333333?logo=threedotjs)
+
+<img src="docs/screenshots/level-0.jpg" width="820" alt="Room 0 in Walk mode, with Şeref Çimen’s name, CV download and contact links on the yellow office wall">
+
+<sub>Room 0 in Walk mode, captured from this site running locally. The portfolio content is real; the office is rendered in the browser.</sub>
+
+</div>
+
+---
+
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Selected work**<br>
+Follow the Work sign to browse project cards on the wall. Profile and Contact have signs of their own.
+
+<img src="docs/screenshots/selected-work.jpg" alt="The first project card in Room 1, with a photo from the HORUS simulation">
+
+<sub>Actual portfolio card. It uses the site's existing Gazebo simulation frame, which shows simulated people.</sub>
+
+</td>
+<td width="50%" valign="top">
+
+**The lab**<br>
+Open `/?lab` to enter a separate WebGL building that follows the same architectural rules.
+
+<img src="docs/screenshots/webgl-lab.jpg" alt="The lab’s camcorder view of fluorescent lights, carpet and an open room lined with pillars">
+
+<sub>Captured in the actual lab; the building is generated, not filmed.</sub>
+
+</td>
+</tr>
+</table>
+
+## Ways to visit
+
+| Mode | What to do |
+|---|---|
+| **Walk** | Scroll to follow the tour, or jump to sections with **Work**, **Profile** and **Contact**. Drag to look around. |
+| **Still** | Use the mode button to read without the moving tour. Still starts by default if the device requests reduced motion or data saving. |
+| **Roam** | Use **Roam** or **WASD** to leave the tour and explore. **Esc** returns to the tour; **V** switches the VHS effect off or on. |
+| **Lab** | Go to `/?lab` to explore a separate three.js building with keyboard and mouse or touch controls. |
+
+## How it works
+
+The portfolio is plain HTML, CSS and JavaScript: no build step, no frameworks, and no fonts or scripts from other servers. A software ray caster draws Level 0, and the tour uses the same camera to place the papers on the walls. If the renderer cannot start, the same content appears in a CSS room.
+
+```mermaid
+flowchart LR
+  you(("You<br/>open the site"))
+  page(("Portfolio<br/>static page<br/>loads the content"))
+  you -->|"visit Level 0"| page
+  route(("Tour camera<br/>scroll position<br/>sets the view"))
+  page -->|"start Walk mode"| route
+  you -->|"scroll or jump"| route
+  render(("Ray caster<br/>Level 0<br/>draws the room"))
+  route -->|"camera pose"| render
+  walls(("Wall panels<br/>CV and projects<br/>follow the camera"))
+  route -->|"camera pose"| walls
+```
+
+## Quick start
+
+From the repository root, serve the files with Python 3:
 
 ```sh
 python3 -m http.server 8417 --bind 127.0.0.1
@@ -12,9 +86,12 @@ python3 -m http.server 8417 --bind 127.0.0.1
 
 Any static file server works, including hosting in a subdirectory: the manifest and the service worker use relative paths only.
 
-## Checks
+## Development checks
 
-Run from the repo root.
+<details>
+<summary>Commands and expected results</summary>
+
+Run from the repo root. The results in the comments are the expected results, not a report from a fresh run.
 
 ```sh
 for f in shared/*.js level0/*/*.js lab/*/*.js page/*.js sw.js tools/lib/*.js tools/level0/*.js tools/lab/*.mjs; do
@@ -38,7 +115,9 @@ python3 tools/page/page-check.py             # PAGE ok: N checks (Playwright, /u
 python3 tools/lab/lab-frames.py --seed 42     # lab landmark frames in /tmp/lab-frames (same server)
 ```
 
-## Files
+</details>
+
+## Project layout
 
 - `index.html`: all content; the inline `<head>` script picks Walk or Still and loads the engine (`?bench` adds the test hooks).
 - `page/styles.css`: the CSS room (used without the renderer), plus the `html.world` (walk) and `html.still` rules.
