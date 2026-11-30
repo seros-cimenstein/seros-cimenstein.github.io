@@ -43,9 +43,11 @@
         mood: new Float32Array(WW * WW).fill(1),
         prop: new Array(WW * WW).fill(null),
         light: new Float32Array(WL * WL),
-        crumb: new Int8Array(WW * WW).fill(-1),
+        crumb: new Int16Array(WW * WW).fill(-1),
         crumbU: new Float32Array(WW * WW),
         crumbV: new Float32Array(WW * WW),
+        crumbA: new Float32Array(WW * WW),
+        crumbB: new Float32Array(WW * WW),
         floor: new Float32Array(WL * WL),
       };
     }
@@ -466,12 +468,14 @@
 
     /* ---------- Breadcrumbs dropped on the carpet ---------- */
     // Kept by world cell and storey, one little heap a cell, and copied into each layer's crumb
-    // arrays (a heap shape 0..CRUMB_SHAPES-1 or -1 for none, and the heap's centre in the cell)
-    // only when the crumbs, the window or its storey change. The raycaster draws them into the
-    // floor, so walls hide them and the room's light and haze fall on them.
-    const CRUMB_SHAPES = 64;
-    const CRUMB_EDGE = 0.32;        // a heap's centre stays this far inside its cell's middle
-    const crumbHeaps = new Map();   // 'x,z,s' -> { x, z, s, k, u, v }
+    // arrays (a heap shape 0..CRUMB_SHAPES-1 or -1 for none, the heap's centre in the cell, and
+    // its turn and size as a scaled cos/sin) only when the crumbs, the window or its storey
+    // change. Every drop rolls a fresh shape, turn, size and offset, so no two trails repeat.
+    // The raycaster draws them into the floor, so walls hide them and the room's light and haze
+    // fall on them.
+    const CRUMB_SHAPES = 512;
+    const CRUMB_EDGE = 0.22;        // a heap's centre stays this far inside its cell's middle
+    const crumbHeaps = new Map();   // 'x,z,s' -> { x, z, s, k, u, v, a, b }
     let crumbsShown = true, crumbVer = 0, crumbKey = '';
     const crumbCell = (x, z, s) => Math.floor(x) + ',' + Math.floor(z) + ',' + s;
     // Returns false when the cell already has a heap.
@@ -480,10 +484,12 @@
       if (crumbHeaps.has(key)) return false;
       const ix = Math.floor(x), iz = Math.floor(z);
       const clampC = (a) => Math.max(-CRUMB_EDGE, Math.min(CRUMB_EDGE, a));
-      let h = Math.imul(Math.round(x * 97) | 0, 73856093) ^ Math.imul(Math.round(z * 97) | 0, 19349663);
-      h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
-      const k = ((h ^ (h >>> 15)) >>> 0) % CRUMB_SHAPES;
-      crumbHeaps.set(key, { x: ix, z: iz, s, k, u: clampC(x - ix - 0.5), v: clampC(z - iz - 0.5) });
+      const k = Math.floor(Math.random() * CRUMB_SHAPES);
+      // A turn, a size from 0.75x to 1.3x, and up to 18 cm off the walked line.
+      const turn = Math.random() * 2 * Math.PI, inv = 1 / (0.75 + Math.random() * 0.55);
+      const off = Math.random() * 0.18, oa = Math.random() * 2 * Math.PI;
+      crumbHeaps.set(key, { x: ix, z: iz, s, k, u: clampC(x - ix - 0.5 + Math.cos(oa) * off),
+        v: clampC(z - iz - 0.5 + Math.sin(oa) * off), a: Math.cos(turn) * inv, b: Math.sin(turn) * inv });
       crumbVer++;
       return true;
     }
@@ -501,7 +507,7 @@
         const lx = m.x - windowState.wox, lz = m.z - windowState.woz;
         if (!L || lx < 0 || lz < 0 || lx >= WW || lz >= WW) continue;
         const c = lz * WW + lx;
-        L.crumb[c] = m.k; L.crumbU[c] = m.u; L.crumbV[c] = m.v;
+        L.crumb[c] = m.k; L.crumbU[c] = m.u; L.crumbV[c] = m.v; L.crumbA[c] = m.a; L.crumbB[c] = m.b;
       }
     }
 

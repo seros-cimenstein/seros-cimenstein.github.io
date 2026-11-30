@@ -1,5 +1,5 @@
 /* The trail you walk, and breadcrumbs on the carpet (Hansel and Gretel). While you walk, a
-   point of the trail drops every STEP metres of floor. Two separate settings use it: the trail
+   point of the trail drops every 1.1 to 1.9 metres of floor. Two separate settings use it: the trail
    on the sketch map (on by default) and breadcrumbs (B, on by default), a little heap of torn
    bread on the carpet cell under each point, one heap a cell. The crumbs are part of the floor
    the renderer draws (render/04-window.js keeps them, 10-raycaster.js shades them), so walls
@@ -13,12 +13,13 @@
     const { L } = S;
     let notice, syncSketch, syncSettings, scheduleStill, requestFrame;
 
-    const STEP = 1.5;         // metres walked between points
+    // Metres walked between points: 1.1 to 1.9, rolled again after every drop.
+    const nextStep = () => 1.1 + Math.random() * 0.8;
     const MAX_POINTS = 240;   // the oldest is swept when the bag is full
 
     const trail = [];         // { x, z, y, crumbs } in walking order
     const eaten = [];         // { x, z, y } where a point vanished, for the sketch map
-    let crumbsOn = true, mapOn = true, lastX = NaN, lastZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
+    let crumbsOn = true, mapOn = true, lastX = NaN, lastZ = NaN, walked = 0, step = nextStep(), checkAt = 0, toldEaten = false;
     try {
       crumbsOn = localStorage.getItem('level0-crumbs') !== 'off';
       mapOn = localStorage.getItem('level0-trail') !== 'off';
@@ -61,7 +62,7 @@
       if ((crumbsOn || mapOn) && !state.noclip && !r.air && !r.climb && !r.intro) {
         if (Number.isNaN(lastX)) { lastX = r.x; lastZ = r.z; }
         walked += Math.hypot(r.x - lastX, r.z - lastZ);
-        if (walked >= STEP) { walked = 0; drop(r.x, r.z, feet); }
+        if (walked >= step) { walked = 0; step = nextStep(); drop(r.x, r.z, feet); }
       }
       lastX = r.x; lastZ = r.z;
       // Look at a few points a frame (and only ones the loaded window can answer for).

@@ -113,27 +113,32 @@
       };
     }
 
-    // Breadcrumbs: each heap is 3 to 5 torn bits of bread, 2 to 7 cm across, within 11 cm of the
-    // heap's centre. A bit is a lumpy disc (two sine lobes on its radius), pale crumb inside a
-    // golden crust rim, lit from above-left like a little dome, with a soft contact shadow on the
-    // carpet away from the light. aa is the pixel's footprint on the floor: far bits fade to
-    // their mean instead of aliasing, and close up the crumb shows its airy holes.
-    // Shapes per heap: [du, dv, r, phase1, phase2, crust] x CRUMB_BITS, -1 r for no bit.
-    const CRUMB_BITS = 7, CB = 6;
+    // Breadcrumbs: each heap is 3 to 9 torn bits of bread, 1 to 9 cm across, scattered tight or
+    // loose, round or strung out along a line. A bit is a lumpy disc (sine lobes of its own
+    // strength on its radius), pale crumb inside a golden crust rim, lit from one side like a
+    // little dome, with a soft contact shadow on the carpet away from the light. Each drop rolls
+    // its shape, turn and size (04-window.js), so no two heaps on a trail match. aa is the
+    // pixel's footprint on the floor: far bits fade to their mean instead of aliasing, and close
+    // up the crumb shows its airy holes.
+    // Shapes per heap: [du, dv, r, phase1, phase2, crust, lobe3, lobe2] x CRUMB_BITS, -1 r for no bit.
+    const CRUMB_BITS = 9, CB = 8;
     const crumbShape = new Float32Array(CRUMB_SHAPES * CRUMB_BITS * CB);
     {
       let s = 0x2f6b1c3d;
       const rnd = () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d); s = Math.imul(s ^ (s >>> 12), 0x297a2d39); return ((s ^ (s >>> 15)) >>> 0) / 4294967296; };
       for (let k = 0; k < CRUMB_SHAPES; k++) {
-        const n = 4 + Math.floor(rnd() * 4);
+        const n = 3 + Math.floor(rnd() * 7);
+        const spread = 0.04 + rnd() * 0.05, stretch = rnd() < 0.35 ? 1.4 + rnd() * 0.6 : 1;
+        const big = rnd() < 0.25 ? 2 : 1, crusty = 0.15 + rnd() * 0.35, main = 0.02 + rnd() * 0.024;
         for (let i = 0; i < CRUMB_BITS; i++) {
           const o = (k * CRUMB_BITS + i) * CB;
           if (i >= n) { crumbShape[o + 2] = -1; continue; }
-          const a = rnd() * 2 * Math.PI, d = i === 0 ? 0 : 0.04 + rnd() * 0.07;
-          crumbShape[o] = Math.cos(a) * d; crumbShape[o + 1] = Math.sin(a) * d;
-          crumbShape[o + 2] = i === 0 ? 0.028 + rnd() * 0.012 : i < 3 ? 0.014 + rnd() * 0.01 : 0.006 + rnd() * 0.006;
+          const a = rnd() * 2 * Math.PI, d = i === 0 ? 0 : spread * (0.35 + 0.65 * rnd());
+          crumbShape[o] = Math.cos(a) * d * stretch; crumbShape[o + 1] = Math.sin(a) * d / Math.sqrt(stretch);
+          crumbShape[o + 2] = i < big ? main * (0.8 + 0.3 * rnd()) : rnd() < 0.5 ? 0.01 + rnd() * 0.012 : 0.005 + rnd() * 0.006;
           crumbShape[o + 3] = rnd() * 6.283; crumbShape[o + 4] = rnd() * 6.283;
-          crumbShape[o + 5] = rnd() < 0.3 ? 0.85 : 0.1 * rnd();
+          crumbShape[o + 5] = rnd() < crusty ? 0.75 + 0.2 * rnd() : 0.12 * rnd();
+          crumbShape[o + 6] = 0.08 + rnd() * 0.24; crumbShape[o + 7] = rnd() * 0.18;
         }
       }
     }
@@ -141,15 +146,20 @@
     const LIGHT_U = -0.6, LIGHT_V = -0.8;
     // Results of crumbAt: cover (0..1), colour, and the shadow multiplier for the carpet.
     let crK = 0, crR = 0, crG = 0, crB = 0, crS = 1;
-    function crumbAt(u, v, k, wx, wz, aa) {
+    // (u, v): the pixel from the heap's centre in floor metres; (ca, sb): the heap's turn as
+    // cos/sin divided by its size, taking floor metres into the shape's own space.
+    function crumbAt(u0, v0, k, ca, sb, wx, wz, aa) {
       crK = 0; crS = 1;
+      const u = u0 * ca + v0 * sb, v = v0 * ca - u0 * sb, inv = Math.hypot(ca, sb);
+      const lu = (LIGHT_U * ca + LIGHT_V * sb) / inv, lv = (LIGHT_V * ca - LIGHT_U * sb) / inv;
+      aa *= inv;
       if (aa < 0.0015) aa = 0.0015;
       for (let i = 0; i < CRUMB_BITS; i++) {
         const o = (k * CRUMB_BITS + i) * CB, r0 = crumbShape[o + 2];
         if (r0 < 0) break;
         const du = u - crumbShape[o], dv = v - crumbShape[o + 1];
         // Shadow first: the same bit nudged away from the light, a little wider.
-        const su = du + LIGHT_U * r0 * 0.5, sv = dv + LIGHT_V * r0 * 0.5;
+        const su = du + lu * r0 * 0.5, sv = dv + lv * r0 * 0.5;
         const sd = Math.hypot(su, sv) - r0 * 1.2;
         if (sd < aa) {
           const sk = Math.min(1, Math.max(0, 0.5 - sd / (r0 * 0.7 + aa)));
@@ -160,7 +170,7 @@
         const d = Math.hypot(du, dv);
         if (d > r0 * 1.4 + aa) continue;
         const th = Math.atan2(dv, du);
-        const r = r0 * (1 + 0.2 * Math.sin(3 * th + crumbShape[o + 3]) + 0.1 * Math.sin(2 * th + crumbShape[o + 4]));
+        const r = r0 * (1 + crumbShape[o + 6] * Math.sin(3 * th + crumbShape[o + 3]) + crumbShape[o + 7] * Math.sin(2 * th + crumbShape[o + 4]));
         let c = (r - d) / aa + 0.5;
         if (c <= 0) continue;
         if (c > 1) c = 1;
@@ -169,7 +179,7 @@
         const t = d / r, crust = Math.max(crumbShape[o + 5], t > 0.62 ? (t - 0.62) / 0.38 : 0);
         let cr = 0.97 + (0.5 - 0.97) * crust, cg = 0.89 + (0.27 - 0.89) * crust, cb = 0.7 + (0.08 - 0.7) * crust;
         // A dome lit from above the light side.
-        const lightSide = (du * LIGHT_U + dv * LIGHT_V) / r;
+        const lightSide = (du * lu + dv * lv) / r;
         let sh = 1.12 - 0.4 * t * t + 0.28 * lightSide * t;
         if (aa < 0.004) {
           // Airy holes in the crumb, seen only close up.
@@ -261,7 +271,8 @@
             const ck = cell >= 0 ? activeLayer.crumb[cell] : -1;
             if (ck >= 0) {
               crumb = crumbAt(hx - ix - 0.5 - activeLayer.crumbU[cell], hz - iz - 0.5 - activeLayer.crumbV[cell], ck,
-                hx + windowState.wox, hz + windowState.woz, foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
+                activeLayer.crumbA[cell], activeLayer.crumbB[cell], hx + windowState.wox, hz + windowState.woz,
+                foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
               lit *= crS + (1 - crS) * crumb;
             }
             tex = CARPET.tex; mean = CARPET.mean;
