@@ -159,6 +159,8 @@ In **Roam**, a breadcrumb drops on the carpet every 1.5 m you walk (`level0/app/
 
 **P** shows Clark's sketch map (`14-sketch.js`, on by default): a 220 px pencil plan on blue-ruled paper, north up, centred on you with a red marker arrow. It inks what you have **seen**: each look casts half of a 96-ray fan across the horizontal field of view through the renderer's own trace (`L.probeRay`, eye height, stopped by the first wall, out to the chosen view distance; the other half follows 100 ms later), and every floor cell a ray crosses, plus the cells within 2.5 m of the body, is marked seen. Each chunk is drawn once into its own offscreen canvas: full-height walls heavy with the architect's corner overshoot, low walls thin, overhead soffits dashed, solid mass hatched, lamps as ceiling-fixture boxes (a cross when lit), then cut to its seen cells (each kept with a quarter metre around it, so a wall on its edge stays whole) over a pale wash that shows the ground covered. The crumb trail is dotted on top. When a chunk's plan hash changes, the new plan is drawn over a faint ghost of the old one. Each storey has its own sheet. The small sheet shows at least 26 m across (scaled down on a phone's 140 px sheet); unfolded it shows 64 m, and the scale bar switches to 8 m when 4 m gets too short. Looks and redraws happen only when the pose or trail changes, at most about ten a second; 96 rays cost about 1–4 ms in headless Chromium.
 
+*Show the whole map* (Settings, `level0-wholemap`, off by default) inks every chunk the sheet reaches whose plan is settled, seen or not: the classical core and its ring always, a deep chunk once it has collapsed (on sight, or prepared just out of sight by the prewarm), since an uncollapsed region has no plan yet. The pale wash still marks only the ground you have looked at, and turning it off goes back to the seen cells, which kept being recorded.
+
 **Settings** live in the lab HUD (**H**) under *Settings*; each is kept in `localStorage`:
 
 | Setting | Values | Effect |
@@ -168,6 +170,7 @@ In **Roam**, a breadcrumb drops on the carpet every 1.5 m you walk (`level0/app/
 | VHS camcorder (`level0-vhs`) | on · off | same as **V** |
 | Animations (`level0-motion`) | on · off | `html.calm` / `html.lively` override the system's reduced-motion setting for the JS motion; `calm` also stops the CSS grain, breathing and arrival fades |
 | Breadcrumbs (`level0-crumbs`), Sketch map (`level0-sketch`) | on · off | same as **B**, **P** |
+| Show the whole map (`level0-wholemap`) | off · on | the sketch map inks every settled chunk in reach, not only what you have seen |
 | Noclip | on · off | same as **N**; not kept |
 | Look speed (`level0-look`), Invert (`level0-invert`) | 0.4–2.5× · on/off | touch drag, mouse and tilt |
 | Tilt phone to look | on · off | gyroscope look (phones only); not kept, since iOS asks every visit |

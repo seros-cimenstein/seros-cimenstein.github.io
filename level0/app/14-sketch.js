@@ -154,6 +154,7 @@
     let odd = 0;
     function reveal() {
       const r = state.roam, s = A.storeyFromY(r.ey - r.eyeH);
+      if (whole) sheetsInReach(r, s);
       const near = new Map();
       const mark = (x, z) => {
         const pcx = Math.floor(x / CS), cz = Math.floor(z / CS), key = pcx + ':' + cz;
@@ -177,7 +178,22 @@
       }
     }
 
-    // The chunk as inked so far: its plan cut to the cells seen, on a faint wash of clean paper.
+    // Whole map: every chunk the sheet reaches whose plan is settled. The classical core and
+    // its ring always are; a deep chunk only once it has collapsed (seen, or prepared just out
+    // of sight), since before that it has no plan to draw.
+    function sheetsInReach(r, s) {
+      const m = SIZE / 2 / scale();
+      const Q = state.Q, deep = Q ? Q.opts.depth : Infinity;
+      for (let cz = Math.floor((r.z - m) / CS); cz <= Math.floor((r.z + m) / CS); cz++) {
+        for (let pcx = Math.floor((r.x - m) / CS); pcx <= Math.floor((r.x + m) / CS); pcx++) {
+          const cx = pcx + s * A.STOREY_SPAN;
+          if (L.depthOf(cx, cz) < deep || Q.layout(cx + ',' + cz)) sheetAt(s, pcx, cz);
+        }
+      }
+    }
+
+    // The chunk as inked so far: its plan cut to the cells seen (all of it with Whole map), on
+    // a faint wash of clean paper where you have actually looked.
     function shownImg(sh) {
       if (!sh.dirty) return sh.shown;
       const n = sh.img.width, u = n / CS;
@@ -192,8 +208,10 @@
       // Each seen cell keeps a quarter metre around it, so a wall on its edge is drawn whole.
       g.beginPath();
       for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect((k % CS - 0.25) * u, (((k / CS) | 0) - 0.25) * u, 1.5 * u, 1.5 * u);
-      g.globalCompositeOperation = 'destination-in';
-      g.fill();
+      if (!whole) {
+        g.globalCompositeOperation = 'destination-in';
+        g.fill();
+      }
       g.globalCompositeOperation = 'destination-over';
       g.fillStyle = 'rgba(255, 252, 240, 0.45)';
       g.fill();
@@ -276,7 +294,18 @@
       g.lineTo(c0 - fx * 5 - fz * 5, c0 - fz * 5 + fx * 5);
       g.closePath();
       g.fill();
-      // North arrow, scale bar and the sheet title, in Clark's hand.
+      // North arrow, scale bar and the sheet title, in Clark's hand, each on a patch of clean
+      // paper so a busy plan never runs through the letters.
+      const title = s === 0 ? 'Level 0 · plan' : 'Level 0 · floor ' + (s > 0 ? '+' : '') + s;
+      const bm = vp * 4 < 30 ? 8 : 4, bl = bm * vp;   // the scale bar: 4 m, or 8 m once 4 m is too short
+      g.font = '15px "Clark Hand", "Comic Sans MS", cursive';
+      const tw = g.measureText(title).width;
+      g.fillStyle = PAPER;
+      g.globalAlpha = 0.9;
+      g.fillRect(4, 4, tw + 12, 22);
+      g.fillRect(SIZE - 28, 6, 24, 48);
+      g.fillRect(4, SIZE - 22, bl + 44, 18);
+      g.globalAlpha = 1;
       g.strokeStyle = INK;
       g.fillStyle = INK;
       g.lineWidth = 1.2;
@@ -288,8 +317,6 @@
       g.textAlign = 'center';
       g.fillText('N', SIZE - 16, 48);
       g.textAlign = 'left';
-      // The scale bar: 4 m, or 8 m once 4 m would be too short to read.
-      const bm = vp * 4 < 30 ? 8 : 4, bl = bm * vp;
       g.beginPath();
       g.moveTo(10, SIZE - 12); g.lineTo(10 + bl, SIZE - 12);
       g.moveTo(10, SIZE - 16); g.lineTo(10, SIZE - 8);
@@ -299,7 +326,7 @@
       g.font = '13px "Clark Hand", "Comic Sans MS", cursive';
       g.fillText(bm + ' m', 16 + bl, SIZE - 8);
       g.font = '15px "Clark Hand", "Comic Sans MS", cursive';
-      g.fillText(s === 0 ? 'Level 0 · plan' : 'Level 0 · floor ' + (s > 0 ? '+' : '') + s, 10, 20);
+      g.fillText(title, 10, 20);
     }
 
     // Called from syncTrail every roaming frame; looks and draws a few times a second at most,
@@ -354,10 +381,21 @@
 
     function resetSketch() { sheets.clear(); lastKey = ''; if (state.roam && on) syncSketch(true); }
 
+    // Whole map (Settings): draw every settled chunk in reach, not only the cells you have seen.
+    let whole = false;
+    try { whole = localStorage.getItem('level0-wholemap') === 'on'; } catch (e) { /* private mode */ }
+    function setWholeMap(want) {
+      whole = !!want;
+      try { localStorage.setItem('level0-wholemap', whole ? 'on' : 'off'); } catch (e) { /* private mode */ }
+      for (const sh of sheets.values()) sh.dirty = true;
+      if (state.roam && on) syncSketch(true);
+    }
+
     // The font may arrive after the first sheet; redraw with Clark's letters then.
     if (document.fonts && document.fonts.load) document.fonts.load('15px "Clark Hand"').then(() => { lastKey = ''; if (state.roam && on) syncSketch(true); }, () => {});
 
-    Object.assign(S, { sketchOn: () => on, setSketch, toggleSketch, syncSketch, showSketch, resetSketch });
+    Object.assign(S, { sketchOn: () => on, setSketch, toggleSketch, syncSketch, showSketch, resetSketch,
+      wholeMapOn: () => whole, setWholeMap });
   }
   (win.WorldParts || (win.WorldParts = {}))['14-sketch'] = install;
 })(window);

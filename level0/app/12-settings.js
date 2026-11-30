@@ -47,6 +47,7 @@
       f.motion.checked = !S.reducedMotion();
       f.crumbs.checked = !!S.crumbsOn();
       f.sketch.checked = !!S.sketchOn();
+      f.wholemap.checked = !!S.wholeMapOn();
       f.noclip.checked = !!state.noclip;
       f.look.value = String(aim.speed);
       showLook();
@@ -82,6 +83,7 @@
         requestFrame();
       } else if (t.name === 'crumbs') setCrumbs(t.checked);
       else if (t.name === 'sketch') setSketch(t.checked);
+      else if (t.name === 'wholemap') S.setWholeMap(t.checked);
       else if (t.name === 'noclip') setNoclip(t.checked);
       else if (t.name === 'look') put('look', String(aim.speed));
       else if (t.name === 'invert') { aim.invert = t.checked; put('invert', t.checked ? 'on' : 'off'); }
