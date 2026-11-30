@@ -16,6 +16,7 @@
     const ctx = canvas.getContext('2d');
     let SIZE = 220;            // CSS pixels, from the canvas's laid-out width
     const PPM = 8;             // pixels per metre a chunk is drawn at, and the small sheet's scale
+    const PAD = 0.5;           // metres of margin around each chunk's drawing, for edge strokes
     const RAYS = 96;           // sight rays across the view per look
     const NEAR = 2.5;          // metres around the body that count as seen without looking
     const INK = '#3b3934', PAPER = '#efe7d0', RED = '#b8322a';
@@ -45,17 +46,29 @@
       g.quadraticCurveTo((ax + bx) / 2 - uy * bow, (ay + by) / 2 + ux * bow, bx, by);
     }
 
-    // One chunk of plan, drawn once at PPM and kept.
-    function drawChunk(s, pcx, cz, info) {
-      const n = CS * PPM * dpr;
+    // One chunk of plan, drawn once at PPM and kept. The canvas has a PAD margin, so a wall on
+    // the chunk's edge keeps its full stroke and corner overshoot instead of being cut in half
+    // there; nb holds the four neighbours' settled plans (or null), so mass on the edge is
+    // outlined where it meets a neighbour's room, as one drawing rather than a tile.
+    function drawChunk(s, pcx, cz, info, nb) {
+      const n = (CS + 2 * PAD) * PPM * dpr;
       const img = document.createElement('canvas');
       img.width = img.height = n;
       const g = img.getContext('2d');
       g.scale(PPM * dpr, PPM * dpr);
+      g.translate(PAD, PAD);
       g.lineCap = 'round';
       g.strokeStyle = INK;
       const solid = info.solid;
-      const solidAt = (x, z) => x < 0 || z < 0 || x >= CS || z >= CS ? -1 : solid[z * CS + x] === 1 ? 1 : 0;
+      const solidOf = (o, x, z) => (o ? (o.solid[z * CS + x] === 1 ? 1 : 0) : -1);
+      // -1: outside, or a neighbour with no plan yet (no outline until it has one).
+      const solidAt = (x, z) => {
+        const inX = x >= 0 && x < CS, inZ = z >= 0 && z < CS;
+        if (inX && inZ) return solid[z * CS + x] === 1 ? 1 : 0;
+        if (inZ) return solidOf(x < 0 ? nb.w : nb.e, x < 0 ? x + CS : x - CS, z);
+        if (inX) return solidOf(z < 0 ? nb.n : nb.s, x, z < 0 ? z + CS : z - CS);
+        return -1;
+      };
       // Poché: solid mass hatched at 45°, outlined where it meets a room.
       g.save();
       g.beginPath();
@@ -132,17 +145,30 @@
       return img;
     }
 
+    // A plan that has settled: the classical core and its ring always, a deep chunk once it
+    // has collapsed. Before that it has no plan to draw (null).
+    function settled(s, pcx, cz) {
+      const cx = pcx + s * A.STOREY_SPAN, Q = state.Q;
+      if (Q && L.depthOf(cx, cz) >= Q.opts.depth && !Q.layout(cx + ',' + cz)) return null;
+      return L.chunkInfo(cx, cz);
+    }
+    const planHash = (info) => (!info ? 'x' : info.quantum ? info.quantum.hash : 'c');
+
     // The sheet of chunk (pcx, cz) on storey s: drawn on first sight, redrawn if its plan
-    // re-collapsed (the cells seen stay seen).
+    // re-collapsed (the cells seen stay seen) or a neighbour's plan settled or changed, since
+    // the outline along the shared edge depends on both.
     function sheetAt(s, pcx, cz) {
       const key = s + ':' + pcx + ':' + cz;
       const info = L.chunkInfo(pcx + s * A.STOREY_SPAN, cz);
-      const hash = info.quantum ? info.quantum.hash : 0;
+      const hash = planHash(info);
+      const nb = { n: settled(s, pcx, cz - 1), s: settled(s, pcx, cz + 1), w: settled(s, pcx - 1, cz), e: settled(s, pcx + 1, cz) };
+      const near = planHash(nb.n) + planHash(nb.s) + planHash(nb.w) + planHash(nb.e);
       const old = sheets.get(key);
-      if (old && old.hash === hash && old.dpr === dpr) return old;
-      // A new plan leaves the old one as a ghost; a new pixel ratio only redraws the ink.
+      if (old && old.hash === hash && old.near === near && old.dpr === dpr) return old;
+      // A new plan leaves the old one as a ghost; new neighbours or a new pixel ratio only
+      // redraw the ink.
       const ghost = !old ? null : old.hash !== hash ? old.img : old.ghost;
-      const sh = { hash, dpr, img: drawChunk(s, pcx, cz, info), ghost, s, pcx, cz,
+      const sh = { hash, near, dpr, img: drawChunk(s, pcx, cz, info, nb), ghost, s, pcx, cz,
         mask: old ? old.mask : new Uint8Array(CS * CS), shown: old ? old.shown : null, dirty: true };
       sheets.set(key, sh);
       return sh;
@@ -178,16 +204,12 @@
       }
     }
 
-    // Whole map: every chunk the sheet reaches whose plan is settled. The classical core and
-    // its ring always are; a deep chunk only once it has collapsed (seen, or prepared just out
-    // of sight), since before that it has no plan to draw.
+    // Whole map: every chunk the sheet reaches whose plan is settled.
     function sheetsInReach(r, s) {
       const m = SIZE / 2 / scale();
-      const Q = state.Q, deep = Q ? Q.opts.depth : Infinity;
       for (let cz = Math.floor((r.z - m) / CS); cz <= Math.floor((r.z + m) / CS); cz++) {
         for (let pcx = Math.floor((r.x - m) / CS); pcx <= Math.floor((r.x + m) / CS); pcx++) {
-          const cx = pcx + s * A.STOREY_SPAN;
-          if (L.depthOf(cx, cz) < deep || Q.layout(cx + ',' + cz)) sheetAt(s, pcx, cz);
+          if (settled(s, pcx, cz)) sheetAt(s, pcx, cz);
         }
       }
     }
@@ -196,7 +218,7 @@
     // a faint wash of clean paper where you have actually looked.
     function shownImg(sh) {
       if (!sh.dirty) return sh.shown;
-      const n = sh.img.width, u = n / CS;
+      const n = sh.img.width, u = n / (CS + 2 * PAD), o = PAD * u;
       const c = sh.shown || document.createElement('canvas');
       if (c.width !== n) c.width = c.height = n;
       const g = c.getContext('2d');
@@ -205,13 +227,16 @@
       if (sh.ghost) { g.globalAlpha = 0.22; g.drawImage(sh.ghost, 0, 0, n, n); }
       g.globalAlpha = 1;
       g.drawImage(sh.img, 0, 0);
-      // Each seen cell keeps a quarter metre around it, so a wall on its edge is drawn whole.
-      g.beginPath();
-      for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect((k % CS - 0.25) * u, (((k / CS) | 0) - 0.25) * u, 1.5 * u, 1.5 * u);
       if (!whole) {
+        // Each seen cell keeps a quarter metre around it, so a wall on its edge is drawn whole.
+        g.beginPath();
+        for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect(o + (k % CS - 0.25) * u, o + (((k / CS) | 0) - 0.25) * u, 1.5 * u, 1.5 * u);
         g.globalCompositeOperation = 'destination-in';
         g.fill();
       }
+      // The wash covers the seen cells exactly, so neighbouring sheets never double it.
+      g.beginPath();
+      for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect(o + (k % CS) * u, o + ((k / CS) | 0) * u, u, u);
       g.globalCompositeOperation = 'destination-over';
       g.fillStyle = 'rgba(255, 252, 240, 0.45)';
       g.fill();
@@ -247,12 +272,12 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const vp = scale();
       paper(g, vp);
-      const ox = SIZE / 2 - r.x * vp, oz = SIZE / 2 - r.z * vp, span = CS * vp;
+      const ox = SIZE / 2 - r.x * vp, oz = SIZE / 2 - r.z * vp, span = CS * vp, pad = PAD * vp;
       for (const sh of sheets.values()) {
         if (sh.s !== s) continue;
-        const px = ox + sh.pcx * span, pz = oz + sh.cz * span;
-        if (px > SIZE || pz > SIZE || px + span < 0 || pz + span < 0) continue;
-        g.drawImage(shownImg(sh), px, pz, span, span);
+        const px = ox + sh.pcx * span - pad, pz = oz + sh.cz * span - pad, w = span + 2 * pad;
+        if (px > SIZE || pz > SIZE || px + w < 0 || pz + w < 0) continue;
+        g.drawImage(shownImg(sh), px, pz, w, w);
       }
       // The trail: crumbs as dots on a dashed line, broken where you climbed, fell or flew.
       g.strokeStyle = 'rgba(150, 90, 30, 0.7)';
