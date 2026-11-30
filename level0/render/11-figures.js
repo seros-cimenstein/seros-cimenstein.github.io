@@ -10,19 +10,21 @@
    floor shading).
 
    Materials paint in the body's and head's frames: the hairline and fringe, the glasses, eyes,
-   brows and mouth, the open collar and button placket, sleeve and trouser hems, the soles. */
+   brows and mouth, the open jacket with the tee and its print between the edges, the chest
+   pockets, the jacket skirt over the hips, cuffs, the gaiter's folds, the soles. */
 (function (root) {
   function install(S) {
     const { WW, CENTER_LI, wLayers, windowState, sampleMap, TONE, TINT_LUT, FOG_RES, FOG_N, FOG_LUT } = S;
     const FIG_MAX = 4, PRIM_MAX = 48, PS = 20, STRIDE = 9;
-    const SKIN = 0, HEAD = 1, HAIR = 2, SHIRT = 3, TROUSERS = 4, SHOE = 5, SLEEVE = 6;
+    const SKIN = 0, HEAD = 1, HAIR = 2, SHIRT = 3, TROUSERS = 4, SHOE = 5, SLEEVE = 6, TEE = 7, SCARF = 8;
+    const MATS = 9;
     const K = 0.022;            // smooth union width, metres
     const FIG = { n: 0 };       // bodies shown; the floor shading skips all of this at 0
 
     const figs = [];
     for (let i = 0; i < FIG_MAX; i++) {
       figs.push({ on: false, n: 0, P: new Float64Array(PRIM_MAX * PS), frame: new Float64Array(12),
-        box: new Float64Array(6), pal: new Float64Array(7 * 3), glasses: false });
+        box: new Float64Array(6), pal: new Float64Array(MATS * 3), glasses: false });
     }
 
     // Shape slots: 0-2 a, 3-5 b, 6 r1, 7 r2, 8 material, 9-11 b - a, 12 |b - a|², 13 r1 - r2,
@@ -49,7 +51,7 @@
       }
       F.n = n;
       F.frame.set(body.frame);
-      for (let m = 0; m < 7; m++) {
+      for (let m = 0; m < MATS; m++) {
         const c = body.palette[m] || body.palette[0];
         F.pal[m * 3] = c[0]; F.pal[m * 3 + 1] = c[1]; F.pal[m * 3 + 2] = c[2];
       }
@@ -129,7 +131,7 @@
         const back = Math.max(0, Math.min(1, (0.035 - hz) / 0.085));
         // Hairline: an arch on the forehead, higher at the temples, down to the nape at the back.
         const temple = Math.max(0, Math.min(1, (ax - 0.02) / 0.035));
-        let edge = 0.042 + 0.016 * temple * temple * (3 - 2 * temple) + (-0.072 - 0.042) * back;
+        let edge = 0.034 + 0.02 * temple * temple * (3 - 2 * temple) + (-0.072 - 0.034) * back;
         if (ax > 0.06 && hz < 0.045 && hz > -0.03) edge = Math.min(edge, 0.012 + (0.055 - Math.min(0.055, hz + 0.01)) * 0.25);
         edge += (noise(hx * 90, hy * 40, hz * 90) - 0.5) * 0.02;
         const ear = ax > 0.078 && hy < 0.012 && hy > -0.045 && hz < 0.012 && hz > -0.03;
@@ -168,36 +170,61 @@
       } else if (mat === HAIR) {
         const s = 0.75 + 0.5 * noise(x * 260, y * 70, z * 260);
         r *= s; g *= s; b *= s;
-      } else if (mat === SHIRT || mat === SLEEVE) {
-        // Folds, then the open collar: a V of skin at the throat with the collar's fold round it.
-        const fold = 0.9 + 0.2 * noise(bx * 18, by * 7, bz * 18);
+      } else if (mat === SHIRT || (mat === TROUSERS && by > 0.862)) {
+        // The open jacket: folds, the black tee between its front edges with the print on the
+        // chest, the chest pockets, and its hem over the hips.
+        if (mat === TROUSERS) { r = pal[SHIRT * 3]; g = pal[SHIRT * 3 + 1]; b = pal[SHIRT * 3 + 2]; }
+        const fold = 0.86 + 0.28 * noise(bx * 16, by * 6, bz * 16);
         r *= fold; g *= fold; b *= fold;
-        if (mat === SHIRT) {
-          const vw = (1.475 - by) * 0.36;
-          if (bz > 0 && by > 1.415) {
-            const ax = Math.abs(bx);
-            // Skin in the opening, in the shade of the chin and the collar.
-            if (ax < vw - 0.003) { const c = 0.7 + 0.25 * (1.475 - by) / 0.095; r = pal[SKIN * 3] * c; g = pal[SKIN * 3 + 1] * c; b = pal[SKIN * 3 + 2] * c; }
-            else if (ax < vw + 0.02) {
-              const lip = line(ax - vw, 0.003);
-              const c = 1.06 - 0.3 * lip;
-              r *= c; g *= c; b *= c;
-            }
+        const ax = Math.abs(bx);
+        if (bz > 0.02 && by < 1.47) {
+          const hw = 0.03 + (1.47 - by) * 0.058;
+          if (ax < hw && by <= 0.93) {
+            const t = 0.9 + 0.2 * noise(bx * 30, by * 4, bz * 30);
+            r = pal[TROUSERS * 3] * t; g = pal[TROUSERS * 3 + 1] * t; b = pal[TROUSERS * 3 + 2] * t;
+          } else if (ax < hw) {
+            const t = 0.85 + 0.3 * noise(bx * 40, by * 25, 3);
+            r = pal[TEE * 3] * t; g = pal[TEE * 3 + 1] * t; b = pal[TEE * 3 + 2] * t;
+            // The print: blocky mustard lettering in two rows across the chest.
+            const row = by > 1.2 && by < 1.26 ? 1 : by > 1.165 && by < 1.185 ? 0.6 : 0;
+            if (row && ax < 0.055 && noise(bx * 140, Math.floor(by * 60), 7) > 0.42) mix(0.4, 0.29, 0.08, row * 0.85);
+          } else if (ax < hw + 0.02) {
+            // The front edge: a lip catching the light, then the shade it throws on the tee.
+            const lip = line(ax - hw - 0.004, 0.004);
+            const c = 1 - 0.32 * line(ax - hw, 0.0025) + 0.1 * lip;
+            r *= c; g *= c; b *= c;
           }
-          if (bz > 0 && by < 1.38 && by > 1.0) {
-            const pl = line(bx - 0.006, 0.0025);
-            if (pl > 0) { const c = 1 - 0.18 * pl; r *= c; g *= c; b *= c; }
-            const bt = (by - 1.03) / 0.085, br = bt - Math.round(bt);
-            const btn = line(Math.hypot(bx * 1.6, br * 0.085), 0.0042);
-            if (btn > 0) mix(0.5, 0.48, 0.4, btn * 0.7);
+          if (ax > hw + 0.025 && ax < 0.16 && by > 1.2 && by < 1.34) {
+            // Chest pockets: the flap's lower edge, its sides, and a button.
+            const px = ax - 0.105;
+            let d = by > 1.27 ? line(by - 1.305, 0.003) : 0;
+            if (Math.abs(px) < 0.047) d = Math.max(d, line(by - 1.3, 0.0028));
+            if (by < 1.3) d = Math.max(d, line(Math.abs(px) - 0.047, 0.0025) * 0.7);
+            if (d > 0) { const c = 1 - 0.3 * d; r *= c; g *= c; b *= c; }
+            const btn = line(Math.hypot(px * 1.4, by - 1.292), 0.004);
+            if (btn > 0) mix(0.09, 0.075, 0.05, btn * 0.8);
           }
-        } else {
-          const hem = line(along - 0.97, 0.03);
-          if (hem > 0) { const c = 1 - 0.25 * hem; r *= c; g *= c; b *= c; }
         }
-      } else if (mat === TROUSERS) {
-        const fold = 0.85 + 0.3 * noise(bx * 30, by * 4, bz * 30);
+        const hem = line(by - 0.872, 0.006);
+        if (hem > 0) { const c = 1 - 0.3 * hem; r *= c; g *= c; b *= c; }
+      } else if (mat === SLEEVE) {
+        const fold = 0.86 + 0.28 * noise(bx * 16, by * 9, bz * 16);
         r *= fold; g *= fold; b *= fold;
+        // The cuff at the wrist: a seam and a slightly darker band.
+        if (by < 1.0) {
+          const seam = line(along - 0.86, 0.004);
+          const c = (along > 0.86 ? 0.9 : 1) - 0.3 * seam;
+          r *= c; g *= c; b *= c;
+        }
+      } else if (mat === SCARF) {
+        // Knit folds ringing the neck.
+        const c = 0.75 + 0.5 * noise(bx * 30, by * 70, bz * 30);
+        r *= c; g *= c; b *= c;
+      } else if (mat === TROUSERS) {
+        // Denim: a fine weave and folds, dark at the jacket's hem.
+        const fold = 0.82 + 0.3 * noise(bx * 30, by * 4, bz * 30) + 0.08 * noise(bx * 300, by * 300, bz * 300);
+        const c = fold * (1 - 0.35 * Math.max(0, 1 - (0.862 - by) / 0.03));
+        r *= c; g *= c; b *= c;
       } else if (mat === SHOE) {
         if (by < 0.02) mix(0.62, 0.6, 0.56, 1);
         else if (by > 0.06) { const c = 0.9; r *= c; g *= c; b *= c; }

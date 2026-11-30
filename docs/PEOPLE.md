@@ -4,8 +4,8 @@
 
 ## The list (saved as asked)
 
-1. Add **Şeref** (me) as someone you can meet in Level 0, modelled from the Instagram story photo
-   (`~/Downloads/Screenshot 2026-11-19 at 11-25-26 Stories • Instagram.png`).
+1. Add **Şeref** (me) as someone you can meet in Level 0, modelled from his mirror photo
+   (`~/Downloads/phone/20261130_223121.jpg`; the first try used an Instagram story).
 2. Add **Pushistov**, researched first (see below).
 3. Both get **walk and run animations that are procedural and random**: no two steps the same.
 4. Each walker has a **temperature**:
@@ -17,17 +17,17 @@
 
 ### Şeref, from the photo
 
-The photo is 58×266 px, blurry, and lit warm. This is what it shows:
+The first model came from a tiny, blurry Instagram story (58×266 px) and came out too slim; he said "I am not that slim built" and sent a mirror selfie (`~/Downloads/phone/20261130_223121.jpg`). The model now follows that photo:
 
 | Part | What the photo shows | What the model uses |
 |---|---|---|
-| Build | tall and slim, narrow shoulders, long legs | 1.78 m tall (his own number), slim proportions |
-| Hair | dark brown, short, messy on top, fuller at the front | dark brown cap with a lumpy top |
-| Face | light skin, thin glasses (he confirmed them) | thin dark frames |
-| Top | olive-khaki short-sleeve collared shirt, open at the neck | olive shirt with a collar, sleeves to mid upper arm |
-| Hands | holding a white paper cup with a red print at chest height | bare hands; the cup is optional |
-| Legs | black trousers, straight cut | black trousers |
-| Shoes | light grey sneakers | light grey sneakers with pale soles |
+| Build | solid and broad: wide shoulders, a deep chest, a little belly, thick arms | 1.78 m tall (his own number), shoulders 0.4 m apart, chest and belly cones 0.11 to 0.12 m in radius |
+| Hair | thick, wavy, dark, big on top with a fringe onto the forehead | ten lumps: a big crown, waves, full sides, curls breaking the outline |
+| Face | full face, light skin, thin glasses (he confirmed them) | fuller jaw and cheeks, thin dark frames |
+| Neck | a dark neck gaiter up to the chin | a dark knit gaiter |
+| Top | an open olive-brown overshirt jacket with chest pockets and long sleeves, over a black tee with a mustard print | the jacket painted open over the tee, pockets with flaps and buttons, cuffs, the hem over the hips |
+| Legs | dark jeans | dark denim |
+| Shoes | out of the photo | dark sneakers with pale soles |
 
 ### Pushistov
 
@@ -66,7 +66,7 @@ flowchart LR
 
 - **Skeleton:** 16 joints: pelvis, spine, chest, neck, head, and both shoulders, elbows, hands, hips, knees and feet.
 - **Flesh:** each bone gets a rounded shape: a capsule, or a squashed sphere for the head, chest, pelvis and feet. The shapes are blended with a smooth union so the joints don't look like stacked balls.
-- **Materials:** each shape has a material id. For Şeref these are skin, hair, olive shirt, black trousers, grey shoe, pale sole and glasses frame. For Pushistov they are fur, apple and blood-soaked fur.
+- **Materials:** each shape has a material id. For Şeref these are skin, head, hair, jacket, sleeve, jeans, shoe, tee and gaiter; the glasses, the tee's print, pockets and soles are painted. For Pushistov they are fur, apple and blood-soaked fur.
 - **Built from a recipe:** each person is a small table of lengths, radii and materials, so a third person later costs one table.
 - **Pushistov's fur:** a soft offset on the outside of the body, plus fine noise from a hash, so the edge looks fuzzy and not smooth. Light that grazes the edge makes it glow, like the white fur in the stills. The apple is a sphere sunk into the top of the head, with a red falloff in the fur around it.
 
