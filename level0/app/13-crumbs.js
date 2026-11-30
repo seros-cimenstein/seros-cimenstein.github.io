@@ -1,5 +1,5 @@
 /* Breadcrumbs (Hansel and Gretel): while you walk, a crumb drops every CRUMB_STEP metres of
-   floor, drawn flat on the carpet as a projected element. B stops or resumes dropping.
+   floor, drawn flat on the carpet as a projected element. Off until B (or Settings) turns it on.
    The building re-collapses out of sight; a crumb whose floor moved or turned to wall is gone
    ("eaten"), and the sketch map marks where it was. */
 'use strict';
@@ -16,8 +16,8 @@
 
     const crumbs = [];        // { x, z, y, a, m, el, gone, t }
     const eaten = [];         // { x, z, y } where a crumb vanished, for the sketch map
-    let on = true, layer = null, lastX = NaN, lastZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
-    try { on = localStorage.getItem('level0-crumbs') !== 'off'; } catch (e) { /* private mode */ }
+    let on = false, layer = null, lastX = NaN, lastZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
+    try { on = localStorage.getItem('level0-crumbs') === 'on'; } catch (e) { /* private mode */ }
 
     // A fixed tiny hash so every crumb keeps its own shape, size and turn.
     const hash = (x, z) => {

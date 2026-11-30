@@ -3,7 +3,7 @@
 'use strict';
 
 const PREFIX = 'seref-portfolio-';
-const VERSION = PREFIX + 'v48';
+const VERSION = PREFIX + 'v49';
 const PRECACHE = [
   './',
   'index.html',
