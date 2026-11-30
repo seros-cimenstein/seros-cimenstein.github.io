@@ -46,6 +46,7 @@
       f.vhs.checked = !!state.vhs;
       f.motion.checked = !S.reducedMotion();
       f.crumbs.checked = !!S.crumbsOn();
+      f.trail.checked = !!S.trailOn();
       f.sketch.checked = !!S.sketchOn();
       f.wholemap.checked = !!S.wholeMapOn();
       f.noclip.checked = !!state.noclip;
@@ -82,6 +83,7 @@
         syncMotion('settings');
         requestFrame();
       } else if (t.name === 'crumbs') setCrumbs(t.checked);
+      else if (t.name === 'trail') S.setTrail(t.checked);
       else if (t.name === 'sketch') setSketch(t.checked);
       else if (t.name === 'wholemap') S.setWholeMap(t.checked);
       else if (t.name === 'noclip') setNoclip(t.checked);

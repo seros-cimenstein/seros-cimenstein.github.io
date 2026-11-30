@@ -1,5 +1,6 @@
-/* Breadcrumbs (Hansel and Gretel): while you walk, a crumb drops every CRUMB_STEP metres of
-   floor, drawn flat on the carpet as a projected element. Off until B (or Settings) turns it on.
+/* Breadcrumbs (Hansel and Gretel): while you walk, a point of the trail drops every CRUMB_STEP
+   metres of floor. Two separate settings use it: the trail on the sketch map (on by default) and
+   crumbs drawn flat on the carpet as projected elements (off until B or Settings turns them on).
    The building re-collapses out of sight; a crumb whose floor moved or turned to wall is gone
    ("eaten"), and the sketch map marks where it was. */
 'use strict';
@@ -16,8 +17,11 @@
 
     const crumbs = [];        // { x, z, y, a, m, el, gone, t }
     const eaten = [];         // { x, z, y } where a crumb vanished, for the sketch map
-    let on = false, layer = null, lastX = NaN, lastZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
-    try { on = localStorage.getItem('level0-crumbs') === 'on'; } catch (e) { /* private mode */ }
+    let on = false, trail = true, layer = null, lastX = NaN, lastZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
+    try {
+      on = localStorage.getItem('level0-crumbs') === 'on';
+      trail = localStorage.getItem('level0-trail') !== 'off';
+    } catch (e) { /* private mode */ }
 
     // A fixed tiny hash so every crumb keeps its own shape, size and turn.
     const hash = (x, z) => {
@@ -76,7 +80,7 @@
       const r = state.roam;
       if (!r) return;
       const feet = r.ey - r.eyeH;
-      if (on && !state.noclip && !r.air && !r.climb && !r.intro) {
+      if ((on || trail) && !state.noclip && !r.air && !r.climb && !r.intro) {
         if (Number.isNaN(lastX)) { lastX = r.x; lastZ = r.z; }
         walked += Math.hypot(r.x - lastX, r.z - lastZ);
         if (walked >= CRUMB_STEP) { walked = 0; drop(r.x, r.z, feet); }
@@ -91,7 +95,7 @@
         eat(c, checkAt);
         gone++;
       }
-      if (gone && !toldEaten) {
+      if (gone && on && !toldEaten) {
         toldEaten = true;
         notice('Something ate the crumbs.');
       }
@@ -99,6 +103,7 @@
     }
 
     function projectCrumbs(R, P, ex, ey, ez) {
+      if (!on) { hideCrumbs(); return; }
       for (const c of crumbs) {
         const dx = c.x - ex, dz = c.z - ez, dy = c.y - ey;
         const dist = Math.hypot(dx, dy, dz);
@@ -133,6 +138,14 @@
     }
     const toggleCrumbs = () => setCrumbs(!on);
 
+    function setTrail(want) {
+      trail = !!want;
+      walked = 0;
+      try { localStorage.setItem('level0-trail', trail ? 'on' : 'off'); } catch (e) { /* private mode */ }
+      syncSketch(true);
+      syncSettings();
+    }
+
     function sweepCrumbs() {
       for (const c of crumbs) c.el.remove();
       crumbs.length = 0;
@@ -151,6 +164,7 @@
 
     Object.assign(S, {
       crumbs, eaten, crumbsOn: () => on, setCrumbs, toggleCrumbs, sweepCrumbs,
+      trailOn: () => trail, setTrail,
       syncTrail, resetTrail, projectCrumbs, hideCrumbs,
     });
     return function link() { ({ notice, syncSketch, syncSettings } = S); };
