@@ -142,7 +142,6 @@
         (ox * a2 + pa * a0 + pb * a1) + ',' + (oy * a2 + pb * a0 - pa * a1) + ',0,' + a2 + ')';
     }
 
-    let projectCrumbs, hideCrumbs;
     state.matrixShown = false;
     function projectPanels() {
       if (state.mode !== 'world') return;
@@ -169,18 +168,15 @@
         hideQuad(q.el);
         if (state.looped && q.dc.after) swapDecal(q, i);
       }
-      projectCrumbs(R, P, ex, ey, ez);
     }
 
     function clearPanels() {
       for (const p of panels) { p.style.transform = ''; p.style.opacity = ''; p.style.zIndex = ''; p.style.pointerEvents = ''; p.removeAttribute('data-off'); }
       for (const q of state.decals) hideQuad(q.el);
-      hideCrumbs();
       shown.clear();
     }
 
     Object.assign(S, { OFF, shown, quadMatrix, buildDecals, activateDecals, projectPanels, clearPanels });
-    return function link() { ({ projectCrumbs, hideCrumbs } = S); };
   }
   (win.WorldParts || (win.WorldParts = {}))['05-projection'] = install;
 })(window);

@@ -46,7 +46,7 @@
 │   │   ├── 02-panels.js — scene controls, panel wall slots and Clark's drawing placements
 │   │   ├── 03-paths.js — tour stops, pathfinding and scroll distances
 │   │   ├── 04-camera.js — tour and roam camera poses and look offsets
-│   │   ├── 05-projection.js — tour panel, drawing and breadcrumb projection and visibility
+│   │   ├── 05-projection.js — tour panel and drawing projection and visibility
 │   │   ├── 06-hud.js — pose display and quantum survey
 │   │   ├── 07-frames.js — frame budgets, stills and light-bake scheduling
 │   │   ├── 08-modes.js — Walk and Still modes, relayout and seed control
@@ -54,7 +54,7 @@
 │   │   ├── 10-input.js — tour input, visibility, resize and motion preferences
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   ├── 12-settings.js — free-roam settings in the lab HUD (quality, view distance, VHS, animations, noclip)
-│   │   ├── 13-crumbs.js — breadcrumbs dropped while walking, and the ones that get eaten
+│   │   ├── 13-trail.js — the walked trail, chalk arrows on the carpet, and the points that get eaten
 │   │   ├── 14-sketch.js — Clark's pencil sketch map of the rooms you have walked
 │   │   ├── 15-phone.js — phone comforts in free roam: full screen, screen kept awake, tilt to look
 │   │   └── world.js — installs layers and starts the page driver

@@ -1,12 +1,12 @@
 /* Free-roam settings in the lab HUD (H): render quality, view distance, look speed and
-   direction, tilt to look, vibration, plain rooms, VHS, animations, breadcrumbs, the sketch
+   direction, tilt to look, vibration, plain rooms, VHS, animations, chalk, the map trail, the sketch
    map and noclip. Each choice except noclip and tilt is remembered per browser. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
     const { root, L, $, canvas, aim } = S;
-    let setRenderQuality, setVhs, setNoclip, syncMotion, setCrumbs, setSketch, sweepCrumbs, scheduleStill, requestFrame;
+    let setRenderQuality, setVhs, setNoclip, syncMotion, setChalk, setSketch, clearTrail, scheduleStill, requestFrame;
 
     // px multiplies the still's pixel cap, fast is the largest moving frame (a fraction of the
     // still), budget multiplies the moving frame's time budget (more ms is fewer frames).
@@ -38,14 +38,14 @@
     state.plain = get('plain') !== 'off';
     const showLook = () => { f.lookval.value = aim.speed.toFixed(1) + '×'; };
 
-    // The form shows the live state: VHS and noclip also change by key (V, N), crumbs (B) and
+    // The form shows the live state: VHS and noclip also change by key (V, N), chalk (B) and
     // the sketch (P) too.
     function syncSettings() {
       f.quality.value = pick.quality;
       f.distance.value = String(pick.distance);
       f.vhs.checked = !!state.vhs;
       f.motion.checked = !S.reducedMotion();
-      f.crumbs.checked = !!S.crumbsOn();
+      f.chalk.checked = !!S.chalkOn();
       f.trail.checked = !!S.trailOn();
       f.sketch.checked = !!S.sketchOn();
       f.wholemap.checked = !!S.wholeMapOn();
@@ -82,7 +82,7 @@
         root.classList.toggle('lively', want === 'on');
         syncMotion('settings');
         requestFrame();
-      } else if (t.name === 'crumbs') setCrumbs(t.checked);
+      } else if (t.name === 'chalk') setChalk(t.checked);
       else if (t.name === 'trail') S.setTrail(t.checked);
       else if (t.name === 'sketch') setSketch(t.checked);
       else if (t.name === 'wholemap') S.setWholeMap(t.checked);
@@ -100,13 +100,13 @@
       }
       syncSettings();
     });
-    f.sweep.addEventListener('click', () => { sweepCrumbs(); canvas.focus({ preventScroll: true }); });
+    f.sweep.addEventListener('click', () => { clearTrail(); canvas.focus({ preventScroll: true }); });
     // Opening the sheet always shows the current values.
     $('hud-settings').addEventListener('toggle', syncSettings);
 
     S.syncSettings = syncSettings;
     return function link() {
-      ({ setRenderQuality, setVhs, setNoclip, syncMotion, setCrumbs, setSketch, sweepCrumbs, scheduleStill, requestFrame } = S);
+      ({ setRenderQuality, setVhs, setNoclip, syncMotion, setChalk, setSketch, clearTrail, scheduleStill, requestFrame } = S);
       L.setDrawDistance(pick.distance);
       // Controls the device can't use stay out of the sheet (15-phone.js knows about tilt).
       f.tilt.closest('label').hidden = !S.canTilt;

@@ -43,6 +43,7 @@
         mood: new Float32Array(WW * WW).fill(1),
         prop: new Array(WW * WW).fill(null),
         light: new Float32Array(WL * WL),
+        chalk: new Int8Array(WW * WW).fill(-1),
         floor: new Float32Array(WL * WL),
       };
     }
@@ -461,11 +462,44 @@
       if (!quiet) { pendingCentre = null; focus(cx * CS + 1, cz * CS + 1, s * STOREY_H + 1.6); }
     }
 
+    /* ---------- Chalk arrows the player draws on the carpet ---------- */
+    // Kept by world cell and storey, one arrow a cell, and copied into each layer's chalk array
+    // (a direction 0..CHALK_DIRS-1, -1 for none) only when the marks, the window or its storey
+    // change. The raycaster draws them into the floor, so walls, light and haze apply.
+    const CHALK_DIRS = 32;
+    const chalkMarks = new Map();   // 'x,z,s' -> { x, z, s, d }
+    let chalkShown = true, chalkVer = 0, chalkKey = '';
+    const chalkCell = (x, z, s) => Math.floor(x) + ',' + Math.floor(z) + ',' + s;
+    // Returns false when the cell already has an arrow.
+    function chalkMark(x, z, y, dx, dz) {
+      const s = storeyFromY(y), k = chalkCell(x, z, s);
+      if (chalkMarks.has(k)) return false;
+      const d = Math.round(Math.atan2(dz, dx) / (2 * Math.PI) * CHALK_DIRS) & (CHALK_DIRS - 1);
+      chalkMarks.set(k, { x: Math.floor(x), z: Math.floor(z), s, d });
+      chalkVer++;
+      return true;
+    }
+    function chalkErase(x, z, y) { if (chalkMarks.delete(chalkCell(x, z, storeyFromY(y)))) chalkVer++; }
+    function chalkClear() { if (chalkMarks.size) { chalkMarks.clear(); chalkVer++; } }
+    function showChalk(on) { if (chalkShown !== !!on) { chalkShown = !!on; chalkVer++; } }
+    function syncChalk() {
+      const k = chalkVer + ',' + windowState.wVersion + ',' + windowState.ws + ',' + windowState.wox + ',' + windowState.woz;
+      if (k === chalkKey) return;
+      chalkKey = k;
+      for (const L of wLayers) L.chalk.fill(-1);
+      if (!chalkShown) return;
+      for (const m of chalkMarks.values()) {
+        const L = layerForStorey(m.s);
+        const lx = m.x - windowState.wox, lz = m.z - windowState.woz;
+        if (L && lx >= 0 && lz >= 0 && lx < WW && lz < WW) L.chalk[lz * WW + lx] = m.d;
+      }
+    }
+
     Object.assign(S, { WW, WL, STACK_N, CENTER_LI, wLayers, layerForStorey,
       wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen,
       wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, inWindow, copyLight,
       winStats, focus, invalidate, invalidateBake, refreshChunk, refresh, bumpPlanVersion,
-      getPlanVersion, resetWindow });
+      getPlanVersion, resetWindow, CHALK_DIRS, chalkMark, chalkErase, chalkClear, showChalk, syncChalk });
     return function link() { ({ windowFlags, provisional, planBakes } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['04-window'] = install;

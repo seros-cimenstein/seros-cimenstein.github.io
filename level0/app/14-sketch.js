@@ -1,7 +1,7 @@
 /* The sketch map (P): Clark's pencil plan of what you have seen, north up, centred on you.
    Walls in heavy line with the architect's overshoot at the corners, low walls thin, overhead
    soffits dashed, solid mass hatched (poché), lamps as ceiling-fixture marks, the walked trail
-   dotted (its own setting) with an x where a crumb was eaten. A fan of sight rays across the
+   dotted (its own setting) with an x where a point of it was eaten. A fan of sight rays across the
    view (the renderer's own trace, so walls stop them) marks the floor cells you have looked
    at, up to the view distance; only those are inked. When a chunk re-collapses, its new plan
    is drawn over a ghost of the old one. */
@@ -524,7 +524,7 @@
         if (px > SIZE || pz > SIZE || px + w < 0 || pz + w < 0) continue;
         g.drawImage(shownImg(sh), px, pz, w, w);
       }
-      // The trail: crumbs as dots on a dashed line, broken where you climbed, fell or flew.
+      // The trail: its points as dots on a dashed line, broken where you climbed, fell or flew.
       if (S.trailOn()) {
         g.strokeStyle = 'rgba(150, 90, 30, 0.7)';
         g.fillStyle = '#9a5f23';
@@ -532,7 +532,7 @@
         g.setLineDash([2, 3]);
         g.beginPath();
         let prev = null;
-        for (const c of S.crumbs) {
+        for (const c of S.trail) {
           if (A.storeyFromY(c.y) !== s) { prev = null; continue; }
           const X = ox + c.x * vp, Z = oz + c.z * vp;
           if (prev && Math.hypot(c.x - prev.x, c.z - prev.z) < 4) g.lineTo(X, Z); else g.moveTo(X, Z);
@@ -540,7 +540,7 @@
         }
         g.stroke();
         g.setLineDash([]);
-        for (const c of S.crumbs) {
+        for (const c of S.trail) {
           if (A.storeyFromY(c.y) !== s) continue;
           g.beginPath();
           g.arc(ox + c.x * vp, oz + c.z * vp, 1.6, 0, Math.PI * 2);
@@ -606,7 +606,7 @@
     function syncSketch(force) {
       const r = state.roam;
       if (!on || !r) return;
-      const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (r.ey * 2 | 0) + ',' + S.crumbs.length + ',' + S.eaten.length + ',' + S.trailOn();
+      const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (r.ey * 2 | 0) + ',' + S.trail.length + ',' + S.eaten.length + ',' + S.trailOn();
       const now = performance.now();
       if (!force && key === lastKey) return;
       if (!force && now - lastDraw < 90) {

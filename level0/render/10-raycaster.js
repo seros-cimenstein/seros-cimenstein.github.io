@@ -7,7 +7,7 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, WALL, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS } = S;
+      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CHALK_DIRS, syncChalk } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
     // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
@@ -113,6 +113,38 @@
       };
     }
 
+    // A chalk arrow drawn by hand across the middle of its cell, pointing the way you walked:
+    // a 0.6 m shaft and two head strokes, each about 4 cm wide. (u, v) are along and across the
+    // arrow; aa is the pixel's footprint on the floor, so far strokes fade instead of aliasing,
+    // and close up the chalk is grainy where it skipped over the pile.
+    const CHALK_C = new Float32Array(CHALK_DIRS), CHALK_S = new Float32Array(CHALK_DIRS);
+    for (let i = 0; i < CHALK_DIRS; i++) { CHALK_C[i] = Math.cos(i / CHALK_DIRS * 2 * Math.PI); CHALK_S[i] = Math.sin(i / CHALK_DIRS * 2 * Math.PI); }
+    function strokeDist(u, v, au, av, bu, bv) {
+      const pu = u - au, pv = v - av, qu = bu - au, qv = bv - av;
+      let h = (pu * qu + pv * qv) / (qu * qu + qv * qv);
+      if (h < 0) h = 0; else if (h > 1) h = 1;
+      return Math.hypot(pu - qu * h, pv - qv * h);
+    }
+    function chalkAt(ox, oz, d, wx, wz, aa) {
+      const c = CHALK_C[d], s = CHALK_S[d];
+      const u = ox * c + oz * s, v = oz * c - ox * s;
+      // The hand wobbles a little along the shaft.
+      const vw = v - 0.012 * Math.sin(u * 9 + d);
+      const dist = Math.min(strokeDist(u, vw, -0.3, 0, 0.3, 0),
+        strokeDist(u, v, 0.31, 0, 0.12, 0.16), strokeDist(u, v, 0.31, 0, 0.12, -0.16));
+      const w = 0.02;
+      if (aa < 0.002) aa = 0.002;
+      if (dist > w + aa) return 0;
+      let k = (w - dist) / aa + 0.5;
+      if (k > 1) k = 1;
+      if (aa > 2 * w) k *= 2 * w / aa;
+      let h = Math.imul((wx * 160) | 0, 73856093) ^ Math.imul((wz * 160) | 0, 19349663);
+      h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+      const grain = ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+      const g = aa < 0.012 ? 0.35 + 0.65 * grain : 0.75;
+      return k * g * 0.8;
+    }
+
     // One shading routine for both paths. Writes the final colour of pixel p.
     // hit: 0 none (fog), 1 floor, 2 ceiling, 3 wall. For walls, litW/snW/uIdx/side come
     // from the column (fast path) or are computed by the caller (per-pixel path).
@@ -128,7 +160,7 @@
         const foot = dist * invF; // metres covered by one pixel
         const hx = ex + dx * t, hz = ez + dz * t;
         const tn = wHasTint ? tintAt(hx, hz) : null;
-        let tex = null, idx = 0, mean = null, detail = 0, lit;
+        let tex = null, idx = 0, mean = null, detail = 0, lit, chalk = 0;
         if (hit === 3) {
           // The default 0..2.6 wall is the v18 arithmetic, unchanged, so flat windows keep
           // their cost; a floor or ceiling span uses the face-relative branch.
@@ -182,6 +214,11 @@
                 Math.abs(activeLayer.fl[low] - (P - frac * STAIR_RISE)) < 0.01;
               if (frac < 0.16 && !atFoot) lit *= 0.74 + 0.26 * (frac / 0.16);
               else if (frac > 0.84) lit *= 0.80 + 0.20 * ((1 - frac) / 0.16);
+            }
+            const ck = cell >= 0 ? activeLayer.chalk[cell] : -1;
+            if (ck >= 0) {
+              chalk = chalkAt(hx - ix - 0.5, hz - iz - 0.5, ck, hx + windowState.wox, hz + windowState.woz,
+                foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
             }
             tex = CARPET.tex; mean = CARPET.mean;
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
@@ -282,6 +319,9 @@
             b *= 1.12;
           }
         }
+        // Chalk rubbed into the carpet: paler than anything else on the floor, then lit and hazed
+        // like the carpet under it.
+        if (chalk > 0) { r += (0.95 - r) * chalk; g += (0.93 - g) * chalk; b += (0.86 - b) * chalk; }
         r *= lit * (tn ? tn[0] : LAMP_TINT[0]); g *= lit * (tn ? tn[1] : LAMP_TINT[1]); b *= lit * (tn ? tn[2] : LAMP_TINT[2]);
         let fi = (dist * FOG_RES) | 0; if (fi > FOG_N - 1) fi = FOG_N - 1;
         const fog = FOG_LUT[fi];
@@ -315,6 +355,7 @@
     // the column cache does not depend on it.
     // Returns true if the column-coherent fast path was used.
     function render(target, eye, M, y0, y1, kf, lens = 0) {
+      syncChalk();
       const fast = Math.abs(M[1]) < 1e-12 && Math.abs(M[3]) < 1e-12 && Math.abs(M[5]) < 1e-12 && Math.abs(M[7]) < 1e-12;
       if (fast) renderColumns(target, eye, M, y0, y1, kf, lens); else renderPixels(target, eye, M, y0, y1, kf, lens);
       return fast;
@@ -442,6 +483,7 @@
       renderSpanColumns(T, eye, M, y0, y1, kf, lens);
     }
     function renderPixels(T, eye, M, y0, y1, kf, lens = 0) {
+      syncChalk();
       activeLayer = wLayers[CENTER_LI];
       if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
       renderVolumePixels(T, eye, M, y0, y1, kf, lens);
