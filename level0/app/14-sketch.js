@@ -179,7 +179,9 @@
     // other ray of the fan, alternating, so a look costs half the rays and two cover it all.
     let odd = 0;
     function reveal() {
-      const r = state.roam, s = A.storeyFromY(r.ey - r.eyeH);
+      // The storey the eye is in: the one the renderer draws and the sight rays trace, so a
+      // look from the top of a stair never inks the floor below (and vice versa).
+      const r = state.roam, s = A.storeyFromY(r.ey);
       if (whole) sheetsInReach(r, s);
       const near = new Map();
       const mark = (x, z) => {
@@ -268,7 +270,7 @@
       const r = state.roam;
       if (!r) return;
       const g = ctx;
-      const feet = r.ey - r.eyeH, s = A.storeyFromY(feet);
+      const s = A.storeyFromY(r.ey);   // the storey you are looking at (reveal)
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const vp = scale();
       paper(g, vp);
@@ -359,8 +361,7 @@
     function syncSketch(force) {
       const r = state.roam;
       if (!on || !r) return;
-      const feet = r.ey - r.eyeH;
-      const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (feet * 2 | 0) + ',' + S.crumbs.length + ',' + S.eaten.length;
+      const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (r.ey * 2 | 0) + ',' + S.crumbs.length + ',' + S.eaten.length;
       const now = performance.now();
       if (!force && key === lastKey) return;
       if (!force && now - lastDraw < 90) {
