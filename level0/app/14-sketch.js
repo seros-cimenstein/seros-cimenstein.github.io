@@ -1,8 +1,10 @@
-/* The sketch map (P): Clark's pencil plan of the rooms you have walked through, north up,
-   centred on you. Walls in heavy line with the architect's overshoot at the corners, low walls
-   thin, overhead soffits dashed, solid mass hatched (poché), lamps as ceiling-fixture marks,
-   the crumb trail dotted, and an x where a crumb was eaten. Only chunks you have stood in are
-   drawn; when a chunk re-collapses, its new plan is drawn over a ghost of the old one. */
+/* The sketch map (P): Clark's pencil plan of what you have seen, north up, centred on you.
+   Walls in heavy line with the architect's overshoot at the corners, low walls thin, overhead
+   soffits dashed, solid mass hatched (poché), lamps as ceiling-fixture marks, the crumb trail
+   dotted, and an x where a crumb was eaten. A fan of sight rays across the view (the renderer's
+   own trace, so walls stop them) marks the floor cells you have looked at, up to the view
+   distance; only those are inked. When a chunk re-collapses, its new plan is drawn over a ghost
+   of the old one. */
 'use strict';
 (function (win) {
   function install(S) {
@@ -13,9 +15,12 @@
     const canvas = $('sketch-map');
     const ctx = canvas.getContext('2d');
     let SIZE = 220;            // CSS pixels, from the canvas's laid-out width
-    const PPM = 8;             // pixels per metre: the sheet shows about 27 m across
+    const PPM = 8;             // pixels per metre a chunk is drawn at, and the small sheet's scale
+    const RAYS = 96;           // sight rays across the view per look
+    const NEAR = 2.5;          // metres around the body that count as seen without looking
     const INK = '#3b3934', PAPER = '#efe7d0', RED = '#b8322a';
-    const sheets = new Map();  // 'storey:pcx:cz' -> { hash, img, ghost }
+    // 'storey:pcx:cz' -> { hash, img, ghost, s, pcx, cz, mask (cells seen), shown, dirty }
+    const sheets = new Map();
     let on = true, dpr = 1, lastKey = '', lastDraw = 0, pending = false;
     try { on = localStorage.getItem('level0-sketch') !== 'off'; } catch (e) { /* private mode */ }
 
@@ -127,28 +132,90 @@
       return img;
     }
 
-    // Visit the chunk under the feet: draw it, or redraw it if its plan re-collapsed.
-    function visit(x, z, y) {
-      const s = A.storeyFromY(y);
-      const pcx = Math.floor(x / CS), cz = Math.floor(z / CS);
+    // The sheet of chunk (pcx, cz) on storey s: drawn on first sight, redrawn if its plan
+    // re-collapsed (the cells seen stay seen).
+    function sheetAt(s, pcx, cz) {
       const key = s + ':' + pcx + ':' + cz;
       const info = L.chunkInfo(pcx + s * A.STOREY_SPAN, cz);
       const hash = info.quantum ? info.quantum.hash : 0;
       const old = sheets.get(key);
-      if (old && old.hash === hash) return false;
-      sheets.set(key, { hash, img: drawChunk(s, pcx, cz, info), ghost: old ? old.img : null, s, pcx, cz });
-      return true;
+      if (old && old.hash === hash && old.dpr === dpr) return old;
+      // A new plan leaves the old one as a ghost; a new pixel ratio only redraws the ink.
+      const ghost = !old ? null : old.hash !== hash ? old.img : old.ghost;
+      const sh = { hash, dpr, img: drawChunk(s, pcx, cz, info), ghost, s, pcx, cz,
+        mask: old ? old.mask : new Uint8Array(CS * CS), shown: old ? old.shown : null, dirty: true };
+      sheets.set(key, sh);
+      return sh;
     }
 
-    function paper(g) {
+    // Mark what is in sight: the cells around the body, and along each ray of a fan across the
+    // view up to the first wall it meets (plus the wall's own cell). Each look casts every
+    // other ray of the fan, alternating, so a look costs half the rays and two cover it all.
+    let odd = 0;
+    function reveal() {
+      const r = state.roam, s = A.storeyFromY(r.ey - r.eyeH);
+      const near = new Map();
+      const mark = (x, z) => {
+        const pcx = Math.floor(x / CS), cz = Math.floor(z / CS), key = pcx + ':' + cz;
+        let sh = near.get(key);
+        if (!sh) { sh = sheetAt(s, pcx, cz); near.set(key, sh); }
+        const c = (Math.floor(z) - cz * CS) * CS + Math.floor(x) - pcx * CS;
+        if (!sh.mask[c]) { sh.mask[c] = 1; sh.dirty = true; }
+      };
+      for (let dz = -NEAR; dz <= NEAR; dz++) for (let dx = -NEAR; dx <= NEAR; dx++) {
+        if (dx * dx + dz * dz <= NEAR * NEAR) mark(r.x + dx, r.z + dz);
+      }
+      // Half the horizontal field of view, a little wider so the screen's edges count.
+      const half = Math.atan(state.view.w / 2 / state.view.f) + 3 * DEG, yr = r.yaw * DEG;
+      odd ^= 1;
+      for (let i = odd; i < RAYS; i += 2) {
+        const a = yr - half + 2 * half * i / (RAYS - 1), dx = Math.sin(a), dz = Math.cos(a);
+        const t = L.probeRay(r.x, r.ey, r.z, dx, 0, dz).t;
+        const end = Math.min(Number.isFinite(t) ? t + 0.3 : L.MAX_DIST, L.MAX_DIST);
+        for (let d = 0.4; d < end; d += 0.4) mark(r.x + dx * d, r.z + dz * d);
+        mark(r.x + dx * end, r.z + dz * end);
+      }
+    }
+
+    // The chunk as inked so far: its plan cut to the cells seen, on a faint wash of clean paper.
+    function shownImg(sh) {
+      if (!sh.dirty) return sh.shown;
+      const n = sh.img.width, u = n / CS;
+      const c = sh.shown || document.createElement('canvas');
+      if (c.width !== n) c.width = c.height = n;
+      const g = c.getContext('2d');
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, n, n);
+      if (sh.ghost) { g.globalAlpha = 0.22; g.drawImage(sh.ghost, 0, 0, n, n); }
+      g.globalAlpha = 1;
+      g.drawImage(sh.img, 0, 0);
+      // Each seen cell keeps a quarter metre around it, so a wall on its edge is drawn whole.
+      g.beginPath();
+      for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect((k % CS - 0.25) * u, (((k / CS) | 0) - 0.25) * u, 1.5 * u, 1.5 * u);
+      g.globalCompositeOperation = 'destination-in';
+      g.fill();
+      g.globalCompositeOperation = 'destination-over';
+      g.fillStyle = 'rgba(255, 252, 240, 0.45)';
+      g.fill();
+      g.globalCompositeOperation = 'source-over';
+      sh.shown = c;
+      sh.dirty = false;
+      return c;
+    }
+
+    // Pixels per metre on the sheet: the small one shows at least 26 m across, the unfolded
+    // one 64 m, never larger than the chunks were drawn.
+    const scale = () => Math.min(PPM, SIZE / (canvas.classList.contains('big') ? 64 : 26));
+
+    function paper(g, vp) {
       g.fillStyle = PAPER;
       g.fillRect(0, 0, SIZE, SIZE);
       // A faint 2 m blue grid, fixed to the floor, like the pad Clark draws on.
       g.strokeStyle = 'rgba(70, 110, 160, 0.16)';
       g.lineWidth = 0.6;
       g.beginPath();
-      const r = state.roam, step = 2 * PPM;
-      const offX = ((SIZE / 2 - r.x * PPM) % step + step) % step, offY = ((SIZE / 2 - r.z * PPM) % step + step) % step;
+      const r = state.roam, step = 2 * vp;
+      const offX = ((SIZE / 2 - r.x * vp) % step + step) % step, offY = ((SIZE / 2 - r.z * vp) % step + step) % step;
       for (let p = offX; p < SIZE; p += step) { g.moveTo(p, 0); g.lineTo(p, SIZE); }
       for (let p = offY; p < SIZE; p += step) { g.moveTo(0, p); g.lineTo(SIZE, p); }
       g.stroke();
@@ -160,15 +227,14 @@
       const g = ctx;
       const feet = r.ey - r.eyeH, s = A.storeyFromY(feet);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      paper(g);
-      const ox = SIZE / 2 - r.x * PPM, oz = SIZE / 2 - r.z * PPM, span = CS * PPM;
+      const vp = scale();
+      paper(g, vp);
+      const ox = SIZE / 2 - r.x * vp, oz = SIZE / 2 - r.z * vp, span = CS * vp;
       for (const sh of sheets.values()) {
         if (sh.s !== s) continue;
         const px = ox + sh.pcx * span, pz = oz + sh.cz * span;
         if (px > SIZE || pz > SIZE || px + span < 0 || pz + span < 0) continue;
-        if (sh.ghost) { g.globalAlpha = 0.22; g.drawImage(sh.ghost, px, pz, span, span); }
-        g.globalAlpha = 1;
-        g.drawImage(sh.img, px, pz, span, span);
+        g.drawImage(shownImg(sh), px, pz, span, span);
       }
       // The trail: crumbs as dots on a dashed line, broken where you climbed, fell or flew.
       g.strokeStyle = 'rgba(150, 90, 30, 0.7)';
@@ -179,7 +245,7 @@
       let prev = null;
       for (const c of S.crumbs) {
         if (A.storeyFromY(c.y) !== s) { prev = null; continue; }
-        const X = ox + c.x * PPM, Z = oz + c.z * PPM;
+        const X = ox + c.x * vp, Z = oz + c.z * vp;
         if (prev && Math.hypot(c.x - prev.x, c.z - prev.z) < 4) g.lineTo(X, Z); else g.moveTo(X, Z);
         prev = c;
       }
@@ -188,7 +254,7 @@
       for (const c of S.crumbs) {
         if (A.storeyFromY(c.y) !== s) continue;
         g.beginPath();
-        g.arc(ox + c.x * PPM, oz + c.z * PPM, 1.6, 0, Math.PI * 2);
+        g.arc(ox + c.x * vp, oz + c.z * vp, 1.6, 0, Math.PI * 2);
         g.fill();
       }
       g.strokeStyle = RED;
@@ -196,7 +262,7 @@
       g.beginPath();
       for (const c of S.eaten) {
         if (A.storeyFromY(c.y) !== s) continue;
-        const X = ox + c.x * PPM, Z = oz + c.z * PPM;
+        const X = ox + c.x * vp, Z = oz + c.z * vp;
         g.moveTo(X - 2.2, Z - 2.2); g.lineTo(X + 2.2, Z + 2.2); g.moveTo(X + 2.2, Z - 2.2); g.lineTo(X - 2.2, Z + 2.2);
       }
       g.stroke();
@@ -222,39 +288,44 @@
       g.textAlign = 'center';
       g.fillText('N', SIZE - 16, 48);
       g.textAlign = 'left';
+      // The scale bar: 4 m, or 8 m once 4 m would be too short to read.
+      const bm = vp * 4 < 30 ? 8 : 4, bl = bm * vp;
       g.beginPath();
-      g.moveTo(10, SIZE - 12); g.lineTo(10 + 4 * PPM, SIZE - 12);
+      g.moveTo(10, SIZE - 12); g.lineTo(10 + bl, SIZE - 12);
       g.moveTo(10, SIZE - 16); g.lineTo(10, SIZE - 8);
-      g.moveTo(10 + 2 * PPM, SIZE - 14); g.lineTo(10 + 2 * PPM, SIZE - 10);
-      g.moveTo(10 + 4 * PPM, SIZE - 16); g.lineTo(10 + 4 * PPM, SIZE - 8);
+      g.moveTo(10 + bl / 2, SIZE - 14); g.lineTo(10 + bl / 2, SIZE - 10);
+      g.moveTo(10 + bl, SIZE - 16); g.lineTo(10 + bl, SIZE - 8);
       g.stroke();
       g.font = '13px "Clark Hand", "Comic Sans MS", cursive';
-      g.fillText('4 m', 16 + 4 * PPM, SIZE - 8);
+      g.fillText(bm + ' m', 16 + bl, SIZE - 8);
       g.font = '15px "Clark Hand", "Comic Sans MS", cursive';
       g.fillText(s === 0 ? 'Level 0 · plan' : 'Level 0 · floor ' + (s > 0 ? '+' : '') + s, 10, 20);
     }
 
-    // Called from syncTrail every roaming frame; draws a few times a second at most.
+    // Called from syncTrail every roaming frame; looks and draws a few times a second at most,
+    // and only once the pose (or the trail) changed.
     function syncSketch(force) {
       const r = state.roam;
       if (!on || !r) return;
       const feet = r.ey - r.eyeH;
-      const fresh = visit(r.x, r.z, feet);
       const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (feet * 2 | 0) + ',' + S.crumbs.length + ',' + S.eaten.length;
       const now = performance.now();
-      if (!force && !fresh && key === lastKey) return;
+      if (!force && key === lastKey) return;
       if (!force && now - lastDraw < 90) {
         if (!pending) { pending = true; setTimeout(() => { pending = false; syncSketch(true); }, 100); }
         return;
       }
       lastKey = key;
       lastDraw = now;
+      reveal();
       draw();
+      // The other half of the fan follows shortly, so a look that stops is still seen whole.
+      if (odd && !pending) { pending = true; setTimeout(() => { pending = false; syncSketch(true); }, 100); }
     }
 
     function sizeSheet() {
       const d = Math.min(2, window.devicePixelRatio || 1), s = Math.round(canvas.offsetWidth) || SIZE;
-      if (d !== dpr) sheets.clear();   // chunk sheets are drawn at the device pixel ratio
+      // Chunk ink is redrawn at the new pixel ratio as it comes back into sight (sheetAt).
       if (d === dpr && s === SIZE && canvas.width === s * d) return;
       dpr = d; SIZE = s;
       canvas.width = canvas.height = SIZE * dpr;
