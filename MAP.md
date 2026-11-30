@@ -39,6 +39,7 @@
 │   │   ├── 08-textures.js — seeded surface textures and light-map sampling
 │   │   ├── 09-tone.js — tone, tint, fog and texture offsets
 │   │   ├── 10-raycaster.js — cameras, ray traversal and shading
+│   │   ├── 11-figures.js — people traced as solid bodies, lit like the room
 │   │   └── render.js — installs layers and exposes the canvas renderer
 │   ├── level0/app/
 │   │   ├── parts.json — browser load order
@@ -105,7 +106,8 @@
 │   └── vendor/three/ — local three.js modules and add-ons
 ├── Shared
 │   ├── shared/arch.js — site plan, circulation, pacing, deep seams and lab zones
-│   └── shared/gait.js — gait and body motion
+│   ├── shared/gait.js — gait and body motion
+│   └── shared/figure.js — people as round-cone recipes (Şeref)
 ├── Tools
 │   ├── tools/level0/ — model, renderer and experience probes; image goldens
 │   ├── tools/lab/ — layout checks, plan sheets and landmark captures

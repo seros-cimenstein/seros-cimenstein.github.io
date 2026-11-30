@@ -103,6 +103,19 @@
           requestFrame();
           return { yaw: state.roam.yaw, pitch: state.roam.pitch };
         },
+        // Stand Şeref d metres ahead of the roam body, turned by `turn` degrees from facing it
+        // (0 faces the camera, 180 shows his back), for the people tools. meet(null) removes him.
+        meet: (d = 2.5, turn = 0, side = 0) => {
+          if (d === null) { L.figureClear(0); state.stale = true; requestFrame(); return null; }
+          if (!state.roam || !window.Figure) return null;
+          const r = state.roam, a = r.yaw * Math.PI / 180;
+          const x = r.x + Math.sin(a) * d + Math.cos(a) * side, z = r.z + Math.cos(a) * d - Math.sin(a) * side;
+          const feet = L.supportAt(x, z, r.ey - r.eyeH).floorY;
+          L.figureSet(0, window.Figure.place(window.Figure.SEREF, x, feet, z, wrap(r.yaw + 180 + turn), {}));
+          state.stale = true;
+          requestFrame();
+          return { x, z, feet };
+        },
         solid: (x, z) => L.isSolid(x, z),
         // Deterministic seed change for the visual-proof tool (the button uses Math.random).
         setSeed: (n) => {

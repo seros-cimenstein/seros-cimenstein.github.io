@@ -7,12 +7,16 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, WALL, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CRUMB_SHAPES, syncCrumbs } = S;
+      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CRUMB_SHAPES, syncCrumbs,
+      FIG, drawFigures, figureFloor } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
     // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
     let maxDist = MAX_DIST;
     const setRayReach = (d) => { maxDist = Math.min(MAX_DIST, Math.max(8, d)); };
+    // Distance along the ray of what each pixel shows, metres: people (11-figures.js) draw
+    // after the world and hide behind whatever is nearer.
+    let zb = null;
 
     const CEIL_EVENTS = 32;   // ceiling/floor span events per column (per-cell terraces/room steps)
     // A sloped plane meets its neighbour to within float32 rounding of its gradient: a step under
@@ -89,7 +93,7 @@
       for (let x = 0; x < w; x++) { const u = (x + 0.5) / w * 2 - 1; vx[x] = 1 - 0.2 * u * u; }
       for (let y = 0; y < h; y++) { const v = (y + 0.5) / h * 2 - 1; vy[y] = 1 - 0.28 * v * v; }
       return {
-        w, h, img, px: new Uint32Array(img.data.buffer), vx, vy,
+        w, h, img, px: new Uint32Array(img.data.buffer), vx, vy, depth: new Float32Array(w * h),
         // Per-column wall data for the fast path, plus the pose it was computed for.
         colKey: new Float64Array(9).fill(NaN),
         colT: new Float64Array(w), colDx: new Float64Array(w), colDz: new Float64Array(w), colH2: new Float64Array(w),
@@ -275,6 +279,7 @@
                 foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
               lit *= crS + (1 - crS) * crumb;
             }
+            if (FIG.n) lit *= figureFloor(hx, hz);
             tex = CARPET.tex; mean = CARPET.mean;
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
             else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
@@ -392,6 +397,7 @@
       if (gi > 1023) gi = 1023; else if (gi < 0) gi = 0;
       if (bi > 1023) bi = 1023; else if (bi < 0) bi = 0;
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+      zb[p] = dist;
     }
 
     // Wall data at a hit: light sampled just in front of the wall, stain, texture column.
@@ -411,8 +417,11 @@
     function render(target, eye, M, y0, y1, kf, lens = 0) {
       syncCrumbs();
       const fast = Math.abs(M[1]) < 1e-12 && Math.abs(M[3]) < 1e-12 && Math.abs(M[5]) < 1e-12 && Math.abs(M[7]) < 1e-12;
-      if (fast) renderColumns(target, eye, M, y0, y1, kf, lens); else renderPixels(target, eye, M, y0, y1, kf, lens);
-      return fast;
+      if (!fast) { renderPixels(target, eye, M, y0, y1, kf, lens); return false; }
+      zb = target.depth;
+      renderColumns(target, eye, M, y0, y1, kf, lens);
+      if (FIG.n) drawFigures(target, eye, M, y0, y1, kf, lens);
+      return true;
     }
 
     // Fast path, exact when the camera's up is the world's up (pitch 0, roll 0): every
@@ -538,9 +547,11 @@
     }
     function renderPixels(T, eye, M, y0, y1, kf, lens = 0) {
       syncCrumbs();
+      zb = T.depth;
       activeLayer = wLayers[CENTER_LI];
-      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
-      renderVolumePixels(T, eye, M, y0, y1, kf, lens);
+      if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) renderFlatPixels(T, eye, M, y0, y1, kf, lens);
+      else renderVolumePixels(T, eye, M, y0, y1, kf, lens);
+      if (FIG.n) drawFigures(T, eye, M, y0, y1, kf, lens);
     }
 
     // Vertical ceiling transitions use face-relative texture coordinates. Shallow
@@ -614,6 +625,7 @@
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
       ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+      zb[p] = t * len;
     }
 
     // Thick built floor-slab & ceiling-plenum cross-section (hit === 8) exposed wherever an upper
@@ -680,6 +692,7 @@
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
       ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+      zb[p] = t * len;
     }
 
     // [hit, t, face bottom, face top, side, tangent x, tangent z, segment kind, skirting, layerIdx,
@@ -1086,6 +1099,7 @@
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((bl * vig + n) * 256) | 0;
       ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
       out[p] = 0xff000000 | (TONE[bi] << 16) | (TONE[gi] << 8) | TONE[ri];
+      zb[p] = t * len;
     }
 
     // Nearest thin-wall segment inside cell (mx, mz) along the ray, within [lo, hi].

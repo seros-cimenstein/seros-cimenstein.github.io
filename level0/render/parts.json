@@ -8,5 +8,6 @@
   "08-textures.js",
   "09-tone.js",
   "10-raycaster.js",
+  "11-figures.js",
   "render.js"
 ]

@@ -31,7 +31,7 @@ window.Level0 = (function () {
   // circular edges (such as the window's bake callbacks) need a deferred link.
   const parts = [
     '01-chunks', '02-deep-plan', '03-store', '04-window',
-    '08-textures', '09-tone', '10-raycaster', '06-queries', '07-lighting',
+    '08-textures', '09-tone', '11-figures', '10-raycaster', '06-queries', '07-lighting',
   ];
   const links = parts.map((name) => {
     const install = window.Level0Parts && window.Level0Parts[name];
@@ -46,7 +46,7 @@ window.Level0 = (function () {
     floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
     probeRay, windowState, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
     preStats, lightStats, winStats, isCached, isBaked, previewChunk, setRayReach, setFogReach,
-    crumbMark, crumbErase, crumbClear, showCrumbs } = S;
+    crumbMark, crumbErase, crumbClear, showCrumbs, figureSet, figureClear } = S;
 
   return {
     CEIL, EYE, CS, MW: CORE_W, MH: CORE_H, DEG, R, setRotation, makeTarget, render,
@@ -54,6 +54,8 @@ window.Level0 = (function () {
     setPlanSource, edgeFor, invalidate, invalidateBake, refresh, refreshChunk, prefetch, prebakeStep, depthOf, planVersion: () => getPlanVersion(),
     // Breadcrumbs on the carpet, one heap a cell: drawn by the floor shading, kept by world cell.
     crumbMark, crumbErase, crumbClear, showCrumbs,
+    // People: bodies from shared/figure.js (Figure.place), traced after the world (11-figures.js).
+    figureSet, figureClear,
     ceilAt, floorAt, heightAt: (x, z, feetY) => ceilAt(x, z, feetY) - floorAt(x, z, feetY), lampFieldAt, floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks,
     hasSeg, visible3,
     windowStorey: () => windowState.ws,

@@ -1,6 +1,6 @@
 # People in Level 0: plan
 
-**Status: plan only. Nothing is built yet.** Phase 1 (modelling Şeref) comes first.
+**Status: Phase 1 done.** Şeref is modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d)` stands him `d` m ahead. He does not walk yet and is not in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270: about +18 ms with him 2.4 m away, +50 to 60 ms at 0.9 m); that is Phase 6.
 
 ## The list (saved as asked)
 
@@ -21,9 +21,9 @@ The photo is 58×266 px, blurry, and lit warm. This is what it shows:
 
 | Part | What the photo shows | What the model uses |
 |---|---|---|
-| Build | tall and slim, narrow shoulders, long legs | 1.80 m tall, slim proportions |
+| Build | tall and slim, narrow shoulders, long legs | 1.78 m tall (his own number), slim proportions |
 | Hair | dark brown, short, messy on top, fuller at the front | dark brown cap with a lumpy top |
-| Face | light skin, **looks like** thin glasses | thin dark frames (easy to drop if wrong) |
+| Face | light skin, thin glasses (he confirmed them) | thin dark frames |
 | Top | olive-khaki short-sleeve collared shirt, open at the neck | olive shirt with a collar, sleeves to mid upper arm |
 | Hands | holding a white paper cup with a red print at chest height | bare hands; the cup is optional |
 | Legs | black trousers, straight cut | black trousers |
