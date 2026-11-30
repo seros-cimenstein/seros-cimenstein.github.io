@@ -142,7 +142,248 @@
         if (lamp !== 2) { g.moveTo(x - 0.28, z - 0.28); g.lineTo(x + 0.28, z + 0.28); g.moveTo(x + 0.28, z - 0.28); g.lineTo(x - 0.28, z + 0.28); }
       }
       g.stroke();
+      drawWays(g, s, pcx, cz, info, nb.below);
       return img;
+    }
+
+    // A floor cell's plane: origin fl at its corner, rising flGx / flGz per metre.
+    const hAt = (o, c, u, v) => o.fl[c] + o.flGx[c] * u + o.flGz[c] * v;
+    // Runs of sloped cells of one kind (A.STAIR or A.CHUTE) rising the same way: d is 1 / 2
+    // for +x / -x, 3 / 4 for +z / -z. Each comes with its box and its lowest and highest floor.
+    function flightsOf(o, kind) {
+      const out = [], done = new Uint8Array(CS * CS);
+      const dirOf = (c) => {
+        const gx = o.flGx[c], gz = o.flGz[c];
+        if (Math.abs(gx) >= Math.abs(gz)) return gx > 0 ? 1 : gx < 0 ? 2 : 0;
+        return gz > 0 ? 3 : 4;
+      };
+      const ok = (c) => o.vari[c] === kind && o.solid[c] !== 1;
+      for (let c0 = 0; c0 < CS * CS; c0++) {
+        if (done[c0] || !ok(c0)) continue;
+        const d = dirOf(c0);
+        if (!d) continue;
+        const f = { d, cells: [], lo: Infinity, hi: -Infinity, x0: CS, z0: CS, x1: 0, z1: 0 };
+        const stack = [c0];
+        done[c0] = 1;
+        while (stack.length) {
+          const c = stack.pop(), x = c % CS, z = (c / CS) | 0;
+          f.cells.push(c);
+          f.x0 = Math.min(f.x0, x); f.x1 = Math.max(f.x1, x + 1);
+          f.z0 = Math.min(f.z0, z); f.z1 = Math.max(f.z1, z + 1);
+          for (let k = 0; k < 4; k++) {
+            const h = hAt(o, c, k & 1, k >> 1);
+            f.lo = Math.min(f.lo, h); f.hi = Math.max(f.hi, h);
+          }
+          for (const [nx, nz] of [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) {
+            if (nx < 0 || nz < 0 || nx >= CS || nz >= CS) continue;
+            const n = nz * CS + nx;
+            if (!done[n] && ok(n) && dirOf(n) === d) { done[n] = 1; stack.push(n); }
+          }
+        }
+        // Along the rise: a, from the foot (low end) to the head; across it: the middle line.
+        const alongX = d <= 2, sgn = d === 1 || d === 3 ? 1 : -1;
+        const a0 = alongX ? f.x0 : f.z0, a1 = alongX ? f.x1 : f.z1;
+        f.sgn = sgn;
+        f.foot = sgn > 0 ? a0 : a1;
+        f.head = sgn > 0 ? a1 : a0;
+        f.mid = alongX ? (f.z0 + f.z1) / 2 : (f.x0 + f.x1) / 2;
+        f.w = alongX ? f.z1 - f.z0 : f.x1 - f.x0;
+        f.pt = (a, c) => (alongX ? [a, c] : [c, a]);
+        out.push(f);
+      }
+      return out;
+    }
+
+    // How architects mark the ways up and down on a plan. A stair: a line at every riser
+    // (the same 20 per storey the renderer cuts), dashed past the 1.2 m cut behind a break
+    // line, and a walking line from a dot at the foot to an arrow, marked UP; on the floor
+    // above, the flight seen down its stairwell, marked DN from the head. A floor opening: an
+    // X across it. A chute: an arrow down its slope. A ladder: rails and a rung, UP or DN.
+    // `below` is the storey underneath (or null), whose stairs and chutes show from above.
+    const CUT = 1.2;
+    function drawWays(g, s, pcx, cz, info, below) {
+      const R = A.STAIR_RISE, H = A.STOREY_H;
+      const label = (t, x, z) => {
+        g.save();
+        g.translate(x, z);
+        g.scale(0.1, 0.1);
+        g.font = '12px "Clark Hand", "Comic Sans MS", cursive';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        const w = g.measureText(t).width;
+        g.globalAlpha = 0.9;
+        g.fillStyle = PAPER;
+        g.fillRect(-w / 2 - 2, -7, w + 4, 14);
+        g.globalAlpha = 1;
+        g.fillStyle = INK;
+        g.fillText(t, 0, 1);
+        g.restore();
+      };
+      // The riser lines of a flight: each plane's contour at every multiple of R, clipped to
+      // its cell; keep(h) picks which.
+      const risers = (o, f, keep) => {
+        const done = new Set();
+        for (const c of f.cells) {
+          const x = c % CS, z = (c / CS) | 0, f0 = o.fl[c], gx = o.flGx[c], gz = o.flGz[c];
+          let lo = Infinity, hi = -Infinity;
+          for (let k = 0; k < 4; k++) { const h = hAt(o, c, k & 1, k >> 1); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+          for (let k = Math.ceil(lo / R - 1e-6); k * R <= hi + 1e-6; k++) {
+            const h = k * R;
+            if (!keep(h)) continue;
+            const p = [];
+            const add = (u, v) => { if (u >= -1e-6 && u <= 1 + 1e-6 && v >= -1e-6 && v <= 1 + 1e-6 && !p.some((q) => Math.abs(q[0] - u) + Math.abs(q[1] - v) < 1e-4)) p.push([u, v]); };
+            if (gz) { add(0, (h - f0) / gz); add(1, (h - f0 - gx) / gz); }
+            if (gx) { add((h - f0) / gx, 0); add((h - f0 - gz) / gx, 1); }
+            if (p.length < 2) continue;
+            const key = [p[0][0] + x, p[0][1] + z, p[1][0] + x, p[1][1] + z].map((v) => Math.round(v * 20)).join(',');
+            if (done.has(key)) continue;
+            done.add(key);
+            g.moveTo(x + p[0][0], z + p[0][1]);
+            g.lineTo(x + p[1][0], z + p[1][1]);
+          }
+        }
+      };
+      // The walking line from a to b (along the flight), a dot at its start, an arrow at b.
+      const walk = (f, a, b) => {
+        const dir = Math.sign(b - a), [x0, z0] = f.pt(a, f.mid), [x1, z1] = f.pt(b, f.mid);
+        const [hx, hz] = f.pt(b - dir * 0.5, f.mid - 0.3), [kx, kz] = f.pt(b - dir * 0.5, f.mid + 0.3);
+        g.lineWidth = 0.09;
+        g.beginPath();
+        g.moveTo(x0, z0); g.lineTo(x1, z1);
+        g.moveTo(hx, hz); g.lineTo(x1, z1); g.lineTo(kx, kz);
+        g.stroke();
+        g.beginPath();
+        g.arc(x0, z0, 0.14, 0, Math.PI * 2);
+        g.fill();
+      };
+      g.save();
+      g.strokeStyle = INK;
+      g.fillStyle = INK;
+      g.lineCap = 'butt';
+      g.globalAlpha = 0.85;
+
+      // Stairs on this storey. A flight that reaches the next floor is marked UP; a flight
+      // down into a sunken room from this floor, DN from its head.
+      for (const f of flightsOf(info, A.STAIR)) {
+        const down = f.lo < -0.05 && f.hi <= 0.05;
+        const cut = !down && f.hi > CUT + 0.25;
+        g.lineWidth = 0.06;
+        g.beginPath();
+        risers(info, f, (h) => !cut || h <= CUT);
+        g.stroke();
+        if (cut) {
+          g.setLineDash([0.18, 0.16]);
+          g.globalAlpha = 0.5;
+          g.beginPath();
+          risers(info, f, (h) => h > CUT);
+          g.stroke();
+          g.setLineDash([]);
+          g.globalAlpha = 0.85;
+          // The break line: a diagonal across the flight where the cut passes, with its jog.
+          const len = Math.abs(f.head - f.foot), at = f.foot + f.sgn * len * (CUT - f.lo) / (f.hi - f.lo);
+          const c0 = f.mid - f.w / 2, c1 = f.mid + f.w / 2;
+          const P = (t, jog) => f.pt(at - 0.4 + 0.8 * t + jog, c0 + (c1 - c0) * t);
+          g.lineWidth = 0.08;
+          g.beginPath();
+          g.moveTo(...P(0, 0)); g.lineTo(...P(0.42, 0)); g.lineTo(...P(0.47, 0.35));
+          g.lineTo(...P(0.53, -0.35)); g.lineTo(...P(0.58, 0)); g.lineTo(...P(1, 0));
+          g.stroke();
+        }
+        if (down) {
+          walk(f, f.head - f.sgn * 0.3, f.foot + f.sgn * 0.35);
+          label('DN', ...f.pt(f.head + f.sgn * 0.8, f.mid));
+        } else {
+          walk(f, f.foot + f.sgn * 0.3, f.head - f.sgn * 0.35);
+          label('UP', ...f.pt(f.foot - f.sgn * 0.8, f.mid));
+        }
+      }
+
+      // From above: the storey below's stairs and chutes, down through this floor's openings.
+      const opening = (c) => (info.open ? info.open[c] & A.OPEN_DN : 0);
+      const shown = new Uint8Array(CS * CS);
+      if (below) {
+        for (const kind of [A.STAIR, A.CHUTE]) {
+          for (const f of flightsOf(below, kind)) {
+            if (f.hi < H - 0.35 || !f.cells.some(opening)) continue;
+            g.save();
+            g.beginPath();
+            for (const c of f.cells) if (opening(c)) { g.rect(c % CS, (c / CS) | 0, 1, 1); shown[c] = 1; }
+            g.clip();
+            if (kind === A.STAIR) {
+              g.lineWidth = 0.06;
+              g.beginPath();
+              risers(below, f, () => true);
+              g.stroke();
+            }
+            g.restore();
+            // Down from the high end: a stair's head, a chute's mouth.
+            const dir = -f.sgn;
+            walk(f, f.head + dir * 0.3, f.foot - dir * 0.35);
+            label('DN', ...f.pt(f.head - dir * 0.8, f.mid));
+          }
+        }
+      }
+
+      // Floor openings (open to the storey below) with nothing drawn in them: an X across
+      // each, and the slab edge where it meets the floor.
+      const done = new Uint8Array(CS * CS);
+      g.lineWidth = 0.05;
+      g.globalAlpha = 0.6;
+      for (let c0 = 0; c0 < CS * CS; c0++) {
+        if (done[c0] || !opening(c0) || shown[c0] || info.solid[c0] === 1) continue;
+        const cells = [], stack = [c0];
+        let x0 = CS, z0 = CS, x1 = 0, z1 = 0;
+        done[c0] = 1;
+        while (stack.length) {
+          const c = stack.pop(), x = c % CS, z = (c / CS) | 0;
+          cells.push(c);
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); z0 = Math.min(z0, z); z1 = Math.max(z1, z + 1);
+          for (const [nx, nz] of [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) {
+            if (nx < 0 || nz < 0 || nx >= CS || nz >= CS) continue;
+            const n = nz * CS + nx;
+            if (!done[n] && opening(n) && !shown[n] && info.solid[n] !== 1) { done[n] = 1; stack.push(n); }
+          }
+        }
+        g.save();
+        g.beginPath();
+        for (const c of cells) g.rect(c % CS, (c / CS) | 0, 1, 1);
+        g.clip();
+        g.beginPath();
+        g.moveTo(x0, z0); g.lineTo(x1, z1);
+        g.moveTo(x1, z0); g.lineTo(x0, z1);
+        g.stroke();
+        g.restore();
+      }
+      // The slab edge round every opening, where it meets floor (walls draw themselves).
+      const edge = (c, n) => opening(c) && info.solid[c] !== 1 && n >= 0 && !opening(n) && info.solid[n] !== 1;
+      g.lineWidth = 0.08;
+      g.globalAlpha = 0.75;
+      g.beginPath();
+      for (let c = 0; c < CS * CS; c++) {
+        const x = c % CS, z = (c / CS) | 0;
+        if (edge(c, x > 0 ? c - 1 : -1)) { g.moveTo(x, z); g.lineTo(x, z + 1); }
+        if (edge(c, x < CS - 1 ? c + 1 : -1)) { g.moveTo(x + 1, z); g.lineTo(x + 1, z + 1); }
+        if (edge(c, z > 0 ? c - CS : -1)) { g.moveTo(x, z); g.lineTo(x + 1, z); }
+        if (edge(c, z < CS - 1 ? c + CS : -1)) { g.moveTo(x, z + 1); g.lineTo(x + 1, z + 1); }
+      }
+      g.stroke();
+      g.globalAlpha = 0.85;
+
+      // A fixed ladder: its two rails standing off the wall and a rung, UP at its foot and DN
+      // on the floor it climbs to. (x, z) is the wall's face; (nx, nz) points into the wall.
+      const con = A.connectorAt(pcx + s * A.STOREY_SPAN, cz, L.seed());
+      const lad = con && con.ladder;
+      if (lad) {
+        const { x, z, nx, nz } = lad, px = -nz, pz = nx;
+        g.lineWidth = 0.08;
+        g.beginPath();
+        for (const k of [-0.24, 0.24]) { g.moveTo(x + px * k - nx * 0.24, z + pz * k - nz * 0.24); g.lineTo(x + px * k, z + pz * k); }
+        g.moveTo(x - px * 0.24 - nx * 0.18, z - pz * 0.24 - nz * 0.18); g.lineTo(x + px * 0.24 - nx * 0.18, z + pz * 0.24 - nz * 0.18);
+        g.stroke();
+        if (lad.bottomStorey === s) label('UP', x - nx * 0.9, z - nz * 0.9);
+        else label('DN', x + nx * 1.3, z + nz * 1.3);
+      }
+      g.restore();
     }
 
     // A plan that has settled: the classical core and its ring always, a deep chunk once it
@@ -156,13 +397,15 @@
 
     // The sheet of chunk (pcx, cz) on storey s: drawn on first sight, redrawn if its plan
     // re-collapsed (the cells seen stay seen) or a neighbour's plan settled or changed, since
-    // the outline along the shared edge depends on both.
+    // the outline along the shared edge depends on both, as do the stairs seen from above on
+    // the storey below.
     function sheetAt(s, pcx, cz) {
       const key = s + ':' + pcx + ':' + cz;
       const info = L.chunkInfo(pcx + s * A.STOREY_SPAN, cz);
       const hash = planHash(info);
-      const nb = { n: settled(s, pcx, cz - 1), s: settled(s, pcx, cz + 1), w: settled(s, pcx - 1, cz), e: settled(s, pcx + 1, cz) };
-      const near = planHash(nb.n) + planHash(nb.s) + planHash(nb.w) + planHash(nb.e);
+      const nb = { n: settled(s, pcx, cz - 1), s: settled(s, pcx, cz + 1), w: settled(s, pcx - 1, cz), e: settled(s, pcx + 1, cz),
+        below: settled(s - 1, pcx, cz) };
+      const near = planHash(nb.n) + planHash(nb.s) + planHash(nb.w) + planHash(nb.e) + planHash(nb.below);
       const old = sheets.get(key);
       if (old && old.hash === hash && old.near === near && old.dpr === dpr) return old;
       // A new plan leaves the old one as a ghost; new neighbours or a new pixel ratio only
@@ -418,7 +661,14 @@
     }
 
     // The font may arrive after the first sheet; redraw with Clark's letters then.
-    if (document.fonts && document.fonts.load) document.fonts.load('15px "Clark Hand"').then(() => { lastKey = ''; if (state.roam && on) syncSketch(true); }, () => {});
+    // The chunks' UP and DN are inked into their sheets, so those are redrawn too.
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('15px "Clark Hand"').then(() => {
+        for (const sh of sheets.values()) sh.dpr = 0;
+        lastKey = '';
+        if (state.roam && on) syncSketch(true);
+      }, () => {});
+    }
 
     Object.assign(S, { sketchOn: () => on, setSketch, toggleSketch, syncSketch, showSketch, resetSketch,
       wholeMapOn: () => whole, setWholeMap });

@@ -63,7 +63,7 @@ window.Level0 = (function () {
       return { solid: ch.solid, lamp: ch.lamp, vari: ch.vari, tint: ch.tint, ce: ch.ce,
         kind: ch.kind || (ch.core ? 'core' : ''), mood: ch.mood, fl: ch.fl, flGx: ch.flGx, flGz: ch.flGz,
         ceGx: ch.ceGx, ceGz: ch.ceGz, segN: ch.segN, seg: ch.seg, segLean: ch.segLean,
-        boundedN: ch.boundedN || null, quantum: ch.quantum || null, baked: ch.baked, props: ch.props || null };
+        boundedN: ch.boundedN || null, quantum: ch.quantum || null, baked: ch.baked, props: ch.props || null, open: ch.open };
     },
     renderPixels: (t, e, M, y0, y1, kf, lens) => renderPixels(t, e, M, y0, y1, kf, lens),
     probeRay,
