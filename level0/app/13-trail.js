@@ -1,11 +1,11 @@
-/* The trail you walk, and chalk arrows on the carpet. While you walk, a point of the trail
-   drops every STEP metres of floor. Two separate settings use it: the trail on the sketch map
-   (on by default) and chalk (B, on by default), which draws an arrow the way you were going on
-   the carpet cell under the point, one arrow a cell. The arrows are part of the floor the
-   renderer draws (render/04-window.js keeps them, 10-raycaster.js shades them), so walls hide
-   them and the room's light and haze fall on them. The building re-collapses out of sight; a
-   point whose floor moved or turned to wall is gone ("eaten"), its arrow with it, and the
-   sketch map marks where it was. */
+/* The trail you walk, and breadcrumbs on the carpet (Hansel and Gretel). While you walk, a
+   point of the trail drops every STEP metres of floor. Two separate settings use it: the trail
+   on the sketch map (on by default) and breadcrumbs (B, on by default), a little heap of torn
+   bread on the carpet cell under each point, one heap a cell. The crumbs are part of the floor
+   the renderer draws (render/04-window.js keeps them, 10-raycaster.js shades them), so walls
+   hide them and the room's light and haze fall on them. The building re-collapses out of
+   sight; a point whose floor moved or turned to wall is gone ("eaten"), its crumbs with it,
+   and the sketch map marks where it was. */
 'use strict';
 (function (win) {
   function install(S) {
@@ -16,14 +16,14 @@
     const STEP = 1.5;         // metres walked between points
     const MAX_POINTS = 240;   // the oldest is swept when the bag is full
 
-    const trail = [];         // { x, z, y, chalk } in walking order
+    const trail = [];         // { x, z, y, crumbs } in walking order
     const eaten = [];         // { x, z, y } where a point vanished, for the sketch map
-    let chalkOn = true, mapOn = true, lastX = NaN, lastZ = NaN, fromX = NaN, fromZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
+    let crumbsOn = true, mapOn = true, lastX = NaN, lastZ = NaN, walked = 0, checkAt = 0, toldEaten = false;
     try {
-      chalkOn = localStorage.getItem('level0-chalk') !== 'off';
+      crumbsOn = localStorage.getItem('level0-crumbs') !== 'off';
       mapOn = localStorage.getItem('level0-trail') !== 'off';
     } catch (e) { /* private mode */ }
-    L.showChalk(chalkOn);
+    L.showCrumbs(crumbsOn);
 
     // A redrawn still, so a change shows without walking.
     function redraw() {
@@ -33,15 +33,12 @@
     }
 
     function drop(x, z, y) {
-      const p = { x, z, y, chalk: false };
-      const dx = x - fromX, dz = z - fromZ;
-      if (chalkOn && Math.hypot(dx, dz) > 0.3) p.chalk = L.chalkMark(x, z, y, dx, dz);
-      fromX = x; fromZ = z;
+      const p = { x, z, y, crumbs: crumbsOn && L.crumbMark(x, z, y) };
       trail.push(p);
       if (trail.length > MAX_POINTS) forget(trail.shift());
     }
 
-    function forget(p) { if (p.chalk) L.chalkErase(p.x, p.z, p.y); }
+    function forget(p) { if (p.crumbs) L.crumbErase(p.x, p.z, p.y); }
 
     // A point is eaten when its floor is no longer where it was dropped.
     function stillThere(p) {
@@ -61,40 +58,38 @@
       const r = state.roam;
       if (!r) return;
       const feet = r.ey - r.eyeH;
-      if ((chalkOn || mapOn) && !state.noclip && !r.air && !r.climb && !r.intro) {
-        if (Number.isNaN(lastX)) { lastX = fromX = r.x; lastZ = fromZ = r.z; }
+      if ((crumbsOn || mapOn) && !state.noclip && !r.air && !r.climb && !r.intro) {
+        if (Number.isNaN(lastX)) { lastX = r.x; lastZ = r.z; }
         walked += Math.hypot(r.x - lastX, r.z - lastZ);
         if (walked >= STEP) { walked = 0; drop(r.x, r.z, feet); }
-      } else {
-        fromX = r.x; fromZ = r.z;
       }
       lastX = r.x; lastZ = r.z;
       // Look at a few points a frame (and only ones the loaded window can answer for).
-      let chalked = 0;
+      let crumbed = 0;
       for (let n = 0; n < 6 && trail.length; n++) {
         checkAt = (checkAt + 1) % trail.length;
         const p = trail[checkAt];
         if (Math.abs(p.x - r.x) > 30 || Math.abs(p.z - r.z) > 30 || stillThere(p)) continue;
-        if (p.chalk) chalked++;
+        if (p.crumbs) crumbed++;
         eat(p, checkAt);
       }
-      if (chalked && chalkOn && !toldEaten) {
+      if (crumbed && crumbsOn && !toldEaten) {
         toldEaten = true;
-        notice('Someone rubbed out the chalk.');
+        notice('Something ate the crumbs.');
       }
       syncSketch();
     }
 
-    function setChalk(want) {
-      chalkOn = !!want;
+    function setCrumbs(want) {
+      crumbsOn = !!want;
       walked = 0;
-      try { localStorage.setItem('level0-chalk', chalkOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
-      L.showChalk(chalkOn);
-      notice(chalkOn ? 'Chalking arrows on the carpet as you walk.' : 'Chalk back in your pocket.');
+      try { localStorage.setItem('level0-crumbs', crumbsOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
+      L.showCrumbs(crumbsOn);
+      notice(crumbsOn ? 'Dropping breadcrumbs as you walk.' : 'Keeping the crumbs in your pocket.');
       redraw();
       syncSettings();
     }
-    const toggleChalk = () => setChalk(!chalkOn);
+    const toggleCrumbs = () => setCrumbs(!crumbsOn);
 
     function setTrail(want) {
       mapOn = !!want;
@@ -108,21 +103,21 @@
       trail.length = 0;
       eaten.length = 0;
       walked = 0;
-      L.chalkClear();
+      L.crumbClear();
       redraw();
       syncSketch(true);
     }
 
-    // A different building (seed): the trail, the chalk and the sketch start over.
+    // A different building (seed): the trail, the crumbs and the sketch start over.
     function resetTrail() {
       clearTrail();
-      lastX = lastZ = fromX = fromZ = NaN;
+      lastX = lastZ = NaN;
       toldEaten = false;
       S.resetSketch();
     }
 
     Object.assign(S, {
-      trail, eaten, chalkOn: () => chalkOn, setChalk, toggleChalk, trailOn: () => mapOn, setTrail,
+      trail, eaten, crumbsOn: () => crumbsOn, setCrumbs, toggleCrumbs, trailOn: () => mapOn, setTrail,
       clearTrail, syncTrail, resetTrail,
     });
     return function link() { ({ notice, syncSketch, syncSettings, scheduleStill, requestFrame } = S); };

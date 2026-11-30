@@ -10,7 +10,7 @@
       layout, stopScroll, look, cam, shot, gait, gaitIn, roamFx, shown, requestFrame,
       scheduleStill, dismissNotice, notice, stepStill, setAuto, resetShotCss, setMode,
     } = S;
-    let toggleChalk, toggleSketch, syncSettings, showSketch, syncPhone;
+    let toggleCrumbs, toggleSketch, syncSettings, showSketch, syncPhone;
 
     const hashN = (a, b, c) => {
       let h = (a * 374761393 + b * 668265263 + c * 2246822519) >>> 0;
@@ -469,7 +469,7 @@
           ? 'Left thumb walks, push past the ring to hurry, hold it far forward to auto-run · drag the right side or Jump/Crouch to look · Tour to leave.'
           : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for lab HUD · M to mute · V for VHS · Esc for tour.';
         const toolsHint = touchUi ? ' Tap the map to unfold it · HUD has the settings: look speed, tilt to look, noclip.'
-          : ' B chalks arrows on the carpet · P shows the sketch map · N for noclip · H for settings.';
+          : ' B drops breadcrumbs · P shows the sketch map · N for noclip · H for settings.';
         const text = movementHint + toolsHint;
         // Announced through the status region, shown as a caption until the first step.
         clearTimeout(notice.t);
@@ -567,7 +567,7 @@
           else if (e.code === 'KeyM') toggleMute();
           else if (e.code === 'KeyV') setVhs(!state.vhs);
           else if (e.code === 'KeyN') setNoclip(!state.noclip);
-          else if (e.code === 'KeyB') toggleChalk();
+          else if (e.code === 'KeyB') toggleCrumbs();
           else toggleSketch();
           return;
         }
@@ -791,7 +791,7 @@
       keyStep, turn, startRoam, buildGrain, exitRoam, roamTo, setVhs, setNoclip, aim, buzz,
     });
     return function link() {
-      ({ toggleChalk, toggleSketch, syncSettings, showSketch, syncPhone } = S);
+      ({ toggleCrumbs, toggleSketch, syncSettings, showSketch, syncPhone } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['09-roam'] = install;

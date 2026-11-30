@@ -54,7 +54,7 @@
 │   │   ├── 10-input.js — tour input, visibility, resize and motion preferences
 │   │   ├── 11-bench.js — benchmark instrumentation and test hook
 │   │   ├── 12-settings.js — free-roam settings in the lab HUD (quality, view distance, VHS, animations, noclip)
-│   │   ├── 13-trail.js — the walked trail, chalk arrows on the carpet, and the points that get eaten
+│   │   ├── 13-trail.js — the walked trail, breadcrumbs on the carpet, and the ones that get eaten
 │   │   ├── 14-sketch.js — Clark's pencil sketch map of the rooms you have walked
 │   │   ├── 15-phone.js — phone comforts in free roam: full screen, screen kept awake, tilt to look
 │   │   └── world.js — installs layers and starts the page driver

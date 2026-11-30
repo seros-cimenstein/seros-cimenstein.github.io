@@ -136,7 +136,7 @@
     const seedBtn = $('seed-new');
     function syncSeed() {
       seedOut.textContent = String(L.seed());
-      // A new building: the trail, the chalk and the sketch belonged to the old one.
+      // A new building: the trail, the crumbs and the sketch belonged to the old one.
       resetTrail();
     }
     seedBtn.addEventListener('click', () => {

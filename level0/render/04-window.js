@@ -43,7 +43,9 @@
         mood: new Float32Array(WW * WW).fill(1),
         prop: new Array(WW * WW).fill(null),
         light: new Float32Array(WL * WL),
-        chalk: new Int8Array(WW * WW).fill(-1),
+        crumb: new Int8Array(WW * WW).fill(-1),
+        crumbU: new Float32Array(WW * WW),
+        crumbV: new Float32Array(WW * WW),
         floor: new Float32Array(WL * WL),
       };
     }
@@ -462,36 +464,44 @@
       if (!quiet) { pendingCentre = null; focus(cx * CS + 1, cz * CS + 1, s * STOREY_H + 1.6); }
     }
 
-    /* ---------- Chalk arrows the player draws on the carpet ---------- */
-    // Kept by world cell and storey, one arrow a cell, and copied into each layer's chalk array
-    // (a direction 0..CHALK_DIRS-1, -1 for none) only when the marks, the window or its storey
-    // change. The raycaster draws them into the floor, so walls, light and haze apply.
-    const CHALK_DIRS = 32;
-    const chalkMarks = new Map();   // 'x,z,s' -> { x, z, s, d }
-    let chalkShown = true, chalkVer = 0, chalkKey = '';
-    const chalkCell = (x, z, s) => Math.floor(x) + ',' + Math.floor(z) + ',' + s;
-    // Returns false when the cell already has an arrow.
-    function chalkMark(x, z, y, dx, dz) {
-      const s = storeyFromY(y), k = chalkCell(x, z, s);
-      if (chalkMarks.has(k)) return false;
-      const d = Math.round(Math.atan2(dz, dx) / (2 * Math.PI) * CHALK_DIRS) & (CHALK_DIRS - 1);
-      chalkMarks.set(k, { x: Math.floor(x), z: Math.floor(z), s, d });
-      chalkVer++;
+    /* ---------- Breadcrumbs dropped on the carpet ---------- */
+    // Kept by world cell and storey, one little heap a cell, and copied into each layer's crumb
+    // arrays (a heap shape 0..CRUMB_SHAPES-1 or -1 for none, and the heap's centre in the cell)
+    // only when the crumbs, the window or its storey change. The raycaster draws them into the
+    // floor, so walls hide them and the room's light and haze fall on them.
+    const CRUMB_SHAPES = 64;
+    const CRUMB_EDGE = 0.32;        // a heap's centre stays this far inside its cell's middle
+    const crumbHeaps = new Map();   // 'x,z,s' -> { x, z, s, k, u, v }
+    let crumbsShown = true, crumbVer = 0, crumbKey = '';
+    const crumbCell = (x, z, s) => Math.floor(x) + ',' + Math.floor(z) + ',' + s;
+    // Returns false when the cell already has a heap.
+    function crumbMark(x, z, y) {
+      const s = storeyFromY(y), key = crumbCell(x, z, s);
+      if (crumbHeaps.has(key)) return false;
+      const ix = Math.floor(x), iz = Math.floor(z);
+      const clampC = (a) => Math.max(-CRUMB_EDGE, Math.min(CRUMB_EDGE, a));
+      let h = Math.imul(Math.round(x * 97) | 0, 73856093) ^ Math.imul(Math.round(z * 97) | 0, 19349663);
+      h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+      const k = ((h ^ (h >>> 15)) >>> 0) % CRUMB_SHAPES;
+      crumbHeaps.set(key, { x: ix, z: iz, s, k, u: clampC(x - ix - 0.5), v: clampC(z - iz - 0.5) });
+      crumbVer++;
       return true;
     }
-    function chalkErase(x, z, y) { if (chalkMarks.delete(chalkCell(x, z, storeyFromY(y)))) chalkVer++; }
-    function chalkClear() { if (chalkMarks.size) { chalkMarks.clear(); chalkVer++; } }
-    function showChalk(on) { if (chalkShown !== !!on) { chalkShown = !!on; chalkVer++; } }
-    function syncChalk() {
-      const k = chalkVer + ',' + windowState.wVersion + ',' + windowState.ws + ',' + windowState.wox + ',' + windowState.woz;
-      if (k === chalkKey) return;
-      chalkKey = k;
-      for (const L of wLayers) L.chalk.fill(-1);
-      if (!chalkShown) return;
-      for (const m of chalkMarks.values()) {
+    function crumbErase(x, z, y) { if (crumbHeaps.delete(crumbCell(x, z, storeyFromY(y)))) crumbVer++; }
+    function crumbClear() { if (crumbHeaps.size) { crumbHeaps.clear(); crumbVer++; } }
+    function showCrumbs(on) { if (crumbsShown !== !!on) { crumbsShown = !!on; crumbVer++; } }
+    function syncCrumbs() {
+      const key = crumbVer + ',' + windowState.wVersion + ',' + windowState.ws + ',' + windowState.wox + ',' + windowState.woz;
+      if (key === crumbKey) return;
+      crumbKey = key;
+      for (const L of wLayers) L.crumb.fill(-1);
+      if (!crumbsShown) return;
+      for (const m of crumbHeaps.values()) {
         const L = layerForStorey(m.s);
         const lx = m.x - windowState.wox, lz = m.z - windowState.woz;
-        if (L && lx >= 0 && lz >= 0 && lx < WW && lz < WW) L.chalk[lz * WW + lx] = m.d;
+        if (!L || lx < 0 || lz < 0 || lx >= WW || lz >= WW) continue;
+        const c = lz * WW + lx;
+        L.crumb[c] = m.k; L.crumbU[c] = m.u; L.crumbV[c] = m.v;
       }
     }
 
@@ -499,7 +509,7 @@
       wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen,
       wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, inWindow, copyLight,
       winStats, focus, invalidate, invalidateBake, refreshChunk, refresh, bumpPlanVersion,
-      getPlanVersion, resetWindow, CHALK_DIRS, chalkMark, chalkErase, chalkClear, showChalk, syncChalk });
+      getPlanVersion, resetWindow, CRUMB_SHAPES, crumbMark, crumbErase, crumbClear, showCrumbs, syncCrumbs });
     return function link() { ({ windowFlags, provisional, planBakes } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['04-window'] = install;

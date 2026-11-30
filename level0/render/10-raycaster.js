@@ -7,7 +7,7 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, WALL, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CHALK_DIRS, syncChalk } = S;
+      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CRUMB_SHAPES, syncCrumbs } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
     // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
@@ -113,36 +113,79 @@
       };
     }
 
-    // A chalk arrow drawn by hand across the middle of its cell, pointing the way you walked:
-    // a 0.6 m shaft and two head strokes, each about 4 cm wide. (u, v) are along and across the
-    // arrow; aa is the pixel's footprint on the floor, so far strokes fade instead of aliasing,
-    // and close up the chalk is grainy where it skipped over the pile.
-    const CHALK_C = new Float32Array(CHALK_DIRS), CHALK_S = new Float32Array(CHALK_DIRS);
-    for (let i = 0; i < CHALK_DIRS; i++) { CHALK_C[i] = Math.cos(i / CHALK_DIRS * 2 * Math.PI); CHALK_S[i] = Math.sin(i / CHALK_DIRS * 2 * Math.PI); }
-    function strokeDist(u, v, au, av, bu, bv) {
-      const pu = u - au, pv = v - av, qu = bu - au, qv = bv - av;
-      let h = (pu * qu + pv * qv) / (qu * qu + qv * qv);
-      if (h < 0) h = 0; else if (h > 1) h = 1;
-      return Math.hypot(pu - qu * h, pv - qv * h);
+    // Breadcrumbs: each heap is 3 to 5 torn bits of bread, 2 to 7 cm across, within 11 cm of the
+    // heap's centre. A bit is a lumpy disc (two sine lobes on its radius), pale crumb inside a
+    // golden crust rim, lit from above-left like a little dome, with a soft contact shadow on the
+    // carpet away from the light. aa is the pixel's footprint on the floor: far bits fade to
+    // their mean instead of aliasing, and close up the crumb shows its airy holes.
+    // Shapes per heap: [du, dv, r, phase1, phase2, crust] x CRUMB_BITS, -1 r for no bit.
+    const CRUMB_BITS = 7, CB = 6;
+    const crumbShape = new Float32Array(CRUMB_SHAPES * CRUMB_BITS * CB);
+    {
+      let s = 0x2f6b1c3d;
+      const rnd = () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d); s = Math.imul(s ^ (s >>> 12), 0x297a2d39); return ((s ^ (s >>> 15)) >>> 0) / 4294967296; };
+      for (let k = 0; k < CRUMB_SHAPES; k++) {
+        const n = 4 + Math.floor(rnd() * 4);
+        for (let i = 0; i < CRUMB_BITS; i++) {
+          const o = (k * CRUMB_BITS + i) * CB;
+          if (i >= n) { crumbShape[o + 2] = -1; continue; }
+          const a = rnd() * 2 * Math.PI, d = i === 0 ? 0 : 0.04 + rnd() * 0.07;
+          crumbShape[o] = Math.cos(a) * d; crumbShape[o + 1] = Math.sin(a) * d;
+          crumbShape[o + 2] = i === 0 ? 0.028 + rnd() * 0.012 : i < 3 ? 0.014 + rnd() * 0.01 : 0.006 + rnd() * 0.006;
+          crumbShape[o + 3] = rnd() * 6.283; crumbShape[o + 4] = rnd() * 6.283;
+          crumbShape[o + 5] = rnd() < 0.3 ? 0.85 : 0.1 * rnd();
+        }
+      }
     }
-    function chalkAt(ox, oz, d, wx, wz, aa) {
-      const c = CHALK_C[d], s = CHALK_S[d];
-      const u = ox * c + oz * s, v = oz * c - ox * s;
-      // The hand wobbles a little along the shaft.
-      const vw = v - 0.012 * Math.sin(u * 9 + d);
-      const dist = Math.min(strokeDist(u, vw, -0.3, 0, 0.3, 0),
-        strokeDist(u, v, 0.31, 0, 0.12, 0.16), strokeDist(u, v, 0.31, 0, 0.12, -0.16));
-      const w = 0.02;
-      if (aa < 0.002) aa = 0.002;
-      if (dist > w + aa) return 0;
-      let k = (w - dist) / aa + 0.5;
-      if (k > 1) k = 1;
-      if (aa > 2 * w) k *= 2 * w / aa;
-      let h = Math.imul((wx * 160) | 0, 73856093) ^ Math.imul((wz * 160) | 0, 19349663);
-      h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
-      const grain = ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-      const g = aa < 0.012 ? 0.35 + 0.65 * grain : 0.75;
-      return k * g * 0.8;
+    // Toward the light, in floor (u, v): bits are brighter on this side, shadows fall the other way.
+    const LIGHT_U = -0.6, LIGHT_V = -0.8;
+    // Results of crumbAt: cover (0..1), colour, and the shadow multiplier for the carpet.
+    let crK = 0, crR = 0, crG = 0, crB = 0, crS = 1;
+    function crumbAt(u, v, k, wx, wz, aa) {
+      crK = 0; crS = 1;
+      if (aa < 0.0015) aa = 0.0015;
+      for (let i = 0; i < CRUMB_BITS; i++) {
+        const o = (k * CRUMB_BITS + i) * CB, r0 = crumbShape[o + 2];
+        if (r0 < 0) break;
+        const du = u - crumbShape[o], dv = v - crumbShape[o + 1];
+        // Shadow first: the same bit nudged away from the light, a little wider.
+        const su = du + LIGHT_U * r0 * 0.5, sv = dv + LIGHT_V * r0 * 0.5;
+        const sd = Math.hypot(su, sv) - r0 * 1.2;
+        if (sd < aa) {
+          const sk = Math.min(1, Math.max(0, 0.5 - sd / (r0 * 0.7 + aa)));
+          const fade = aa > r0 ? r0 / aa : 1;
+          const m = 1 - 0.6 * sk * fade;
+          if (m < crS) crS = m;
+        }
+        const d = Math.hypot(du, dv);
+        if (d > r0 * 1.4 + aa) continue;
+        const th = Math.atan2(dv, du);
+        const r = r0 * (1 + 0.2 * Math.sin(3 * th + crumbShape[o + 3]) + 0.1 * Math.sin(2 * th + crumbShape[o + 4]));
+        let c = (r - d) / aa + 0.5;
+        if (c <= 0) continue;
+        if (c > 1) c = 1;
+        if (aa > 2 * r0) c *= 2 * r0 / aa;
+        // Crumb inside, crust at the rim (and all over the crust-side bits).
+        const t = d / r, crust = Math.max(crumbShape[o + 5], t > 0.62 ? (t - 0.62) / 0.38 : 0);
+        let cr = 0.97 + (0.5 - 0.97) * crust, cg = 0.89 + (0.27 - 0.89) * crust, cb = 0.7 + (0.08 - 0.7) * crust;
+        // A dome lit from above the light side.
+        const lightSide = (du * LIGHT_U + dv * LIGHT_V) / r;
+        let sh = 1.12 - 0.4 * t * t + 0.28 * lightSide * t;
+        if (aa < 0.004) {
+          // Airy holes in the crumb, seen only close up.
+          let h = Math.imul((wx * 700) | 0, 73856093) ^ Math.imul((wz * 700) | 0, 19349663);
+          h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+          const g = ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+          if (g < 0.18 * (1 - crust)) sh *= 0.78;
+        }
+        cr *= sh; cg *= sh; cb *= sh;
+        // The first bit that covers the pixel wins; later bits only fill what it left.
+        const take = c * (1 - crK);
+        crR = (crR * crK + cr * take) / (crK + take); crG = (crG * crK + cg * take) / (crK + take); crB = (crB * crK + cb * take) / (crK + take);
+        crK += take;
+        if (crK > 0.995) break;
+      }
+      return crK;
     }
 
     // One shading routine for both paths. Writes the final colour of pixel p.
@@ -160,7 +203,7 @@
         const foot = dist * invF; // metres covered by one pixel
         const hx = ex + dx * t, hz = ez + dz * t;
         const tn = wHasTint ? tintAt(hx, hz) : null;
-        let tex = null, idx = 0, mean = null, detail = 0, lit, chalk = 0;
+        let tex = null, idx = 0, mean = null, detail = 0, lit, crumb = 0;
         if (hit === 3) {
           // The default 0..2.6 wall is the v18 arithmetic, unchanged, so flat windows keep
           // their cost; a floor or ceiling span uses the face-relative branch.
@@ -215,10 +258,11 @@
               if (frac < 0.16 && !atFoot) lit *= 0.74 + 0.26 * (frac / 0.16);
               else if (frac > 0.84) lit *= 0.80 + 0.20 * ((1 - frac) / 0.16);
             }
-            const ck = cell >= 0 ? activeLayer.chalk[cell] : -1;
+            const ck = cell >= 0 ? activeLayer.crumb[cell] : -1;
             if (ck >= 0) {
-              chalk = chalkAt(hx - ix - 0.5, hz - iz - 0.5, ck, hx + windowState.wox, hz + windowState.woz,
-                foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
+              crumb = crumbAt(hx - ix - 0.5 - activeLayer.crumbU[cell], hz - iz - 0.5 - activeLayer.crumbV[cell], ck,
+                hx + windowState.wox, hz + windowState.woz, foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
+              lit *= crS + (1 - crS) * crumb;
             }
             tex = CARPET.tex; mean = CARPET.mean;
             if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
@@ -319,9 +363,8 @@
             b *= 1.12;
           }
         }
-        // Chalk rubbed into the carpet: paler than anything else on the floor, then lit and hazed
-        // like the carpet under it.
-        if (chalk > 0) { r += (0.95 - r) * chalk; g += (0.93 - g) * chalk; b += (0.86 - b) * chalk; }
+        // Breadcrumbs lie on the carpet: their own colour, then lit and hazed like the carpet.
+        if (crumb > 0) { r += (crR - r) * crumb; g += (crG - g) * crumb; b += (crB - b) * crumb; }
         r *= lit * (tn ? tn[0] : LAMP_TINT[0]); g *= lit * (tn ? tn[1] : LAMP_TINT[1]); b *= lit * (tn ? tn[2] : LAMP_TINT[2]);
         let fi = (dist * FOG_RES) | 0; if (fi > FOG_N - 1) fi = FOG_N - 1;
         const fog = FOG_LUT[fi];
@@ -355,7 +398,7 @@
     // the column cache does not depend on it.
     // Returns true if the column-coherent fast path was used.
     function render(target, eye, M, y0, y1, kf, lens = 0) {
-      syncChalk();
+      syncCrumbs();
       const fast = Math.abs(M[1]) < 1e-12 && Math.abs(M[3]) < 1e-12 && Math.abs(M[5]) < 1e-12 && Math.abs(M[7]) < 1e-12;
       if (fast) renderColumns(target, eye, M, y0, y1, kf, lens); else renderPixels(target, eye, M, y0, y1, kf, lens);
       return fast;
@@ -483,7 +526,7 @@
       renderSpanColumns(T, eye, M, y0, y1, kf, lens);
     }
     function renderPixels(T, eye, M, y0, y1, kf, lens = 0) {
-      syncChalk();
+      syncCrumbs();
       activeLayer = wLayers[CENTER_LI];
       if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) return renderFlatPixels(T, eye, M, y0, y1, kf, lens);
       renderVolumePixels(T, eye, M, y0, y1, kf, lens);
