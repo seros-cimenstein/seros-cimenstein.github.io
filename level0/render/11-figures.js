@@ -15,14 +15,14 @@
     const { WW, CENTER_LI, wLayers, windowState, sampleMap, TONE, TINT_LUT, FOG_RES, FOG_N, FOG_LUT } = S;
     const FIG_MAX = 4, PRIM_MAX = 64, PS = 20, STRIDE = 9;
     const SKIN = 0, HEAD = 1, HAIR = 2, SHIRT = 3, TROUSERS = 4, SHOE = 5, SLEEVE = 6, TEE = 7, SCARF = 8;
-    const FUR = 9, FUR_HEAD = 10, APPLE = 11;
-    const MATS = 12;
+    const FUR = 9, FUR_HEAD = 10;
+    const MATS = 11;
     const K = 0.022;            // smooth union width for Seref, metres
-    const K_PUSH = 0.022;       // smooth union width for Pushistov's organic anatomy
+    const K_FUR = 0.024;        // smooth union width for the Sleeper's plush body
     const FUR_MAX = 0.029;      // max fur shell thickness over the inner core, metres
     const FIG = { n: 0 };       // bodies shown; the floor shading skips all of this at 0
 
-    // Precomputed 32x32x32 tileable 3D value noise table for fast per-pixel fur & blood.
+    // Precomputed 32x32x32 tileable 3D value noise table for fast per-pixel fur and wear.
     const N3 = 32, N3M = 31;
     const noiseLut = new Float32Array(N3 * N3 * N3);
     {
@@ -53,7 +53,7 @@
     for (let i = 0; i < FIG_MAX; i++) {
       figs.push({ on: false, n: 0, P: new Float64Array(PRIM_MAX * PS), frame: new Float64Array(12),
         box: new Float64Array(6), pal: new Float64Array(MATS * 3), glasses: false,
-        kind: 'seref', k: K, apple: new Float64Array(15) });
+        kind: 'seref', k: K });
     }
 
     // Shape slots: 0-2 a, 3-5 b, 6 r1, 7 r2, 8 material, 9-11 b - a, 12 |b - a|², 13 r1 - r2,
@@ -61,39 +61,14 @@
     function figureSet(id, body) {
       const F = figs[id];
       if (!F) return;
-      const isPush = body.kind === 'pushistov';
-      const kUnion = isPush ? K_PUSH : K;
-      const pad = isPush ? kUnion + FUR_MAX : kUnion;
+      const isFur = body.kind === 'sleeper';
+      const kUnion = isFur ? K_FUR : K;
+      const pad = isFur ? kUnion + FUR_MAX : kUnion;
       const srcN = Math.min(PRIM_MAX, body.n), src = body.prims, P = F.P, box = F.box;
       box[0] = box[1] = box[2] = Infinity; box[3] = box[4] = box[5] = -Infinity;
-      F.apple[14] = 0;
       let dst = 0;
       for (let i = 0; i < srcN; i++) {
         const s = i * STRIDE;
-        if (isPush && src[s + 8] === APPLE) {
-          // Store apple separately so it stays crisp and un-blended with the skull fur.
-          const ap = F.apple;
-          const ax = src[s], ay = src[s + 1], az = src[s + 2];
-          let ux = src[s + 3] - ax, uy = src[s + 4] - ay, uz = src[s + 5] - az;
-          const ul = Math.hypot(ux, uy, uz) || 1;
-          ux /= ul; uy /= ul; uz /= ul;
-          // Build orthonormal basis (right, up, forward) around apple up axis.
-          const fx = body.frame[9], fz = body.frame[11];
-          let rx = uy * fz - uz * 0, ry = uz * fx - ux * fz, rz = ux * 0 - uy * fx;
-          const rl = Math.hypot(rx, ry, rz) || 1;
-          rx /= rl; ry /= rl; rz /= rl;
-          const afx = ry * uz - rz * uy, afy = rz * ux - rx * uz, afz = rx * uy - ry * ux;
-          const R = src[s + 6];
-          ap[0] = ax; ap[1] = ay; ap[2] = az;
-          ap[3] = ux; ap[4] = uy; ap[5] = uz;
-          ap[6] = rx; ap[7] = ry; ap[8] = rz;
-          ap[9] = afx; ap[10] = afy; ap[11] = afz;
-          ap[12] = R; ap[13] = R + 0.020; ap[14] = 1;
-          const eb = R + 0.020;
-          box[0] = Math.min(box[0], ax - eb); box[1] = Math.min(box[1], ay - eb); box[2] = Math.min(box[2], az - eb);
-          box[3] = Math.max(box[3], ax + eb); box[4] = Math.max(box[4], ay + eb); box[5] = Math.max(box[5], az + eb);
-          continue;
-        }
         const k = dst * PS;
         dst++;
         for (let j = 0; j < 9; j++) P[k + j] = src[s + j];
@@ -104,14 +79,14 @@
         P[k + 16] = P[k] + bx / 2; P[k + 17] = P[k + 1] + by / 2; P[k + 18] = P[k + 2] + bz / 2;
         const r = Math.max(P[k + 6], P[k + 7]);
         P[k + 19] = Math.sqrt(l2) / 2 + r + pad;
-        const br = isPush ? r + FUR_MAX : r;
+        const br = isFur ? r + FUR_MAX : r;
         for (let a = 0; a < 3; a++) {
           box[a] = Math.min(box[a], P[k + a] - br, P[k + 3 + a] - br);
           box[3 + a] = Math.max(box[3 + a], P[k + a] + br, P[k + 3 + a] + br);
         }
       }
       F.n = dst;
-      F.kind = isPush ? 'pushistov' : 'seref';
+      F.kind = isFur ? 'sleeper' : 'seref';
       F.k = kUnion;
       F.frame.set(body.frame);
       for (let m = 0; m < MATS; m++) {
@@ -164,37 +139,6 @@
         d = (d < di ? d : di) - (h > 0 ? h * h * 0.25 / kUnion : 0);
       }
       return d;
-    }
-
-    let applePart = 0;
-    function appleSDF(ap, x, y, z) {
-      const qx = x - ap[0], qy = y - ap[1], qz = z - ap[2];
-      const lx = qx * ap[6] + qy * ap[7] + qz * ap[8];
-      const ly = qx * ap[3] + qy * ap[4] + qz * ap[5];
-      const lz = qx * ap[9] + qy * ap[10] + qz * ap[11];
-      const R = ap[12];
-      const r2d = Math.hypot(lx, lz);
-      let taper = 1 - 0.14 * (-ly / R);
-      if (taper < 0.84) taper = 0.84; else if (taper > 1.06) taper = 1.06;
-      const ay = ly * 1.12;
-      let dimple = 0;
-      if (ly > 0) dimple = 0.011 * Math.exp(-(r2d * r2d) / 0.00014);
-      else dimple = -0.0035 * Math.exp(-(r2d * r2d) / 0.00010);
-      const lobe = 0.0014 * Math.cos(5 * Math.atan2(lz, lx)) * Math.min(1, r2d / (R * 0.55));
-      const tx = lx / taper, tz = lz / taper;
-      const dBody = (Math.sqrt(tx * tx + (ay + dimple) * (ay + dimple) + tz * tz) - R - lobe) * 0.85;
-      // Short woody stem rising out of the top dimple.
-      const sy0 = R * 0.58;
-      const pax = lx, pay = ly - sy0, paz = lz;
-      const bax = 0.004, bay = R * 0.48, baz = -0.003;
-      const bb = bax * bax + bay * bay + baz * baz;
-      let h = (pax * bax + pay * bay + paz * baz) / bb;
-      if (h < 0) h = 0; else if (h > 1) h = 1;
-      const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h;
-      const dStem = Math.sqrt(dx * dx + dy * dy + dz * dz) - 0.0022;
-      if (dStem < dBody) { applePart = 1; return dStem; }
-      applePart = 0;
-      return dBody;
     }
 
     // Cheap value noise for cloth folds and hair strands.
@@ -583,92 +527,32 @@
       col[0] = r; col[1] = g; col[2] = b;
     }
 
-    // Blood saturation field [0..1] for Pushistov: soaked crown around the apple, asymmetric
-    // clumpy face/temple/nape drips, and gravity streaks onto neck and upper chest.
+    // Wear on the Sleeper's fur, in body coordinates: damp from the carpet soaked up from the feet
+    // in a ragged tide line (0..1), and a matted bald patch on his left shoulder (0..1).
     const ss01 = (a, b, v) => { const t = (v - a) / (b - a); return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); };
-    function wrapAngDiff(a, b) {
-      let d = a - b;
-      while (d > Math.PI) d -= 6.283185307;
-      while (d < -Math.PI) d += 6.283185307;
-      return d;
-    }
-    function bloodAt(fr, hx, hy, hz, bx, by, bz) {
-      if (by < 1.24) return 0;
-      const nLow = fnoise(hx * 24 + 2.1, hy * 20 + 1.4, hz * 24 + 4.7) - 0.5;
-      const nMid = fnoise(hx * 65 + 5.2, hy * 26 + 3.1, hz * 65 + 0.9) - 0.5;
-      const nFine = fnoise(hx * 190, hy * 58, hz * 190);
-      const ang = Math.atan2(hx, hz);
-      const wAng = ang + 0.34 * nLow + 0.16 * nMid;
-
-      // Ragged heavy crown soak around the lodged apple, asymmetric over forehead & sides.
-      const crownEdge = 0.036 + 0.022 * Math.sin(wAng * 2.0 + 1.3) + 0.018 * Math.cos(wAng * 3.0 - 0.2) + 0.052 * nLow + 0.026 * nMid;
-      let b = ss01(crownEdge - 0.020, crownEdge + 0.016, hy);
-      // Dark clotted wound pool near top of head.
-      const topSoak = ss01(0.056, 0.098, hy);
-      if (topSoak > 0) b = Math.min(1, b + topSoak * 0.55);
-
-      // Asymmetric soaked patches & drips (matching 2012-closeup.png: messy upper forehead/temple clot,
-      // cleaner lower white face/chin, and drips running onto neck/chest).
-      if (hy > -0.115 && hy < 0.085) {
-        const drip = (a0, w, yBot, str) => {
-          const da = wrapAngDiff(wAng, a0) / w;
-          const aMask = Math.exp(-da * da * 2.3);
-          const yMask = ss01(yBot - 0.018, yBot + 0.024, hy + nLow * 0.028);
-          return str * aMask * yMask;
-        };
-        let dMax = drip(-0.26, 0.32, -0.012, 0.95);      // off-center forehead/brow blood patch
-        dMax = Math.max(dMax, drip(-0.88, 0.52, -0.055, 0.96)); // left temple/cheek soak
-        dMax = Math.max(dMax, drip(0.92, 0.42, -0.048, 0.92));  // right temple/cheek soak
-        dMax = Math.max(dMax, drip(0.38, 0.18, -0.030, 0.84));  // smaller right-brow streak
-        dMax = Math.max(dMax, drip(-2.35, 0.54, -0.068, 0.90)); // back-left nape soak
-        dMax = Math.max(dMax, drip(2.45, 0.50, -0.058, 0.86));  // back-right nape soak
-        dMax *= 0.65 + 0.62 * nFine;
-        if (dMax > b) b = dMax;
+    let wearPatch = 0;
+    function wearAt(bx, by, bz) {
+      wearPatch = 0;
+      const nLow = fnoise(bx * 14 + 2.1, by * 9 + 1.4, bz * 14 + 4.7) - 0.5;
+      let damp = 0;
+      if (by < 0.46) {
+        const tide = 0.30 + 0.09 * nLow;
+        damp = 1 - ss01(tide - 0.16, tide + 0.02, by);
       }
-
-      // Organic neck & upper chest drips (deep crimson trails on throat/chest fur).
-      if (by < 1.545 && by > 1.275) {
-        const bxw = bx + nLow * 0.016 + nMid * 0.008;
-        if (bz > 0.002) {
-          const streak = (cx0, cw, yEnd, str) => {
-            const dx = (bxw - cx0) / cw;
-            const s = Math.exp(-dx * dx * 2.7) * ss01(yEnd - 0.014, yEnd + 0.022, by) * (1 - ss01(1.505, 1.545, by));
-            return str * s;
-          };
-          let cDrip = streak(-0.024, 0.010, 1.345, 0.88);
-          cDrip = Math.max(cDrip, streak(0.016, 0.009, 1.295, 0.84));
-          cDrip = Math.max(cDrip, streak(0.046, 0.010, 1.390, 0.76));
-          const d1 = Math.hypot((bx - 0.026) * 1.1, (by - 1.355) * 0.85);
-          if (d1 < 0.012) cDrip = Math.max(cDrip, (1 - ss01(0.004, 0.012, d1)) * 0.80);
-          cDrip *= 0.55 + 0.70 * nFine;
-          if (cDrip > b) b = cDrip;
-        } else if (bz < -0.012 && by > 1.39) {
-          const nDrip = Math.max(
-            Math.exp(-Math.pow((bxw + 0.028) / 0.014, 2) * 2.4),
-            Math.exp(-Math.pow((bxw - 0.024) / 0.013, 2) * 2.4) * 0.85
-          ) * ss01(1.395, 1.445, by) * (1 - ss01(1.515, 1.555, by)) * (0.58 + 0.65 * nFine);
-          if (nDrip > b) b = nDrip;
-        }
+      if (by > 1.36) {
+        const pdx = bx + 0.215, pdy = by - 1.460, pdz = bz + 0.030;
+        const pd = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz) + 0.022 * nLow;
+        wearPatch = 0.75 * (1 - ss01(0.034, 0.052, pd));
       }
-      return b < 0 ? 0 : b > 1 ? 1 : b;
+      return damp;
     }
 
-    // Trace one pixel for Pushistov: solid anatomical core + 3D volumetric fur shell + lodged apple.
-    function tracePushistov(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy) {
+    // Trace one pixel for the Sleeper: solid plush core inside a volumetric fur shell.
+    function traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy) {
       const out = T.px, depth = T.depth;
-      const P = F.P, fr = F.frame, ap = F.apple, hasApp = ap[14] > 0;
-      const fx = fr[3], fz = fr[5], hfx = fr[9], hfz = fr[11];
-      let appNear = false;
-      if (hasApp) {
-        const ocx = ap[0] - ex, ocy = ap[1] - ey, ocz = ap[2] - ez;
-        const tc = ocx * dx + ocy * dy + ocz * dz, R = ap[13];
-        const d2 = ocx * ocx + ocy * ocy + ocz * ocz - tc * tc;
-        if (d2 <= R * R) {
-          const sr = Math.sqrt(R * R - d2);
-          if (tc + sr >= t0 && tc - sr <= t1) appNear = true;
-        }
-      }
-      if (picked === 0 && !appNear) return;
+      const P = F.P, fr = F.frame;
+      const fx = fr[3], fz = fr[5];
+      if (picked === 0) return;
 
       let tStart = t1;
       for (let i = 0; i < picked; i++) {
@@ -678,275 +562,144 @@
         const sr = Math.sqrt(Math.max(0, R * R - (ocx * ocx + ocy * ocy + ocz * ocz - tc * tc)));
         if (tc - sr < tStart) tStart = tc - sr;
       }
-      if (appNear) {
-        const ocx = ap[0] - ex, ocy = ap[1] - ey, ocz = ap[2] - ez;
-        const tc = ocx * dx + ocy * dy + ocz * dz, R = ap[13];
-        const sr = Math.sqrt(Math.max(0, R * R - (ocx * ocx + ocy * ocy + ocz * ocz - tc * tc)));
-        if (tc - sr < tStart) tStart = tc - sr;
-      }
 
       let t = Math.max(t0, tStart, 0.02);
       const tol = 0.3 * invF;
-      let hitKind = 0; // 1 = fur envelope, 2 = apple
-      let minQ = Infinity, minT = 0, dEnvHit = 0;
+      let hit = false, minQ = Infinity, minT = 0, dEnvHit = 0;
       for (let s = 0; s < 42; s++) {
-        const pxw = ex + dx * t, pyw = ey + dy * t, pzw = ez + dz * t;
-        const dBody = picked > 0 ? fieldK(P, pxw, pyw, pzw, K_PUSH) - FUR_MAX : 1e9;
-        const dApp = appNear ? appleSDF(ap, pxw, pyw, pzw) : 1e9;
-        const d = dBody < dApp ? dBody : dApp;
-        if (d < 0.0004 + t * tol) {
-          hitKind = dApp < dBody ? 2 : 1;
-          dEnvHit = d;
-          break;
-        }
+        const d = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
+        if (d < 0.0004 + t * tol) { hit = true; dEnvHit = d; break; }
         const q = d / t;
         if (q < minQ) { minQ = q; minT = t; }
         t += d;
         if (t > t1) break;
       }
-
-      let appleAlpha = 1;
-      if (hitKind === 0) {
-        appleAlpha = 1 - minQ * f / 0.7;
-        if (appleAlpha <= 0.02) return;
+      if (!hit) {
+        // Grazing the outermost fur tips within a pixel: trace the shell from the closest pass.
+        if (1 - minQ * f / 0.7 <= 0.02) return;
         t = minT;
-        const pxw = ex + dx * t, pyw = ey + dy * t, pzw = ez + dz * t;
-        const dBody = picked > 0 ? fieldK(P, pxw, pyw, pzw, K_PUSH) - FUR_MAX : 1e9;
-        const dApp = appNear ? appleSDF(ap, pxw, pyw, pzw) : 1e9;
-        if (dApp <= dBody) {
-          hitKind = 2;
-          dEnvHit = dApp;
-        } else {
-          // Grazing the outermost fur tips within 1 pixel: trace shell from minT.
-          hitKind = 1;
-          dEnvHit = dBody;
-        }
+        dEnvHit = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
       }
 
-      // Accumulate volumetric fur if we entered the fur shell first, or shade apple directly.
-      let accR = 0, accG = 0, accB = 0, accA = 0;
-      let finalT = t, hitApple = (hitKind === 2);
+      let accR = 0, accG = 0, accB = 0, accA = 0, finalT = t;
+      const hx0 = ex + dx * t, hy0 = ey + dy * t, hz0 = ez + dz * t;
+      const dBody0 = dEnvHit + FUR_MAX;
+      const e = 0.0014 + t * 0.0007;
+      let nx = fieldK(P, hx0 + e, hy0, hz0, K_FUR) - dBody0;
+      let ny = fieldK(P, hx0, hy0 + e, hz0, K_FUR) - dBody0;
+      let nz = fieldK(P, hx0, hy0, hz0 + e, K_FUR) - dBody0;
+      const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
 
-      if (hitKind === 1) {
-        const hx0 = ex + dx * t, hy0 = ey + dy * t, hz0 = ez + dz * t;
-        const dBody0 = dEnvHit + FUR_MAX;
-        const e = 0.0014 + t * 0.0007;
-        let nx = fieldK(P, hx0 + e, hy0, hz0, K_PUSH) - dBody0;
-        let ny = fieldK(P, hx0, hy0 + e, hz0, K_PUSH) - dBody0;
-        let nz = fieldK(P, hx0, hy0, hz0 + e, K_PUSH) - dBody0;
-        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-        nx /= nl; ny /= nl; nz /= nl;
+      // Crease shade once at entry.
+      const o1 = fieldK(P, hx0 + nx * 0.042, hy0 + ny * 0.042, hz0 + nz * 0.042, K_FUR);
+      let ao = 1 - 7.5 * Math.max(0, 0.042 - o1);
+      if (ao < 0.34) ao = 0.34;
 
-        // Macro crease AO once at entry.
-        const o1 = fieldK(P, hx0 + nx * 0.042, hy0 + ny * 0.042, hz0 + nz * 0.042, K_PUSH);
-        let ao = 1 - 7.5 * Math.max(0, 0.042 - o1);
-        if (ao < 0.34) ao = 0.34;
+      // Room bake lighting once at entry (varies smoothly over metres).
+      const lx = hx0 - wox, lz = hz0 - woz;
+      const fl = sampleMap(L.floor, lx, lz), wl = sampleMap(L.light, lx, lz);
+      const gx = sampleMap(L.floor, lx + 0.35, lz) - sampleMap(L.floor, lx - 0.35, lz);
+      const gz = sampleMap(L.floor, lx, lz + 0.35) - sampleMap(L.floor, lx, lz - 0.35);
+      const gl = Math.sqrt(gx * gx + gz * gz);
+      const ldx = gl > 1e-6 ? gx / gl : 0, ldz = gl > 1e-6 ? gz / gl : 0;
+      const side = wl * (gl > 1e-6 ? 0.74 + 0.3 * Math.min(1, gl * 3) * (nx * ldx + nz * ldz) : 0.74);
+      const top = 0.1 + 0.95 * fl, under = 0.3 * fl;
+      let baseLit = ny >= 0 ? side + (top - side) * ny : side + (under - side) * -ny;
+      baseLit *= ao * (0.82 + 0.18 * Math.min(1, (hy0 - fr[1]) / 1.2));
 
-        // Room bake lighting once at entry (varies smoothly over metres).
-        const lx = hx0 - wox, lz = hz0 - woz;
-        const fl = sampleMap(L.floor, lx, lz), wl = sampleMap(L.light, lx, lz);
-        const gx = sampleMap(L.floor, lx + 0.35, lz) - sampleMap(L.floor, lx - 0.35, lz);
-        const gz = sampleMap(L.floor, lx, lz + 0.35) - sampleMap(L.floor, lx, lz - 0.35);
-        const gl = Math.sqrt(gx * gx + gz * gz);
-        const ldx = gl > 1e-6 ? gx / gl : 0, ldz = gl > 1e-6 ? gz / gl : 0;
-        const side = wl * (gl > 1e-6 ? 0.74 + 0.3 * Math.min(1, gl * 3) * (nx * ldx + nz * ldz) : 0.74);
-        const top = 0.1 + 0.95 * fl, under = 0.3 * fl;
-        let baseLit = ny >= 0 ? side + (top - side) * ny : side + (under - side) * -ny;
-        baseLit *= ao * (0.82 + 0.18 * Math.min(1, (hy0 - fr[1]) / 1.2));
+      const facing = Math.max(0, -(nx * dx + ny * dy + nz * dz));
+      const foot = t * invF;
+      const mip = Math.max(0, Math.min(1, 1 - foot * 75));
+      const bodyR = F.pal[FUR * 3], bodyG = F.pal[FUR * 3 + 1], bodyB = F.pal[FUR * 3 + 2];
 
-        const facing = Math.max(0, -(nx * dx + ny * dy + nz * dz));
-        const foot = t * invF;
-        const mip = Math.max(0, Math.min(1, 1 - foot * 75));
-        const bodyR = F.pal[FUR * 3], bodyG = F.pal[FUR * 3 + 1], bodyB = F.pal[FUR * 3 + 2];
+      // Body-local tangent normal for the hair's droop.
+      const lnx = nx * fz - nz * fx, lnz = nx * fx + nz * fz;
+      const grazing = facing < 0.36;
+      const steps = foot > 0.008 ? 3 : (grazing ? 7 : 4);
+      const pathEst = grazing ? 0.080 : Math.max(0.016, Math.min(0.080, dBody0 / Math.max(0.35, facing)));
+      const ds = pathEst / steps;
 
-        // Body-local tangent normal for directional hair droop.
-        const lnx = nx * fz - nz * fx, lnz = nx * fx + nz * fz;
-        const grazing = facing < 0.36;
-        const steps = foot > 0.008 ? 3 : (grazing ? 7 : 4);
-        const pathEst = grazing ? 0.080 : Math.max(0.016, Math.min(0.080, dBody0 / Math.max(0.35, facing)));
-        const ds = pathEst / steps;
+      // Wear once near mid-shell per pixel: it varies over centimetres, not across the fur depth.
+      let damp, patch, onHead, onMitt;
+      {
+        const bm = Math.min(pathEst * 0.45, Math.max(0, t1 - t));
+        const mx = hx0 + dx * bm, my = hy0 + dy * bm, mz = hz0 + dz * bm;
+        const mby = my - fr[1], mox = mx - fr[0], moz = mz - fr[2];
+        const mbx = mox * fz - moz * fx, mbz = mox * fx + moz * fz;
+        onHead = ss01(1.50, 1.56, mby);
+        onMitt = mby < 0.90 && Math.abs(mbx) > 0.19 ? 1 : 0;
+        damp = wearAt(mbx, mby, mbz);
+        patch = wearPatch;
+      }
+      // Damp fur darkens to a dingy yellow-grey and clumps; the bald patch is grey felt.
+      const wetK = damp * 0.70;
+      const tipR = bodyR + (0.62 - bodyR) * wetK, tipG = bodyG + (0.57 - bodyG) * wetK, tipB = bodyB + (0.44 - bodyB) * wetK;
+      const colR = tipR + (0.50 - tipR) * patch, colG = tipG + (0.49 - tipG) * patch, colB = tipB + (0.47 - tipB) * patch;
+      const furLen = (0.0230 - 0.0050 * onHead + 0.0025 * onMitt) * (1 - 0.30 * damp) * (1 - 0.72 * patch);
+      const stepOpacity = grazing ? 0.72 : 0.75;
 
-        // Evaluate blood saturation once near mid-shell per pixel (varies negligibly across fur depth).
-        const by0 = hy0 - fr[1];
-        let blood = 0;
-        let onHead = 0, onMitt = 0;
-        {
-          const bm = Math.min(pathEst * 0.45, Math.max(0, t1 - t));
-          const mx = hx0 + dx * bm, my = hy0 + dy * bm, mz = hz0 + dz * bm;
-          const mby = my - fr[1];
-          const mox = mx - fr[0], moz = mz - fr[2];
-          const mbx = mox * fz - moz * fx, mbz = mox * fx + moz * fz;
-          onHead = mby > 1.54 ? ss01(1.54, 1.60, mby) : 0;
-          onMitt = mby < 0.90 && Math.abs(mbx) > 0.19 ? 1 : 0;
-          if (mby > 1.24) {
-            const hox = mx - fr[6], hoz = mz - fr[8];
-            const hx = hox * hfz - hoz * hfx, hy = my - fr[7], hz = hox * hfx + hoz * hfz;
-            blood = bloodAt(fr, hx, hy, hz, mbx, mby, mbz);
-          }
+      let ts = t, dCur = dBody0;
+      for (let si = 0; si < steps; si++) {
+        const tm = ts + ds * 0.5;
+        if (tm > t1) break;
+        const x = ex + dx * tm, y = ey + dy * tm, z = ez + dz * tm;
+        if (grazing) {
+          dCur = fieldK(P, x, y, z, K_FUR);
+          if (si > 0 && dCur > FUR_MAX + 0.002) break;
+        } else {
+          dCur = dBody0 - (si + 0.5) * ds * facing;
         }
-        const furLen = (0.0260 - 0.0070 * onHead + 0.0025 * onMitt) * (1 - 0.24 * blood);
-        const stepOpacity = grazing ? 0.72 : 0.75;
 
-        let ts = t;
-        let dCur = dBody0;
+        if (dCur <= 0) {
+          // Reached the undercoat: fill what is left with the shaded root colour.
+          const rem = 1 - accA, lRoot = baseLit * 0.72;
+          accR += rem * colR * 0.66 * lRoot; accG += rem * colG * 0.66 * lRoot; accB += rem * colB * 0.68 * lRoot;
+          accA = 1;
+          finalT = tm;
+          break;
+        }
 
-        for (let si = 0; si < steps; si++) {
-          const tm = ts + ds * 0.5;
-          if (tm > t1) break;
-          const x = ex + dx * tm, y = ey + dy * tm, z = ez + dz * tm;
-          if (appNear && by0 > 1.64) {
-            const dA = appleSDF(ap, x, y, z);
-            if (dA <= 0.0006) {
-              hitApple = true;
-              finalT = tm;
-              break;
-            }
-          }
-          if (grazing) {
-            dCur = fieldK(P, x, y, z, K_PUSH);
-            if (si > 0 && dCur > FUR_MAX + 0.002) break;
-          } else {
-            dCur = dBody0 - (si + 0.5) * ds * facing;
-          }
-
-          // Body frame for 3D fur strand lookup.
+        if (dCur < furLen) {
+          const u = dCur / furLen;
+          // Body frame for the 3D strand lookup; strands droop softly with gravity.
           const ox = x - fr[0], oz = z - fr[2];
           const bx = ox * fz - oz * fx, by = y - fr[1], bz = ox * fx + oz * fz;
+          const wx = bx - lnx * 0.010 * u * u, wy = by + 0.015 * u * u, wz = bz - lnz * 0.010 * u * u;
+          const nFine = fnoise(wx * 300, wy * 102, wz * 300);
+          const nMid = fnoise(wx * 125 + 3.1, wy * 58 + 1.7, wz * 125 + 5.3);
+          const strand = (0.5 + (nFine - 0.5) * mip) * 0.45 + nMid * 0.55;
+          // Soft tuft shadow: plush, not grainy.
+          const nLit = fnoise(wx * 125 + 3.1 + ldx * 0.35, wy * 58 + 1.92, wz * 125 + 5.3 + ldz * 0.35);
+          const tuftShade = Math.max(0.82, Math.min(1.08, 0.95 + 0.34 * (nMid - nLit)));
 
-          if (dCur <= 0) {
-            // Reached solid undercoat: fill remaining opacity with shaded cool-white root coat.
-            const rem = 1 - accA;
-            let cr = bodyR * 0.62, cg = bodyG * 0.63, cb = bodyB * 0.66;
-            if (blood > 0) {
-              const b1 = ss01(0, 0.40, blood), b2 = ss01(0.45, 0.92, blood);
-              const br = 0.62 * (1 - b1) + 0.42 * b1 + (0.12 - 0.42) * b2;
-              const bg = 0.08 * (1 - b1) + 0.020 * b1 + (0.008 - 0.020) * b2;
-              const bb = 0.07 * (1 - b1) + 0.016 * b1 + (0.008 - 0.016) * b2;
-              cr += (br - cr) * blood; cg += (bg - cg) * blood; cb += (bb - cb) * blood;
-            }
-            const lRoot = baseLit * 0.72;
-            accR += rem * cr * lRoot; accG += rem * cg * lRoot; accB += rem * cb * lRoot;
-            accA = 1;
-            finalT = tm;
-            break;
+          // Wispy tips at the outer shell, dense plush below.
+          const tipBand = 0.10 + Math.min(0.22, foot * 26);
+          const tCenter = u * (0.86 - 0.12 * damp);
+          let rho = ss01(tCenter - tipBand, tCenter + tipBand, strand);
+          if (u < 0.22) rho = Math.max(rho, 1 - u / 0.22);
+          if (foot > 0.007) rho = Math.min(1, rho + (1 - rho) * Math.min(0.65, (foot - 0.007) * 65));
+
+          const stepA = rho * stepOpacity * (1 - accA);
+          if (stepA > 0.002) {
+            const depthAO = 0.66 + 0.36 * u;
+            const rim = (1 - damp * 0.6) * 0.10 * Math.pow(1 - facing, 1.8) * u * wl;
+            const lStep = baseLit * depthAO * tuftShade + rim;
+            accR += stepA * colR * lStep;
+            accG += stepA * colG * lStep;
+            accB += stepA * colB * lStep;
+            accA += stepA;
+            if (accA > 0.985) { accA = 1; finalT = tm; break; }
           }
-
-          if (dCur < furLen) {
-            const u = dCur / furLen;
-            // Deeper plush fur fibers stretched along hair shaft and drooping softly with gravity.
-            const wx = bx - lnx * 0.010 * u * u;
-            const wy = by + 0.015 * u * u;
-            const wz = bz - lnz * 0.010 * u * u;
-            const nFine = fnoise(wx * 300, wy * 102, wz * 300);
-            const nMid = fnoise(wx * 125 + 3.1, wy * 58 + 1.7, wz * 125 + 5.3);
-            const strand = (0.5 + (nFine - 0.5) * mip) * 0.60 + nMid * 0.40;
-
-            // Directional micro-shadow across fine tufts (rich plush texture without dark blotches).
-            const nLit = fnoise(wx * 125 + 3.1 + ldx * 0.35, wy * 58 + 1.92, wz * 125 + 5.3 + ldz * 0.35);
-            const tuftShade = Math.max(0.71, Math.min(1.13, 0.91 + 0.54 * (nMid - nLit)));
-
-            // Distinct wispy hair tips at outer shell, dense plush body below u=0.55.
-            const tipBand = 0.10 + Math.min(0.22, foot * 26);
-            const tCenter = u * (0.86 - 0.10 * blood);
-            let rho = ss01(tCenter - tipBand, tCenter + tipBand, strand);
-            if (u < 0.22) rho = Math.max(rho, 1 - u / 0.22);
-            if (foot > 0.007) rho = Math.min(1, rho + (1 - rho) * Math.min(0.65, (foot - 0.007) * 65));
-
-            const stepA = rho * stepOpacity * (1 - accA);
-            if (stepA > 0.002) {
-              let cr = bodyR, cg = bodyG, cb = bodyB;
-              if (blood > 0) {
-                const b1 = ss01(0, 0.40, blood), b2 = ss01(0.45, 0.92, blood);
-                const br = 0.70 * (1 - b1) + 0.50 * b1 + (0.14 - 0.50) * b2;
-                const bg = 0.12 * (1 - b1) + 0.024 * b1 + (0.009 - 0.024) * b2;
-                const bb = 0.10 * (1 - b1) + 0.018 * b1 + (0.009 - 0.018) * b2;
-                cr += (br - cr) * blood; cg += (bg - cg) * blood; cb += (bb - cb) * blood;
-              }
-              const depthAO = 0.60 + 0.42 * u;
-              const rim = (1 - blood * 0.80) * 0.09 * Math.pow(1 - facing, 1.8) * u * wl;
-              const lStep = baseLit * depthAO * tuftShade + rim;
-              accR += stepA * cr * lStep;
-              accG += stepA * cg * lStep;
-              accB += stepA * cb * lStep;
-              accA += stepA;
-              if (accA > 0.985) { accA = 1; finalT = tm; break; }
-            }
-          }
-          ts += ds;
         }
-      }
-
-      // If we hit the solid apple (either directly or behind outer wispy fur tips), shade it and composite behind accA.
-      if (hitApple && accA < 0.99) {
-        const hx = ex + dx * finalT, hy = ey + dy * finalT, hz = ez + dz * finalT;
-        const d0 = appleSDF(ap, hx, hy, hz);
-        const part = applePart;
-        const e = 0.0007 + finalT * 0.0004;
-        let nx = appleSDF(ap, hx + e, hy, hz) - d0;
-        let ny = appleSDF(ap, hx, hy + e, hz) - d0;
-        let nz = appleSDF(ap, hx, hy, hz + e) - d0;
-        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-        nx /= nl; ny /= nl; nz /= nl;
-        applePart = part;
-
-        const qx = hx - ap[0], qy = hy - ap[1], qz = hz - ap[2];
-        const lxx = qx * ap[6] + qy * ap[7] + qz * ap[8];
-        const lyy = qx * ap[3] + qy * ap[4] + qz * ap[5];
-        const lzz = qx * ap[9] + qy * ap[10] + qz * ap[11];
-
-        let ar, ag, ab;
-        if (part === 1) {
-          // Woody stem.
-          ar = 0.18; ag = 0.11; ab = 0.055;
-        } else {
-          // Mottled warm red-crimson & golden-amber apple skin with subtle vertical stripes.
-          const mottle = fnoise(lxx * 42 + 1.3, lyy * 32, lzz * 42 + 2.7);
-          const stripe = fnoise(Math.atan2(lzz, lxx) * 5.0, lyy * 18, 0.5);
-          const blush = ss01(-0.024, 0.024, lyy * 0.65 + lxx * 0.35 + (mottle - 0.5) * 0.036);
-          const gold = (1 - blush) * 0.55 + (1 - stripe) * 0.22;
-          ar = 0.84 + (0.94 - 0.84) * gold;
-          ag = 0.24 + (0.62 - 0.24) * gold;
-          ab = 0.18 + (0.28 - 0.18) * gold;
-          // Darken base rim where apple embeds into the bloody skull fur.
-          const rimBlood = ss01(-0.010, -0.026, lyy);
-          ar += (0.20 - ar) * rimBlood * 0.75;
-          ag += (0.015 - ag) * rimBlood * 0.75;
-          ab += (0.012 - ab) * rimBlood * 0.75;
-          // Subtle dimple shadow at stem pit.
-          const pit = Math.exp(-(lxx * lxx + lzz * lzz) / 0.00012) * ss01(0.012, 0.028, lyy);
-          ar *= 1 - 0.45 * pit; ag *= 1 - 0.45 * pit; ab *= 1 - 0.45 * pit;
-        }
-
-        const lx = hx - wox, lz = hz - woz;
-        const fl = sampleMap(L.floor, lx, lz), wl = sampleMap(L.light, lx, lz);
-        const gx = sampleMap(L.floor, lx + 0.35, lz) - sampleMap(L.floor, lx - 0.35, lz);
-        const gz = sampleMap(L.floor, lx, lz + 0.35) - sampleMap(L.floor, lx, lz - 0.35);
-        const gl = Math.sqrt(gx * gx + gz * gz);
-        const side = wl * (gl > 1e-6 ? 0.74 + 0.3 * Math.min(1, gl * 3) * (nx * gx + nz * gz) / gl : 0.74);
-        const top = 0.1 + 0.95 * fl, under = 0.3 * fl;
-        const lit = ny >= 0 ? side + (top - side) * ny : side + (under - side) * -ny;
-
-        // Waxy specular highlight on apple skin.
-        let spec = 0;
-        if (part === 0) {
-          const hx1 = -dx + (gl > 1e-6 ? gx / gl * 0.35 : 0), hy1 = -dy + 0.85, hz1 = -dz + (gl > 1e-6 ? gz / gl * 0.35 : 0);
-          const hl = Math.hypot(hx1, hy1, hz1) || 1;
-          const ndh = Math.max(0, (nx * hx1 + ny * hy1 + nz * hz1) / hl);
-          spec = Math.pow(ndh, 28) * 0.34 * fl;
-        }
-
-        const rem = (1 - accA) * appleAlpha;
-        accR += rem * (ar * lit + spec);
-        accG += rem * (ag * lit + spec * 0.92);
-        accB += rem * (ab * lit + spec * 0.82);
-        accA += rem;
+        ts += ds;
       }
 
       if (accA <= 0.02) return;
       const alpha = accA > 1 ? 1 : accA;
       const hx = ex + dx * finalT, hz = ez + dz * finalT;
-      const lx = hx - wox, lz = hz - woz;
-      const ix = Math.min(WW - 1, Math.max(0, Math.floor(lx))), iz = Math.min(WW - 1, Math.max(0, Math.floor(lz)));
+      const tlx = hx - wox, tlz = hz - woz;
+      const ix = Math.min(WW - 1, Math.max(0, Math.floor(tlx))), iz = Math.min(WW - 1, Math.max(0, Math.floor(tlz)));
       const tn = TINT_LUT[L.tint[iz * WW + ix]] || TINT_LUT[0];
       let r = accR / alpha * tn[0], g = accG / alpha * tn[1], b = accB / alpha * tn[2];
       let fo = (finalT * FOG_RES) | 0; if (fo >= FOG_N) fo = FOG_N - 1;
@@ -1025,8 +778,8 @@
           const bxr = sy * m3 + f * m6, byr = sy * m4 + f * m7, bzr = sy * m5 + f * m8;
           for (let px = qx0; px < qx1; px++) {
             const tc0 = px >> 3, cnt = tileN[tc0], base = tc0 * PRIM_MAX;
-            const isPush = F.kind === 'pushistov';
-            if (cnt === 0 && !(isPush && F.apple[14] > 0)) continue;
+            if (cnt === 0) continue;
+            const isFur = F.kind === 'sleeper';
             const sx = px + 0.5 - cx;
             let dx = bxr + sx * m0, dy = byr + sx * m1, dz = bzr + sx * m2;
             const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -1046,7 +799,7 @@
             // Keep a shape only if the ray passes its axis within its radius (plus the blend and
             // an edge pixel); march from the nearest kept shape's bounding sphere.
             let tStart = t1;
-            const reachPad = isPush ? K_PUSH + FUR_MAX : K;
+            const reachPad = isFur ? K_FUR + FUR_MAX : K;
             for (let i = 0; i < cnt; i++) {
               const k = tileL[base + i];
               const ocx = P[k + 16] - ex, ocy = P[k + 17] - ey, ocz = P[k + 18] - ez;
@@ -1069,8 +822,8 @@
               pick[picked++] = k;
               if (tc - sr < tStart) tStart = tc - sr;
             }
-            if (isPush) {
-              tracePushistov(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy);
+            if (isFur) {
+              traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy);
               continue;
             }
             if (picked === 0) continue;
