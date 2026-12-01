@@ -103,16 +103,15 @@
           requestFrame();
           return { yaw: state.roam.yaw, pitch: state.roam.pitch };
         },
-        // Stand a person (default 'seref', or 'pushistov') d metres ahead of the roam body,
-        // turned by `turn` degrees from facing it (0 faces the camera, 180 shows his back),
-        // for the people tools. meet(null) removes him.
+        // Stand Şeref or Pushistov d metres ahead of the roam body, turned by `turn` degrees from
+        // facing it (0 faces the camera, 180 shows his back), for the people tools. meet(null) clears.
         meet: (d = 2.5, turn = 0, side = 0, who = 'seref') => {
           if (d === null) { L.figureClear(0); state.stale = true; requestFrame(); return null; }
           if (!state.roam || !window.Figure) return null;
-          const recipe = who === 'pushistov' ? window.Figure.PUSHISTOV : window.Figure.SEREF;
           const r = state.roam, a = r.yaw * Math.PI / 180;
           const x = r.x + Math.sin(a) * d + Math.cos(a) * side, z = r.z + Math.cos(a) * d - Math.sin(a) * side;
           const feet = L.supportAt(x, z, r.ey - r.eyeH).floorY;
+          const recipe = who === 'pushistov' ? window.Figure.PUSHISTOV : window.Figure.SEREF;
           L.figureSet(0, window.Figure.place(recipe, x, feet, z, wrap(r.yaw + 180 + turn), {}));
           state.stale = true;
           requestFrame();
