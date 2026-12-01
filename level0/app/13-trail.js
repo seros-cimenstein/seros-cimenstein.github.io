@@ -1,6 +1,6 @@
 /* The trail you walk, and breadcrumbs on the carpet (Hansel and Gretel). While you walk, a
    point of the trail drops every 1.1 to 1.9 metres of floor. Two separate settings use it: the trail
-   on the sketch map (on by default) and breadcrumbs (B, on by default), a little heap of torn
+   on the sketch map (on by default) and breadcrumbs (B, off by default), a little heap of torn
    bread on the carpet cell under each point, one heap a cell. The crumbs are part of the floor
    the renderer draws (render/04-window.js keeps them, 10-raycaster.js shades them), so walls
    hide them and the room's light and haze fall on them. The building re-collapses out of
@@ -19,9 +19,9 @@
 
     const trail = [];         // { x, z, y, crumbs } in walking order
     const eaten = [];         // { x, z, y } where a point vanished, for the sketch map
-    let crumbsOn = true, mapOn = true, lastX = NaN, lastZ = NaN, walked = 0, step = nextStep(), checkAt = 0, toldEaten = false;
+    let crumbsOn = false, mapOn = true, lastX = NaN, lastZ = NaN, walked = 0, step = nextStep(), checkAt = 0, toldEaten = false;
     try {
-      crumbsOn = localStorage.getItem('level0-crumbs') !== 'off';
+      crumbsOn = localStorage.getItem('level0-crumbs') === 'on';
       mapOn = localStorage.getItem('level0-trail') !== 'off';
     } catch (e) { /* private mode */ }
     L.showCrumbs(crumbsOn);
