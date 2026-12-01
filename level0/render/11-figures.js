@@ -144,70 +144,80 @@
           mix(0.052 + 0.04 * cw, 0.042 + 0.03 * cw, 0.038 + 0.025 * cw, hm);
         }
 
-        // Soft cheek warmth, subtle nose bridge flush, ear hollows and under-jaw shadow.
-        const cheek = Math.exp(-((ax - 0.035) * (ax - 0.035) / 0.00075 + (hy + 0.020) * (hy + 0.020) / 0.00055)) * ss(0.02, 0.055, hz);
-        mix(0.61, 0.39, 0.32, cheek * 0.26);
-        const earHollow = ss(0.066, 0.078, ax) * ss(-0.030, 0.002, hy) * (1 - ss(0.002, 0.014, hy)) * ss(-0.026, 0.004, hz);
+        // Lean cheekbone warmth, sculpted lower-cheek hollow, ear hollows and sharper jaw shadow.
+        const cheek = Math.exp(-((ax - 0.031) * (ax - 0.031) / 0.00045 + (hy + 0.012) * (hy + 0.012) / 0.00035)) * ss(0.02, 0.052, hz);
+        mix(0.60, 0.39, 0.32, cheek * 0.22);
+        const hollow = Math.exp(-((ax - 0.036) * (ax - 0.036) / 0.00036 + (hy + 0.038) * (hy + 0.038) / 0.00048)) * ss(0.005, 0.042, hz);
+        mix(0.39, 0.27, 0.22, hollow * 0.36);
+        const earHollow = ss(0.058, 0.070, ax) * ss(-0.030, 0.002, hy) * (1 - ss(0.002, 0.014, hy)) * ss(-0.028, 0.004, hz);
         mix(0.38, 0.27, 0.22, earHollow * 0.42);
-        const jawShade = ss(-0.044, -0.072, hy) * ss(0.18, -0.35, hny);
-        mix(0.32, 0.22, 0.18, jawShade * 0.52);
+        const jawShade = ss(-0.054, -0.084, hy) * ss(0.18, -0.35, hny);
+        mix(0.31, 0.21, 0.17, jawShade * 0.56);
 
-        // Sideburns in front of the ears and choppy wavy bangs framing the forehead horizontally.
-        const sideburn = ss(0.052, 0.064, ax) * ss(-0.022, 0.008, hy) * ss(-0.020, 0.008, hz) * (1 - ss(0.018, 0.034, hz));
+        // Sideburns tucked cleanly in front of the ears and choppy wavy bangs across the forehead.
+        const sideburn = ss(0.050, 0.060, ax) * ss(-0.016, 0.008, hy) * ss(-0.018, 0.006, hz) * (1 - ss(0.014, 0.028, hz));
         mix(0.068, 0.056, 0.052, sideburn * (0.72 + 0.24 * noise(hx * 90, hy * 90, hz * 90)));
-        const fringeEdge = 0.037 + 0.004 * Math.sin(hx * 95 + 0.6) + 0.003 * Math.cos(hx * 165) + 0.004 * (noise(hx * 65, hy * 65, hz * 65) - 0.5);
-        const browShadow = ss(fringeEdge - 0.013, fringeEdge + 0.005, hy) * ss(0.024, 0.054, hz);
-        mix(0.29, 0.20, 0.17, browShadow * 0.40);
-        const hairline = ss(fringeEdge - 0.002, fringeEdge + 0.006, hy) * ss(0.012, 0.044, hz);
+        const fringeEdge = 0.038 + 0.004 * Math.sin(hx * 95 + 0.6) + 0.003 * Math.cos(hx * 165) + 0.004 * (noise(hx * 65, hy * 65, hz * 65) - 0.5);
+        const browShadow = ss(fringeEdge - 0.013, fringeEdge + 0.005, hy) * ss(0.022, 0.050, hz);
+        mix(0.29, 0.20, 0.17, browShadow * 0.38);
+        const hairline = ss(fringeEdge - 0.002, fringeEdge + 0.006, hy) * ss(0.010, 0.040, hz);
         mix(0.058, 0.048, 0.044, hairline * 0.94);
 
-        if (hz > 0.030) {
-          const front = ss(0.030, 0.050, hz);
-          // Deep overhead orbital shadow around the eyes, matching the photo's overhead lighting.
-          const orb = Math.exp(-((ax - 0.030) * (ax - 0.030) / 0.00048 + (hy - 0.009) * (hy - 0.009) / 0.00024)) * front;
-          mix(0.30, 0.21, 0.18, orb * 0.52);
+        if (hz > 0.028) {
+          const front = ss(0.028, 0.048, hz);
+          // Deeper-set Caucasian orbital sockets tucked under the brow ridge beside the nose bridge.
+          const orb = Math.exp(-((ax - 0.025) * (ax - 0.025) / 0.00040 + (hy - 0.010) * (hy - 0.010) / 0.00023)) * front;
+          const innerOrb = Math.exp(-((ax - 0.013) * (ax - 0.013) / 0.00011 + (hy - 0.012) * (hy - 0.012) / 0.00015)) * front;
+          mix(0.25, 0.17, 0.145, clamp01(orb * 0.62 + innerOrb * 0.48));
 
-          // Calm, straighter natural dark eyebrows sitting right above the top glasses rim.
-          const browY = 0.0215 + 0.0022 * Math.sin(clamp01((ax - 0.010) / 0.042) * 2.5);
-          const browIn = ss(0.009, 0.015, ax) * (1 - ss(0.047, 0.056, ax));
-          const browW = 0.0054 - 0.0014 * ss(0.036, 0.052, ax);
+          // Subtle brow-bone ridge light right above the deeper eye sockets.
+          const browBone = Math.exp(-((ax - 0.024) * (ax - 0.024) / 0.00045 + (hy - 0.026) * (hy - 0.026) / 0.00004)) * front;
+          mix(0.65, 0.49, 0.41, browBone * 0.26);
+
+          // Calm, straighter natural dark eyebrows sitting low over the deep-set eyes.
+          const browY = 0.0218 + 0.0020 * Math.sin(clamp01((ax - 0.008) / 0.038) * 2.5);
+          const browIn = ss(0.007, 0.013, ax) * (1 - ss(0.042, 0.050, ax));
+          const browW = 0.0052 - 0.0014 * ss(0.032, 0.048, ax);
           const browM = browIn * front * (1 - ss(browW * 0.35, browW, Math.abs(hy - browY)));
           const browTex = 0.72 + 0.28 * noise(hx * 150, hy * 110, hz * 80);
-          mix(0.082, 0.065, 0.056, browM * browTex * 0.86);
+          mix(0.080, 0.064, 0.055, browM * browTex * 0.86);
 
-          // Almond eyes: shaded warm sclera, fuller dark brown iris, soft upper eyelid shadow.
-          const ex = (ax - 0.030) / 0.0142;
-          const ey = (hy - 0.0055) / 0.0048;
+          // Deeper-set open almond eyes with clear upper-eyelid crease.
+          const ex = (ax - 0.0265) / 0.0138;
+          const ey = (hy - 0.0055) / 0.0054;
           const eyeD = ex * ex + ey * ey;
           if (eyeD < 1.55) {
-            const eyeOpen = (1 - ss(0.58, 1.0, eyeD)) * front;
+            const eyeOpen = (1 - ss(0.55, 1.0, eyeD)) * front;
             mix(0.45, 0.41, 0.37, eyeOpen * 0.72);
-            const id = (ax - 0.0295) * (ax - 0.0295) + (hy - 0.0052) * (hy - 0.0052);
+            const id = (ax - 0.0262) * (ax - 0.0262) + (hy - 0.0054) * (hy - 0.0054);
             const iris = (1 - ss(0.000028, 0.000048, id)) * eyeOpen;
             mix(0.11, 0.075, 0.055, iris * 0.90);
             const pupil = (1 - ss(0.000007, 0.000015, id)) * eyeOpen;
             mix(0.035, 0.028, 0.026, pupil * 0.92);
-            const upperLid = line(hy - (0.0095 - 0.0028 * ex * ex), 0.0021) * (1 - ss(0.70, 1.12, Math.abs(ex))) * front;
-            mix(0.10, 0.075, 0.065, upperLid * 0.80);
-            const crease = line(hy - (0.0130 - 0.0022 * ex * ex), 0.0018) * (1 - ss(0.60, 1.05, Math.abs(ex))) * front;
-            mix(0.32, 0.22, 0.18, crease * 0.44);
-            const lowerLid = line(hy - (0.0010 + 0.0014 * ex * ex), 0.0015) * (1 - ss(0.55, 0.98, Math.abs(ex))) * front;
-            mix(0.34, 0.24, 0.20, lowerLid * 0.38);
+            const upperLid = line(hy - (0.0102 - 0.0030 * ex * ex), 0.0020) * (1 - ss(0.70, 1.12, Math.abs(ex))) * front;
+            mix(0.09, 0.068, 0.058, upperLid * 0.82);
+            const crease = line(hy - (0.0142 - 0.0026 * ex * ex), 0.0019) * (1 - ss(0.58, 1.05, Math.abs(ex))) * front;
+            mix(0.28, 0.19, 0.16, crease * 0.54);
+            const lowerLid = line(hy - (0.0002 + 0.0014 * ex * ex), 0.0015) * (1 - ss(0.55, 0.98, Math.abs(ex))) * front;
+            mix(0.32, 0.22, 0.18, lowerLid * 0.42);
           }
 
-          // Subtle natural nose contour and gentle underside bounce so the tip casts a soft shadow.
-          const noseSide = Math.exp(-((ax - 0.012) * (ax - 0.012) / 0.000045 + (hy + 0.015) * (hy + 0.015) / 0.00038)) * front;
-          mix(0.43, 0.31, 0.26, noseSide * 0.22);
-          const underBounce = Math.exp(-(hx * hx / 0.00022 + (hy + 0.028) * (hy + 0.028) / 0.00006)) * ss(0.058, 0.074, hz) * ss(-0.15, -0.65, hny);
-          mix(0.72, 0.54, 0.45, underBounce * 0.45);
+          // Prominent straight nose bridge: crisp centre ridge highlight, shaded lateral planes,
+          // and gentle underside bounce so the tip reads cleanly without a dark smudge.
+          const bridgeHi = Math.exp(-(hx * hx / 0.000022 + (hy + 0.004) * (hy + 0.004) / 0.00052)) * ss(0.052, 0.070, hz);
+          mix(0.66, 0.50, 0.42, bridgeHi * 0.34);
+          const noseSide = Math.exp(-((ax - 0.0102) * (ax - 0.0102) / 0.000026 + (hy + 0.007) * (hy + 0.007) / 0.00046)) * front;
+          mix(0.38, 0.26, 0.21, noseSide * 0.36);
+          const underBounce = Math.exp(-(hx * hx / 0.00018 + (hy + 0.029) * (hy + 0.029) / 0.000055)) * ss(0.056, 0.074, hz) * ss(-0.15, -0.65, hny);
+          mix(0.70, 0.52, 0.43, underBounce * 0.45);
 
-          // Relaxed natural mouth with warm muted rose-brown lips and subtle chin hollow.
-          const mx = ax / 0.0245;
-          if (mx < 1.25 && hy > -0.070 && hy < -0.036) {
+          // Relaxed natural mouth positioned on the longer lower face, above a defined chin pad.
+          const mx = ax / 0.0242;
+          if (mx < 1.25 && hy > -0.088 && hy < -0.040) {
             const bow = 0.0014 * Math.cos(Math.min(1, mx) * 3.14159);
-            const lipCenter = -0.0505 + 0.0015 * mx * mx;
-            const upperH = 0.0048 * (1 - 0.58 * mx * mx) + bow * 0.5;
-            const lowerH = 0.0068 * (1 - 0.48 * mx * mx);
+            const lipCenter = -0.0545 + 0.0015 * mx * mx;
+            const upperH = 0.0046 * (1 - 0.58 * mx * mx) + bow * 0.5;
+            const lowerH = 0.0066 * (1 - 0.48 * mx * mx);
             const lipMask = (1 - ss(0.78, 1.05, mx)) * front;
             if (hy > lipCenter && hy < lipCenter + upperH) {
               const a = (1 - ss(upperH * 0.45, upperH, hy - lipCenter)) * lipMask;
@@ -218,45 +228,47 @@
             }
             const part = line(hy - lipCenter, 0.0015) * (1 - ss(0.72, 1.02, mx)) * front;
             mix(0.22, 0.12, 0.11, part * 0.58);
-            const chinHollow = Math.exp(-(hx * hx / 0.00028 + (hy + 0.059) * (hy + 0.059) / 0.00003)) * front;
-            mix(0.39, 0.27, 0.22, chinHollow * 0.26);
+            const chinHollow = Math.exp(-(hx * hx / 0.00024 + (hy + 0.064) * (hy + 0.064) / 0.000028)) * front;
+            mix(0.37, 0.25, 0.21, chinHollow * 0.34);
+            const chinPad = Math.exp(-(hx * hx / 0.00028 + (hy + 0.078) * (hy + 0.078) / 0.00008)) * front;
+            mix(0.64, 0.48, 0.40, chinPad * 0.22);
           }
         }
 
-        // Semi-rimless rectangular glasses: sleek dark upper half-rim, subtle smoked lens shade,
-        // faint rimless lower glass edge, bright silver outer hinges and thin metallic temples.
+        // Semi-rimless rectangular glasses fitted to the slimmer face: dark upper half-rim,
+        // subtle smoked lens shade, faint rimless lower edge, bright silver hinges and temples.
         if (F.glasses) {
-          const cx = 0.034, cy = 0.005, hw = 0.0245, hh = 0.013, cr = 0.004;
+          const cx = 0.030, cy = 0.0055, hw = 0.0215, hh = 0.0125, cr = 0.0038;
           const dx = Math.abs(ax - cx) - (hw - cr), dy = Math.abs(hy - cy) - (hh - cr);
           const qx = dx > 0 ? dx : 0, qy = dy > 0 ? dy : 0;
           const dLens = Math.sqrt(qx * qx + qy * qy) + Math.min(Math.max(dx, dy), 0) - cr;
-          if (hz > 0.038 && hnz > 0.20) {
-            const gFront = ss(0.038, 0.052, hz);
+          if (hz > 0.036 && hnz > 0.20) {
+            const gFront = ss(0.036, 0.050, hz);
             if (dLens < 0) {
               mix(0.20, 0.22, 0.26, 0.22 * gFront);
               const glint = ss(0.004, 0.015, hy - cy + (ax - cx) * 0.45) * ss(-0.006, 0.0, dLens);
               mix(0.68, 0.72, 0.76, glint * 0.20 * gFront);
             }
             if (hy > cy + 0.0005) {
-              const topRim = line(dLens, 0.0022) * gFront;
+              const topRim = line(dLens, 0.0021) * gFront;
               mix(0.075, 0.080, 0.090, topRim * 0.94);
             } else {
               const botRim = line(dLens, 0.0012) * gFront;
               mix(0.50, 0.53, 0.58, botRim * 0.26);
             }
-            if (ax < 0.0125) {
+            if (ax < 0.011) {
               const bridge = line(hy - (cy + 0.009), 0.0020) * gFront;
               mix(0.09, 0.095, 0.105, bridge * 0.92);
             }
           }
           // Bright metallic endpieces at the outer corners and slim temples running back to the ears.
-          if (ax > 0.050 && hz > 0.018 && hz < 0.068) {
-            const hinge = line(hy - (cy + 0.0095), 0.0030) * ss(0.050, 0.056, ax) * (1 - ss(0.069, 0.074, ax));
+          if (ax > 0.046 && hz > 0.016 && hz < 0.064) {
+            const hinge = line(hy - (cy + 0.0095), 0.0029) * ss(0.046, 0.051, ax) * (1 - ss(0.061, 0.066, ax));
             mix(0.66, 0.68, 0.72, hinge * 0.92);
           }
-          if (ax > 0.048 && hz <= 0.052 && hz >= -0.020) {
-            const ty = (cy + 0.0095) - (0.052 - hz) * 0.085;
-            const temple = line(hy - ty, 0.0022) * ss(0.048, 0.058, ax);
+          if (ax > 0.044 && hz <= 0.048 && hz >= -0.020) {
+            const ty = (cy + 0.0095) - (0.048 - hz) * 0.085;
+            const temple = line(hy - ty, 0.0021) * ss(0.044, 0.052, ax);
             mix(0.42, 0.44, 0.48, temple * 0.90);
           }
         }
@@ -422,20 +434,33 @@
         }
         if (by < 0.115) mix(r * 0.65, g * 0.65, b * 0.68, ss(0.115, 0.085, by) * 0.45);
       } else if (mat === SHOE) {
-        // Low-top dark charcoal sneakers with a muted stone-white midsole and subtle lace bars.
-        const grain = noise(bx * 85, by * 85, bz * 85) - 0.5;
-        r *= 1 + grain * 0.12; g *= 1 + grain * 0.12; b *= 1 + grain * 0.12;
-        if (by < 0.028) {
-          const sole = 1 - ss(0.024, 0.028, by);
-          mix(0.54, 0.51, 0.45, sole * 0.95);
-          const fox = line(by - 0.0255, 0.0018);
-          mix(0.05, 0.05, 0.055, fox * 0.80);
-          if (by < 0.008) mix(0.055, 0.055, 0.06, (1 - ss(0.005, 0.008, by)) * 0.90);
-        } else if (ny > 0.35 && bz > 0.015 && bz < 0.105) {
-          const lx = Math.abs(Math.abs(bx) - 0.113);
-          if (lx < 0.020) {
-            const lace = line(((bz - 0.022) % 0.016) - 0.008, 0.0022) * (1 - ss(0.014, 0.020, lx));
-            mix(0.24, 0.24, 0.26, lace * 0.65);
+        // Merrell Vapor Glove barefoot shoes: snug black breathable mesh upper over a thin,
+        // zero-drop bright orange Vibram outsole wrapping slightly up the toe, arch and heel.
+        const footZ = bz - (bx > 0 ? 0.086 : 0.070);
+        const footX = Math.abs(bx) - (bx > 0 ? 0.124 : 0.122);
+        const mesh = (noise(bx * 180, by * 180, bz * 180) - 0.5) * 0.20 + (Math.sin(bx * 420) * Math.sin(bz * 420)) * 0.05;
+        r *= 1 + mesh; g *= 1 + mesh; b *= 1 + mesh;
+
+        // Thin bright orange Vibram outsole with curved wrap-up at toe bumper, arch and heel.
+        const toeWrap = ss(0.056, 0.094, footZ) * 0.010;
+        const heelWrap = ss(-0.076, -0.112, footZ) * 0.005;
+        const archWave = Math.exp(-((footZ + 0.005) * (footZ + 0.005)) / 0.0014) * 0.0038;
+        const soleH = 0.0115 + toeWrap + heelWrap + archWave;
+        if (by < soleH + 0.003) {
+          const soleMask = 1 - ss(soleH - 0.0022, soleH + 0.0008, by);
+          const lug = 0.92 + 0.08 * Math.sin(footZ * 260 + bx * 180);
+          mix(1.0 * lug, 0.36 * lug, 0.02 * lug, soleMask * 0.97);
+          const seam = line(by - soleH, 0.0014);
+          mix(0.032, 0.032, 0.036, seam * 0.72);
+          if (by < 0.003) mix(0.55, 0.18, 0.02, (1 - ss(0.001, 0.003, by)) * 0.42);
+        } else {
+          // Subtle dark TPU side stability ribs and low-profile snug laces across the slim instep.
+          const rib1 = line(by - (0.021 + (footZ + 0.02) * 0.26), 0.0018) * ss(-0.055, -0.030, footZ) * (1 - ss(0.010, 0.035, footZ));
+          const rib2 = line(by - (0.027 + (footZ + 0.05) * 0.26), 0.0017) * ss(-0.075, -0.050, footZ) * (1 - ss(-0.015, 0.008, footZ));
+          mix(0.130, 0.135, 0.148, clamp01(rib1 + rib2) * 0.55);
+          if (ny > 0.35 && footZ > -0.052 && footZ < 0.030 && Math.abs(footX) < 0.020) {
+            const lace = line((((footZ + 0.052) % 0.014) + 0.014) % 0.014 - 0.007, 0.0020) * (1 - ss(0.014, 0.020, Math.abs(footX)));
+            mix(0.17, 0.175, 0.19, lace * 0.65);
           }
         }
       } else if (mat === SKIN) {

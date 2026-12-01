@@ -130,7 +130,7 @@ async def offline(browser, url):
     await page.goto(url, wait_until='load')
     await page.evaluate('navigator.serviceWorker.ready.then(() => true)')
     keys = await page.evaluate('caches.keys()')
-    check(keys == ['seref-portfolio-v57'], f'sw: cache keys {keys}')
+    check(keys == ['seref-portfolio-v58'], f'sw: cache keys {keys}')
     await ctx.set_offline(True)
     try:
         await page.reload(wait_until='load')

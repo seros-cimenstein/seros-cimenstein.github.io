@@ -1,6 +1,6 @@
 # People in Level 0: plan
 
-**Status: Phase 1 done.** Şeref is modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d)` stands him `d` m ahead. He does not walk yet and is not in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270: about +14 ms with him 2.4 m away, about +52 ms at 0.9 m); that is Phase 6.
+**Status: Phase 1 done.** Şeref is modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d)` stands him `d` m ahead. He does not walk yet and is not in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270: about +14 ms with him 2.4 m away, about +60 ms at 0.9 m); that is Phase 6.
 
 ## The list (saved as asked)
 
@@ -17,18 +17,18 @@
 
 ### Şeref, from the photo
 
-The first model came from a tiny, blurry Instagram story (58×266 px) and came out too slim; he said "I am not that slim built" and sent a mirror selfie (`~/Downloads/phone/20261130_223121.jpg`). He then asked for a modelling that nobody's earlier attempt had influenced. Two models ran through Antigravity, Gemini 4 Neon and Gemini 4 Hydrogen, both on high, each in its own sandbox. Each started from a blank recipe and empty material painting, and had only the photo, his height and "he wears glasses". Neon's was kept unchanged: it reads his build as broad and his face as full, while Hydrogen made him slim again. The table is Neon's reading.
+The first model came from a tiny, blurry Instagram story (58×266 px) and came out too slim; he said "I am not that slim built" and sent a mirror selfie (`~/Downloads/phone/20261130_223121.jpg`). He then asked for a modelling that nobody's earlier attempt had influenced. Two models ran through Antigravity, Gemini 4 Neon and Gemini 4 Hydrogen, both on high, each in its own sandbox. Each started from a blank recipe and empty material painting, and had only the photo, his height and "he wears glasses". Neon's was kept: it reads his build as broad, while Hydrogen made him slim again. His notes on it went back to Neon in the same conversation: "a bit more Caucasian in the face, the face looks really round, otherwise good work", and Merrell Vapor Glove shoes with orange soles. The table is Neon's model after those notes.
 
 | Part | What the model uses |
 |---|---|
 | Build | 1.78 m, a relaxed stand, gently sloped medium-broad shoulders, arms clear of the waist, toes a little out |
 | Hair | thick, voluminous, messy dark brown-black waves, fuller above the temples and crown, choppy bangs on the upper forehead, a clean nape |
-| Face | fair skin, an oval head to a rounded jaw, a nose and ears in 3D; painted brows, eyes with iris, cheek warmth, closed lips |
+| Face | fair skin, a longer and narrower oval with a defined jaw and chin, less cheek fullness, a straighter, higher nose bridge, slightly deep-set eyes under the brow; painted brows, eyes with iris and lid crease, closed lips |
 | Glasses | semi-rimless wide rectangles: a thin dark upper rim and bridge, a faint lower edge, silver hinges, temples back to the ears |
 | Neck | a dark charcoal gaiter under the chin, with raised overshirt collar flaps around it |
 | Top | an open olive-brown utility overshirt with a placket, buttons, two flapped chest pockets, a back yoke and cuffs, over a dark green tee with ochre block letters and a cream line under them |
 | Legs | dark charcoal relaxed trousers with a belt, fly and side seams |
-| Shoes | out of the photo: low dark trainers with a stone-white midsole |
+| Shoes | Merrell Vapor Glove, his own choice: flat, zero-drop and low-cut, three cones a foot for a wide rounded toe box, a dark mesh upper with side ribs and laces, a thin bright orange Vibram sole wrapping up the toe, arch and heel |
 
 ### Pushistov
 
