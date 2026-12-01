@@ -9,9 +9,7 @@
    carpet under a body darkens around the feet and under the trunk (figureFloor, called by the
    floor shading).
 
-   Materials paint in the body's and head's frames: the hairline and fringe, the glasses, eyes,
-   brows and mouth, the open jacket with the tee and its print between the edges, the chest
-   pockets, the jacket skirt over the hips, cuffs, the gaiter's folds, the soles. */
+   Materials paint in the body's and head's frames (see paint()). */
 (function (root) {
   function install(S) {
     const { WW, CENTER_LI, wLayers, windowState, sampleMap, TONE, TINT_LUT, FOG_RES, FOG_N, FOG_LUT } = S;
@@ -124,185 +122,332 @@
       const along = Math.max(0, Math.min(1, ((x - P[k]) * P[k + 9] + (y - P[k + 1]) * P[k + 10] + (z - P[k + 2]) * P[k + 11]) * P[k + 15]));
       const mix = (cr, cg, cb, a) => { r += (cr - r) * a; g += (cg - g) * a; b += (cb - b) * a; };
       const line = (dist, w) => { const a = 1 - Math.abs(dist) / Math.max(w, foot * 0.75); return a > 0 ? Math.min(1, a * Math.min(1, w / (foot * 0.75))) : 0; };
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+
       if (mat === HEAD) {
-        // Head frame: across (hx), up from the skull centre (hy), forward (hz).
-        const hfx = fr[9], hfz = fr[11], qx = x - fr[6], qz = z - fr[8];
-        const hx = qx * hfz - qz * hfx, hy = y - fr[7], hz = qx * hfx + qz * hfz, ax = Math.abs(hx);
-        const back = Math.max(0, Math.min(1, (0.035 - hz) / 0.085));
-        // Hairline: organic wavy fringe above the brows, softer at the temples, down to the nape.
-        const temple = Math.max(0, Math.min(1, (ax - 0.032) / 0.035));
-        let edge = 0.027 + 0.015 * temple * temple * (3 - 2 * temple) + (-0.076 - 0.027) * back;
-        if (hz > 0.02) edge += Math.sin(hx * 78 + 0.7) * 0.006 + Math.sin(hx * 165 - 0.4) * 0.0035;
-        if (ax > 0.068 && hz < 0.035 && hz > -0.035) edge = Math.min(edge, 0.016 + (0.045 - Math.min(0.045, hz + 0.01)) * 0.18);
-        edge += (noise(hx * 110, hy * 50, hz * 110) - 0.5) * 0.016;
-        const ear = ax > 0.078 && hy < 0.008 && hy > -0.042 && hz < 0.008 && hz > -0.03;
-        if (hy > edge && !ear) {
-          r = pal[HAIR * 3]; g = pal[HAIR * 3 + 1]; b = pal[HAIR * 3 + 2];
-          const s = 0.72 + 0.56 * noise(hx * 240, hy * 65, hz * 240);
-          r *= s; g *= s; b *= s;
-        } else {
-          // Subtle skin grain and natural tonal planes so the face does not read as a flat mask.
-          const grain = 0.96 + 0.08 * noise(hx * 170, hy * 170, hz * 170);
-          r *= grain; g *= grain; b *= grain;
-          if (hz > 0.01) {
-            // Soft cast shadow from the thick fringe onto the upper forehead.
-            if (hy > edge - 0.024 && hy <= edge) {
-              const sh = 1 - (edge - hy) / 0.024;
-              const c = 1 - 0.24 * sh * sh;
-              r *= c; g *= c; b *= c;
+        // Head frame: across right (hx), up from head centre (hy), forward (hz).
+        const hfx = fr[9], hfz = fr[11];
+        const hox = x - fr[6], hoz = z - fr[8];
+        const hx = hox * hfz - hoz * hfx, hy = y - fr[7], hz = hox * hfx + hoz * hfz;
+        const hny = ny, hnz = nx * hfx + nz * hfz;
+        const ax = Math.abs(hx);
+        const skinN = noise(hx * 70, hy * 70, hz * 70) - 0.5;
+        mix(r * 0.94, g * 0.93, b * 0.92, clamp01(skinN * 0.30 + 0.10));
+
+        // Guard against any cranium skin peeking through the hair on the crown or back.
+        const backHair = ss(-0.015, -0.032, hz) * ss(-0.055, -0.025, hy);
+        const topHair = ss(0.044, 0.056, hy);
+        if (backHair > 0 || topHair > 0) {
+          const hm = Math.max(backHair, topHair);
+          const cw = noise(hx * 40, hy * 40, hz * 40);
+          mix(0.052 + 0.04 * cw, 0.042 + 0.03 * cw, 0.038 + 0.025 * cw, hm);
+        }
+
+        // Soft cheek warmth, subtle nose bridge flush, ear hollows and under-jaw shadow.
+        const cheek = Math.exp(-((ax - 0.035) * (ax - 0.035) / 0.00075 + (hy + 0.020) * (hy + 0.020) / 0.00055)) * ss(0.02, 0.055, hz);
+        mix(0.61, 0.39, 0.32, cheek * 0.26);
+        const earHollow = ss(0.066, 0.078, ax) * ss(-0.030, 0.002, hy) * (1 - ss(0.002, 0.014, hy)) * ss(-0.026, 0.004, hz);
+        mix(0.38, 0.27, 0.22, earHollow * 0.42);
+        const jawShade = ss(-0.044, -0.072, hy) * ss(0.18, -0.35, hny);
+        mix(0.32, 0.22, 0.18, jawShade * 0.52);
+
+        // Sideburns in front of the ears and choppy wavy bangs framing the forehead horizontally.
+        const sideburn = ss(0.052, 0.064, ax) * ss(-0.022, 0.008, hy) * ss(-0.020, 0.008, hz) * (1 - ss(0.018, 0.034, hz));
+        mix(0.068, 0.056, 0.052, sideburn * (0.72 + 0.24 * noise(hx * 90, hy * 90, hz * 90)));
+        const fringeEdge = 0.037 + 0.004 * Math.sin(hx * 95 + 0.6) + 0.003 * Math.cos(hx * 165) + 0.004 * (noise(hx * 65, hy * 65, hz * 65) - 0.5);
+        const browShadow = ss(fringeEdge - 0.013, fringeEdge + 0.005, hy) * ss(0.024, 0.054, hz);
+        mix(0.29, 0.20, 0.17, browShadow * 0.40);
+        const hairline = ss(fringeEdge - 0.002, fringeEdge + 0.006, hy) * ss(0.012, 0.044, hz);
+        mix(0.058, 0.048, 0.044, hairline * 0.94);
+
+        if (hz > 0.030) {
+          const front = ss(0.030, 0.050, hz);
+          // Deep overhead orbital shadow around the eyes, matching the photo's overhead lighting.
+          const orb = Math.exp(-((ax - 0.030) * (ax - 0.030) / 0.00048 + (hy - 0.009) * (hy - 0.009) / 0.00024)) * front;
+          mix(0.30, 0.21, 0.18, orb * 0.52);
+
+          // Calm, straighter natural dark eyebrows sitting right above the top glasses rim.
+          const browY = 0.0215 + 0.0022 * Math.sin(clamp01((ax - 0.010) / 0.042) * 2.5);
+          const browIn = ss(0.009, 0.015, ax) * (1 - ss(0.047, 0.056, ax));
+          const browW = 0.0054 - 0.0014 * ss(0.036, 0.052, ax);
+          const browM = browIn * front * (1 - ss(browW * 0.35, browW, Math.abs(hy - browY)));
+          const browTex = 0.72 + 0.28 * noise(hx * 150, hy * 110, hz * 80);
+          mix(0.082, 0.065, 0.056, browM * browTex * 0.86);
+
+          // Almond eyes: shaded warm sclera, fuller dark brown iris, soft upper eyelid shadow.
+          const ex = (ax - 0.030) / 0.0142;
+          const ey = (hy - 0.0055) / 0.0048;
+          const eyeD = ex * ex + ey * ey;
+          if (eyeD < 1.55) {
+            const eyeOpen = (1 - ss(0.58, 1.0, eyeD)) * front;
+            mix(0.45, 0.41, 0.37, eyeOpen * 0.72);
+            const id = (ax - 0.0295) * (ax - 0.0295) + (hy - 0.0052) * (hy - 0.0052);
+            const iris = (1 - ss(0.000028, 0.000048, id)) * eyeOpen;
+            mix(0.11, 0.075, 0.055, iris * 0.90);
+            const pupil = (1 - ss(0.000007, 0.000015, id)) * eyeOpen;
+            mix(0.035, 0.028, 0.026, pupil * 0.92);
+            const upperLid = line(hy - (0.0095 - 0.0028 * ex * ex), 0.0021) * (1 - ss(0.70, 1.12, Math.abs(ex))) * front;
+            mix(0.10, 0.075, 0.065, upperLid * 0.80);
+            const crease = line(hy - (0.0130 - 0.0022 * ex * ex), 0.0018) * (1 - ss(0.60, 1.05, Math.abs(ex))) * front;
+            mix(0.32, 0.22, 0.18, crease * 0.44);
+            const lowerLid = line(hy - (0.0010 + 0.0014 * ex * ex), 0.0015) * (1 - ss(0.55, 0.98, Math.abs(ex))) * front;
+            mix(0.34, 0.24, 0.20, lowerLid * 0.38);
+          }
+
+          // Subtle natural nose contour and gentle underside bounce so the tip casts a soft shadow.
+          const noseSide = Math.exp(-((ax - 0.012) * (ax - 0.012) / 0.000045 + (hy + 0.015) * (hy + 0.015) / 0.00038)) * front;
+          mix(0.43, 0.31, 0.26, noseSide * 0.22);
+          const underBounce = Math.exp(-(hx * hx / 0.00022 + (hy + 0.028) * (hy + 0.028) / 0.00006)) * ss(0.058, 0.074, hz) * ss(-0.15, -0.65, hny);
+          mix(0.72, 0.54, 0.45, underBounce * 0.45);
+
+          // Relaxed natural mouth with warm muted rose-brown lips and subtle chin hollow.
+          const mx = ax / 0.0245;
+          if (mx < 1.25 && hy > -0.070 && hy < -0.036) {
+            const bow = 0.0014 * Math.cos(Math.min(1, mx) * 3.14159);
+            const lipCenter = -0.0505 + 0.0015 * mx * mx;
+            const upperH = 0.0048 * (1 - 0.58 * mx * mx) + bow * 0.5;
+            const lowerH = 0.0068 * (1 - 0.48 * mx * mx);
+            const lipMask = (1 - ss(0.78, 1.05, mx)) * front;
+            if (hy > lipCenter && hy < lipCenter + upperH) {
+              const a = (1 - ss(upperH * 0.45, upperH, hy - lipCenter)) * lipMask;
+              mix(0.38, 0.21, 0.19, a * 0.74);
+            } else if (hy <= lipCenter && hy > lipCenter - lowerH) {
+              const a = (1 - ss(lowerH * 0.45, lowerH, lipCenter - hy)) * lipMask;
+              mix(0.46, 0.27, 0.24, a * 0.64);
             }
-            // Cheek warmth and gentle contour under the jaw and chin.
-            const cheek = Math.exp(-((ax - 0.042) * (ax - 0.042) / 0.0007 + (hy + 0.034) * (hy + 0.034) / 0.0005));
-            mix(r * 1.05, g * 0.94, b * 0.91, cheek * 0.4);
-            if (hy < -0.09) {
-              const jaw = Math.min(1, (-0.09 - hy) / 0.032);
-              const c = 1 - 0.24 * jaw;
-              r *= c; g *= c; b *= c;
+            const part = line(hy - lipCenter, 0.0015) * (1 - ss(0.72, 1.02, mx)) * front;
+            mix(0.22, 0.12, 0.11, part * 0.58);
+            const chinHollow = Math.exp(-(hx * hx / 0.00028 + (hy + 0.059) * (hy + 0.059) / 0.00003)) * front;
+            mix(0.39, 0.27, 0.22, chinHollow * 0.26);
+          }
+        }
+
+        // Semi-rimless rectangular glasses: sleek dark upper half-rim, subtle smoked lens shade,
+        // faint rimless lower glass edge, bright silver outer hinges and thin metallic temples.
+        if (F.glasses) {
+          const cx = 0.034, cy = 0.005, hw = 0.0245, hh = 0.013, cr = 0.004;
+          const dx = Math.abs(ax - cx) - (hw - cr), dy = Math.abs(hy - cy) - (hh - cr);
+          const qx = dx > 0 ? dx : 0, qy = dy > 0 ? dy : 0;
+          const dLens = Math.sqrt(qx * qx + qy * qy) + Math.min(Math.max(dx, dy), 0) - cr;
+          if (hz > 0.038 && hnz > 0.20) {
+            const gFront = ss(0.038, 0.052, hz);
+            if (dLens < 0) {
+              mix(0.20, 0.22, 0.26, 0.22 * gFront);
+              const glint = ss(0.004, 0.015, hy - cy + (ax - cx) * 0.45) * ss(-0.006, 0.0, dLens);
+              mix(0.68, 0.72, 0.76, glint * 0.20 * gFront);
             }
-            const ey = -0.008, ex = ax - 0.033, ez = hy - ey;
-            // Deeper natural orbital socket shadow under the brow ridge and alongside the nose bridge.
-            const socket = Math.exp(-(ex * ex / 0.00062 + (ez - 0.005) * (ez - 0.005) / 0.00022));
-            r *= 1 - 0.28 * socket; g *= 1 - 0.33 * socket; b *= 1 - 0.33 * socket;
-            const noseSide = Math.exp(-((ax - 0.014) * (ax - 0.014) / 0.000075 + (hy + 0.014) * (hy + 0.014) / 0.00038));
-            r *= 1 - 0.14 * noseSide; g *= 1 - 0.16 * noseSide; b *= 1 - 0.16 * noseSide;
-            // Very subtle under-nose shade and faint nostrils.
-            const underNose = Math.exp(-(ax * ax / 0.00018 + (hy + 0.039) * (hy + 0.039) / 0.00003));
-            r *= 1 - 0.06 * underNose; g *= 1 - 0.07 * underNose; b *= 1 - 0.07 * underNose;
-            const nostril = Math.exp(-((ax - 0.0068) * (ax - 0.0068) / 0.000007 + (hy + 0.035) * (hy + 0.035) / 0.000005));
-            r *= 1 - 0.1 * nostril; g *= 1 - 0.12 * nostril; b *= 1 - 0.12 * nostril;
-            // Calm, slightly hooded eyes: muted sclera, fuller dark brown iris, and strong upper lid.
-            const eye = (ex / 0.0125) * (ex / 0.0125) + (ez / 0.0046) * (ez / 0.0046);
-            if (eye < 1) {
-              mix(0.45, 0.41, 0.38, (1 - eye) * 0.42);
-              const iris = (ex / 0.0062) * (ex / 0.0062) + (ez / 0.0044) * (ez / 0.0044);
-              if (iris < 1) mix(0.06, 0.042, 0.034, Math.min(1, (1 - iris) * 1.5) * 0.94);
+            if (hy > cy + 0.0005) {
+              const topRim = line(dLens, 0.0022) * gFront;
+              mix(0.075, 0.080, 0.090, topRim * 0.94);
+            } else {
+              const botRim = line(dLens, 0.0012) * gFront;
+              mix(0.50, 0.53, 0.58, botRim * 0.26);
             }
-            if (Math.abs(ex) < 0.013) {
-              const lash = line(ez - 0.0036 + 0.002 * (ex / 0.013) * (ex / 0.013), 0.0026);
-              if (lash > 0) mix(0.075, 0.052, 0.042, lash * 0.9);
-            }
-            // Straight, dark brows sitting close above the glasses frames.
-            const browY = 0.0175 + 0.0022 * Math.min(1, Math.max(0, (ax - 0.016) / 0.022)) - 0.003 * Math.max(0, (ax - 0.042) / 0.016);
-            const brow = ax > 0.011 && ax < 0.056 ? line(ez - browY, 0.0052) : 0;
-            if (brow > 0) mix(pal[HAIR * 3] * 1.25, pal[HAIR * 3 + 1] * 1.25, pal[HAIR * 3 + 2] * 1.25, brow * 0.92);
-            // Relaxed closed lips with natural width, fuller upper/lower tone, and chin crease.
-            if (ax < 0.027) {
-              const mw = Math.pow(1 - (ax / 0.027) * (ax / 0.027), 0.65);
-              const curve = -0.065 + 0.0018 * (ax / 0.027) * (ax / 0.027);
-              if (hy > curve && hy < curve + 0.0082 * mw) mix(0.31, 0.18, 0.15, 0.62 * mw);
-              if (hy < curve && hy > curve - 0.0088 * mw) mix(0.38, 0.23, 0.195, 0.56 * mw);
-              const part = line(hy - curve, 0.0021);
-              if (part > 0) mix(0.16, 0.09, 0.08, part * 0.88 * mw);
-              const dip = Math.exp(-(ax * ax / 0.00026 + (hy + 0.078) * (hy + 0.078) / 0.000028));
-              r *= 1 - 0.17 * dip; g *= 1 - 0.19 * dip; b *= 1 - 0.19 * dip;
-            }
-            if (F.glasses) {
-              // Sleek, shallow semi-rimless dark rectangular frames: crisp top bar, fine lower wire.
-              const lx = (ax - 0.034) / 0.0275, ly = (ez - 0.0005) / 0.0125;
-              const e = Math.pow(Math.pow(Math.abs(lx), 3.8) + Math.pow(Math.abs(ly), 3.8), 1 / 3.8);
-              const rimW = ly > 0.05 ? 0.0024 : 0.0014;
-              let fa = line((e - 1) * 0.019, rimW) * (ly > 0.05 ? 0.96 : 0.42);
-              if (ax < 0.009) fa = Math.max(fa, line(ez - 0.005, 0.002) * 0.92);
-              if (e < 1 && hz > 0.045) {
-                const sheen = Math.max(0, ny) * 0.09;
-                r = r * 0.92 + sheen; g = g * 0.93 + sheen; b = b * 0.96 + sheen * 1.1;
-              }
-              if (fa > 0) mix(0.038, 0.034, 0.032, fa);
+            if (ax < 0.0125) {
+              const bridge = line(hy - (cy + 0.009), 0.0020) * gFront;
+              mix(0.09, 0.095, 0.105, bridge * 0.92);
             }
           }
-          if (F.glasses && hz < 0.078 && hz > -0.028 && ax > 0.058) {
-            const arm = line(hy + 0.005 - 0.007 * Math.max(0, (0.04 - hz) / 0.07), 0.002);
-            if (arm > 0) mix(0.04, 0.036, 0.034, arm);
+          // Bright metallic endpieces at the outer corners and slim temples running back to the ears.
+          if (ax > 0.050 && hz > 0.018 && hz < 0.068) {
+            const hinge = line(hy - (cy + 0.0095), 0.0030) * ss(0.050, 0.056, ax) * (1 - ss(0.069, 0.074, ax));
+            mix(0.66, 0.68, 0.72, hinge * 0.92);
+          }
+          if (ax > 0.048 && hz <= 0.052 && hz >= -0.020) {
+            const ty = (cy + 0.0095) - (0.052 - hz) * 0.085;
+            const temple = line(hy - ty, 0.0022) * ss(0.048, 0.058, ax);
+            mix(0.42, 0.44, 0.48, temple * 0.90);
           }
         }
       } else if (mat === HAIR) {
-        const s = 0.72 + 0.56 * noise(x * 240, y * 65, z * 240);
-        r *= s; g *= s; b *= s;
-      } else if (mat === SHIRT || (mat === TROUSERS && by > 0.822)) {
-        // The open overshirt: canvas weave and folds, the black graphic tee between its wide
-        // front edges, chest pockets, back yoke, and its hem hanging down over the hips.
-        if (mat === TROUSERS) { r = pal[SHIRT * 3]; g = pal[SHIRT * 3 + 1]; b = pal[SHIRT * 3 + 2]; }
-        const fold = 0.85 + 0.28 * noise(bx * 16, by * 6, bz * 16) + 0.05 * noise(bx * 180, by * 180, bz * 180);
-        r *= fold; g *= fold; b *= fold;
-        const ax = Math.abs(bx);
-        if (bz > 0.02 && by < 1.46) {
-          const hw = 0.058 + Math.max(0, 1.46 - by) * 0.032;
-          if (ax < hw && by <= 0.905) {
-            const t = 0.88 + 0.22 * noise(bx * 30, by * 4, bz * 30);
-            r = pal[TROUSERS * 3] * t; g = pal[TROUSERS * 3 + 1] * t; b = pal[TROUSERS * 3 + 2] * t;
-          } else if (ax < hw) {
-            const t = 0.86 + 0.28 * noise(bx * 40, by * 25, 3);
-            r = pal[TEE * 3] * t; g = pal[TEE * 3 + 1] * t; b = pal[TEE * 3 + 2] * t;
-            // The print: large mustard-ochre block lettering with a pale text row below it.
-            if (by > 1.175 && by < 1.265 && ax < 0.054) {
-              const g1 = noise(bx * 130, Math.floor(by * 52), 7);
-              if (g1 > 0.4) mix(0.45, 0.27, 0.07, 0.88);
-            } else if (by > 1.125 && by < 1.155 && ax < 0.05) {
-              const g2 = noise(bx * 190, Math.floor(by * 80), 13);
-              if (g2 > 0.45) mix(0.56, 0.54, 0.48, 0.72);
-            }
-          } else if (ax < hw + 0.024) {
-            // The front placket: a crisp lip catching light, a seam, and shadow cast onto the tee.
-            const lip = line(ax - hw - 0.005, 0.0045);
-            const seam = line(ax - hw - 0.02, 0.002);
-            const c = 1 - 0.35 * line(ax - hw, 0.0028) - 0.16 * seam + 0.1 * lip;
-            r *= c; g *= c; b *= c;
-            if (bx > 0 && by > 0.92 && by < 1.38) {
-              const bSlot = Math.abs(((by - 0.96) % 0.12) - 0.06);
-              const btn = line(Math.hypot(ax - hw - 0.012, bSlot - 0.06), 0.0042);
-              if (btn > 0) mix(0.08, 0.065, 0.045, btn * 0.75);
-            }
-          }
-          // Folded shirt collar edge resting on the upper chest outside the gaiter.
-          if (by > 1.40 && by < 1.48 && ax > hw + 0.005 && ax < 0.125) {
-            const colEdge = line(by - (1.425 + (ax - 0.095) * 0.35), 0.0038);
-            if (colEdge > 0) { const c = 1 - 0.32 * colEdge; r *= c; g *= c; b *= c; }
-          }
-          if (ax > hw + 0.02 && ax < 0.175 && by > 1.16 && by < 1.33) {
-            // Chest pockets: flap crease, vertical sides, bottom seam, and a button.
-            const px = ax - 0.128;
-            let d = by > 1.24 ? line(by - 1.285, 0.003) : 0;
-            if (Math.abs(px) < 0.044) d = Math.max(d, line(by - 1.28, 0.0026), line(by - 1.175, 0.0022) * 0.7);
-            if (by < 1.28 && by > 1.175) d = Math.max(d, line(Math.abs(px) - 0.044, 0.0024) * 0.72);
-            if (d > 0) { const c = 1 - 0.34 * d; r *= c; g *= c; b *= c; }
-            const btn = line(Math.hypot(px * 1.3, by - 1.27), 0.0042);
-            if (btn > 0) mix(0.085, 0.07, 0.045, btn * 0.8);
-          }
-        } else if (bz < -0.02) {
-          // Back shoulder yoke seam and collar bottom shadow.
-          const yoke = line(by - 1.355, 0.003) * 0.75 + line(by - 1.448, 0.0045) * 0.85;
-          if (yoke > 0) { const c = 1 - 0.24 * Math.min(1, yoke); r *= c; g *= c; b *= c; }
-        }
-        const hem = line(by - 0.832, 0.006);
-        if (hem > 0) { const c = 1 - 0.32 * hem; r *= c; g *= c; b *= c; }
-      } else if (mat === SLEEVE) {
-        const fold = 0.85 + 0.28 * noise(bx * 16, by * 9, bz * 16);
-        r *= fold; g *= fold; b *= fold;
-        // The cuff at the wrist: a seam and a slightly darker band.
-        if (by < 1.0) {
-          const seam = line(along - 0.86, 0.004);
-          const c = (along > 0.86 ? 0.9 : 1) - 0.3 * seam;
-          r *= c; g *= c; b *= c;
-        }
+        // Thick wavy dark brown-black hair with curl clumps and warm chestnut top sheen.
+        const hfx = fr[9], hfz = fr[11];
+        const hox = x - fr[6], hoz = z - fr[8];
+        const hx = hox * hfz - hoz * hfx, hy = y - fr[7], hz = hox * hfx + hoz * hfz;
+        const clump = noise(hx * 28, hy * 26, hz * 28);
+        const strand = noise(hx * 78, hy * 44, hz * 78);
+        const wave = 0.55 * clump + 0.45 * strand;
+        mix(0.028, 0.024, 0.024, (1 - wave) * 0.65);
+        const sheen = ss(0.44, 0.84, wave) * (0.30 + 0.70 * clamp01(ny));
+        mix(0.15, 0.115, 0.092, sheen * 0.65);
       } else if (mat === SCARF) {
-        // Snug dark knit folds ringing the neck.
-        const c = 0.72 + 0.45 * noise(bx * 26, by * 75, bz * 26);
-        r *= c; g *= c; b *= c;
+        // Dark charcoal folded neck gaiter with wrapped creases and soft knit grain.
+        const fold = Math.sin(by * 170 + bx * 24 + noise(bx * 22, by * 22, bz * 22) * 3.8);
+        const knit = noise(bx * 120, by * 120, bz * 120) - 0.5;
+        if (fold > 0) mix(0.20, 0.21, 0.23, fold * 0.45);
+        else mix(0.048, 0.050, 0.058, -fold * 0.55);
+        mix(r * 0.9, g * 0.9, b * 0.9, clamp01(knit * 0.3 + 0.1));
+      } else if (mat === SHIRT) {
+        // Open olive-brown utility overshirt: twill weave, drape folds, placket, buttons, pockets.
+        const drape = noise(bx * 18, by * 6.5, bz * 18) - 0.5;
+        const twill = noise(bx * 62 + by * 28, by * 62, bz * 62) - 0.5;
+        const shade = 1 + drape * 0.24 + twill * 0.08;
+        r *= shade; g *= shade; b *= shade;
+        const ax = Math.abs(bx);
+        // Front placket seam, open inner edge darkening, horn buttons and chest pocket flaps.
+        if (bz > 0.035 && by > 0.81 && by < 1.44) {
+          const placketEdge = ss(0.086, 0.066, ax);
+          mix(r * 0.72, g * 0.70, b * 0.66, placketEdge * 0.42);
+          const pSeam = line(ax - 0.092, 0.0018);
+          mix(r * 0.62, g * 0.60, b * 0.56, pSeam * 0.50);
+          // Horn buttons spaced down his right front placket.
+          if (bx > 0.066 && bx < 0.094 && by > 0.86 && by < 1.38) {
+            const gy = ((by - 0.90) % 0.105 + 0.105) % 0.105 - 0.0525;
+            const bd = Math.sqrt((bx - 0.080) * (bx - 0.080) + gy * gy);
+            if (bd < 0.0068) mix(0.09, 0.075, 0.055, (1 - ss(0.0040, 0.0068, bd)) * 0.85);
+          }
+          // Left and right utility chest pockets with stitched flaps.
+          if (ax > 0.098 && ax < 0.170 && by > 1.195 && by < 1.335) {
+            const pBox = Math.max(Math.abs(ax - 0.134) - 0.032, Math.abs(by - 1.262) - 0.064);
+            const pLine = line(pBox, 0.0017);
+            mix(r * 0.65, g * 0.62, b * 0.58, pLine * 0.52);
+            const flap = line(by - 1.300, 0.0020) * (1 - ss(0.030, 0.034, Math.abs(ax - 0.134)));
+            mix(r * 0.55, g * 0.52, b * 0.48, flap * 0.65);
+            const flapShade = ss(1.288, 1.298, by) * (1 - ss(1.299, 1.304, by)) * (1 - ss(0.030, 0.034, Math.abs(ax - 0.134)));
+            mix(r * 0.70, g * 0.67, b * 0.62, flapShade * 0.50);
+          }
+        }
+        // Collar fold shadow and edge stitching framing the dark neck gaiter.
+        if (by > 1.425 && ax < 0.118) {
+          const collarEdge = line((by - 1.435) - (ax - 0.068) * 0.85, 0.0022) * ss(0.030, 0.055, bz) * ss(0.062, 0.072, ax);
+          mix(r * 0.52, g * 0.50, b * 0.46, collarEdge * 0.65);
+        }
+        // Back yoke horizontal seam and subtle centre back pleat.
+        if (bz < -0.045) {
+          const yoke = line(by - 1.365, 0.0020);
+          mix(r * 0.68, g * 0.65, b * 0.60, yoke * 0.48);
+          const pleat = Math.exp(-bx * bx / 0.00055) * ss(0.86, 1.0, by) * (1 - ss(1.33, 1.37, by));
+          mix(r * 0.80, g * 0.78, b * 0.74, pleat * 0.36);
+        }
+        // Bottom hem stitching and gentle edge shadow.
+        if (by < 0.855) {
+          const hem = line(by - 0.830, 0.0018);
+          mix(r * 0.65, g * 0.62, b * 0.58, hem * 0.52);
+          mix(r * 0.72, g * 0.70, b * 0.66, ss(0.832, 0.808, by) * 0.42);
+        }
+      } else if (mat === SLEEVE) {
+        // Matching olive-brown sleeves with subtle inner-elbow folds and buttoned wrist cuffs.
+        const drape = noise(bx * 22, by * 10, bz * 22) - 0.5;
+        const twill = noise(bx * 62 + by * 28, by * 62, bz * 62) - 0.5;
+        let shade = 1 + drape * 0.24 + twill * 0.08;
+        const innerBend = ss(-0.02, 0.02, bz);
+        const elbow = Math.exp(-((by - 1.11) * (by - 1.11)) / 0.0030) * Math.sin(by * 95 + drape * 5) * innerBend;
+        shade *= 1 + elbow * 0.06;
+        r *= shade; g *= shade; b *= shade;
+        // Buttoned wrist cuff at the bottom of the forearm.
+        if (by < 0.920) {
+          const cuffSeam = line(by - 0.902, 0.0020);
+          mix(r * 0.60, g * 0.57, b * 0.54, cuffSeam * 0.65);
+          if (by < 0.902) {
+            mix(r * 0.92, g * 0.92, b * 0.90, 0.30);
+            const cuffEdge = ss(0.862, 0.840, by);
+            mix(r * 0.68, g * 0.65, b * 0.60, cuffEdge * 0.42);
+            const btnD = Math.sqrt((by - 0.876) * (by - 0.876) + (bz - 0.008) * (bz - 0.008));
+            if (btnD < 0.0062 && Math.abs(bx) > 0.24) mix(0.09, 0.075, 0.055, (1 - ss(0.0038, 0.0062, btnD)) * 0.85);
+          }
+        }
+      } else if (mat === TEE) {
+        // Dark forest-green graphic tee visible through the open overshirt front.
+        const fold = noise(bx * 24, by * 10, bz * 24) - 0.5;
+        const shade = 1 + fold * 0.18;
+        r *= shade; g *= shade; b *= shade;
+        const ax = Math.abs(bx);
+        // Crisp cast shadow from the overlapping open overshirt panels on either side.
+        const panelShade = ss(0.056, 0.068, ax);
+        mix(0.032, 0.042, 0.036, panelShade * 0.78);
+        // Retro varsity chest print: chunky ochre-orange block lettering above cream sub-text.
+        if (bz > 0.050 && ax < 0.050) {
+          const printFade = 1 - ss(0.044, 0.050, ax);
+          // Four blocky varsity letter glyphs spanning y = 1.235..1.315, ordered left to right.
+          if (by > 1.234 && by < 1.316) {
+            const u = (0.046 - bx) / 0.023;
+            const ci = Math.floor(u);
+            const lx = u - ci, ly = (by - 1.236) / 0.078;
+            let ink = 0;
+            if (ci >= 0 && ci < 4 && lx > 0.10 && lx < 0.90 && ly > 0.02 && ly < 0.98) {
+              const barL = lx < 0.34, barR = lx > 0.66, barT = ly > 0.74, barB = ly < 0.24, barM = ly > 0.42 && ly < 0.60;
+              if (ci === 0) ink = (barL || barT || barB || (barR && ly < 0.56) || (barM && lx > 0.48)) ? 1 : 0;
+              else if (ci === 1) ink = (barL || barR || barT || barB) ? 1 : 0;
+              else if (ci === 2) ink = (barL || barR || barT || barM) ? 1 : 0;
+              else ink = (barL || barB) ? 1 : 0;
+            }
+            if (ink > 0) {
+              const wear = 0.80 + 0.20 * noise(bx * 110, by * 110, bz * 110);
+              mix(0.48, 0.22, 0.075, ink * wear * printFade * 0.88);
+            }
+          }
+          // Cream-white varsity sub-text row directly below the orange lettering.
+          if (by > 1.200 && by < 1.224 && ax < 0.046) {
+            const su = (0.045 - bx) / 0.009;
+            const slx = su - Math.floor(su);
+            const sly = (by - 1.202) / 0.020;
+            const glyph = (slx > 0.16 && slx < 0.82 && sly > 0.08 && sly < 0.92 && Math.floor(su) !== 5) ? 1 : 0;
+            const hole = (slx > 0.38 && slx < 0.60 && sly > 0.32 && sly < 0.68) ? 1 : 0;
+            if (glyph && !hole) mix(0.60, 0.58, 0.52, printFade * 0.78);
+          }
+        }
+        // Clean horizontal tee hem and dark charcoal waistband peeking below the tee.
+        if (by < 0.935) {
+          const hem = line(by - 0.922, 0.0020);
+          mix(0.04, 0.05, 0.045, hem * 0.72);
+          if (by < 0.918) mix(0.062, 0.065, 0.074, ss(0.918, 0.908, by) * 0.98);
+        }
       } else if (mat === TROUSERS) {
-        // Denim: a fine weave and folds, dark at the jacket's hem.
-        const fold = 0.82 + 0.3 * noise(bx * 30, by * 4, bz * 30) + 0.08 * noise(bx * 300, by * 300, bz * 300);
-        const c = fold * (1 - 0.38 * Math.max(0, 1 - (0.822 - by) / 0.032));
-        r *= c; g *= c; b *= c;
+        // Dark charcoal-black relaxed utility trousers with waistband, side seams and gentle drape.
+        const fold = noise(bx * 18, by * 7.5, bz * 18) - 0.5;
+        const weave = noise(bx * 75, by * 75, bz * 75) - 0.5;
+        const shade = 1 + fold * 0.24 + weave * 0.09;
+        r *= shade; g *= shade; b *= shade;
+        const ax = Math.abs(bx);
+        // Waistband and matte black belt with a muted metal buckle at front centre.
+        if (by > 0.865) {
+          mix(0.044, 0.045, 0.050, ss(0.865, 0.880, by) * 0.75);
+          if (bz > 0.04 && ax < 0.022 && by > 0.875 && by < 0.912) {
+            const bBox = Math.max(ax - 0.017, Math.abs(by - 0.894) - 0.013);
+            const buckle = line(bBox, 0.0024);
+            mix(0.30, 0.31, 0.33, buckle * 0.82);
+          }
+        }
+        // Subtle front fly seam, outer leg seam and relaxed cargo pocket flap.
+        if (bz > 0.03 && by > 0.76 && by < 0.87) {
+          mix(r * 0.55, g * 0.55, b * 0.58, line(bx, 0.0018) * 0.60);
+        }
+        if (ax > 0.155 && Math.abs(bz) < 0.035 && by > 0.12 && by < 0.82) {
+          mix(r * 0.65, g * 0.65, b * 0.68, line(bz + 0.005, 0.0018) * 0.48);
+          if (by > 0.54 && by < 0.70) {
+            const cBox = Math.max(Math.abs(bz + 0.002) - 0.040, Math.abs(by - 0.62) - 0.072);
+            mix(r * 0.55, g * 0.55, b * 0.58, line(cBox, 0.0020) * 0.60);
+          }
+        }
+        if (by < 0.115) mix(r * 0.65, g * 0.65, b * 0.68, ss(0.115, 0.085, by) * 0.45);
       } else if (mat === SHOE) {
-        if (by < 0.02) mix(0.62, 0.6, 0.56, 1);
-        else if (by > 0.06) { const c = 0.9; r *= c; g *= c; b *= c; }
+        // Low-top dark charcoal sneakers with a muted stone-white midsole and subtle lace bars.
+        const grain = noise(bx * 85, by * 85, bz * 85) - 0.5;
+        r *= 1 + grain * 0.12; g *= 1 + grain * 0.12; b *= 1 + grain * 0.12;
+        if (by < 0.028) {
+          const sole = 1 - ss(0.024, 0.028, by);
+          mix(0.54, 0.51, 0.45, sole * 0.95);
+          const fox = line(by - 0.0255, 0.0018);
+          mix(0.05, 0.05, 0.055, fox * 0.80);
+          if (by < 0.008) mix(0.055, 0.055, 0.06, (1 - ss(0.005, 0.008, by)) * 0.90);
+        } else if (ny > 0.35 && bz > 0.015 && bz < 0.105) {
+          const lx = Math.abs(Math.abs(bx) - 0.113);
+          if (lx < 0.020) {
+            const lace = line(((bz - 0.022) % 0.016) - 0.008, 0.0022) * (1 - ss(0.014, 0.020, lx));
+            mix(0.24, 0.24, 0.26, lace * 0.65);
+          }
+        }
       } else if (mat === SKIN) {
-        // Natural skin grain, wrist cuff shadow, and slightly darker palm and fingers.
-        const grain = 0.94 + 0.1 * noise(bx * 160, by * 160, bz * 160);
-        let c = grain;
-        if (by > 0.81 && by < 0.86) c *= 1 - 0.24 * Math.min(1, (by - 0.81) / 0.035);
-        if (along > 0.58 && by < 0.82) c *= 1 - 0.18 * (along - 0.58) / 0.42;
-        r *= c; g *= c; b *= c;
+        // Hands and fingers: warm skin tone with subtle palm shade and knuckle creases.
+        const skinN = noise(bx * 80, by * 80, bz * 80) - 0.5;
+        r *= 1 + skinN * 0.08; g *= 1 + skinN * 0.08; b *= 1 + skinN * 0.08;
+        const inner = clamp01(-(nx * fz - nz * fx) * (bx > 0 ? 1 : -1));
+        mix(r * 0.80, g * 0.76, b * 0.74, inner * 0.35);
+        if (by < 0.76) {
+          const finger = line(((bz - 0.038) % 0.014) - 0.007, 0.0014);
+          mix(r * 0.72, g * 0.68, b * 0.65, finger * 0.35);
+        }
       }
       col[0] = r; col[1] = g; col[2] = b;
     }

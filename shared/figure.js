@@ -16,102 +16,112 @@
   // Material ids, shared with the renderer.
   const M = { SKIN: 0, HEAD: 1, HAIR: 2, SHIRT: 3, TROUSERS: 4, SHOE: 5, SLEEVE: 6, TEE: 7, SCARF: 8 };
 
-  // Şeref, 1.78 m, from his mirror photo: a solid, broad build (wide shoulders, deep chest, a
-  // little belly, thick arms and legs), a full face, thick wavy dark hair with a big top and a
-  // fringe, thin dark glasses, a dark neck gaiter, an open olive-brown overshirt jacket with
-  // chest pockets and long sleeves over a black graphic tee, dark jeans. The shoes are out of
-  // the photo; dark sneakers with pale soles.
+  // Şeref, 1.78 m: fair skin, thick wavy dark hair, semi-rimless glasses, dark charcoal neck
+  // gaiter, open olive-brown utility overshirt over a dark green graphic tee, dark charcoal
+  // relaxed trousers, and low-profile dark trainers.
   const SEREF = {
     name: 'Şeref',
     height: 1.78,
     glasses: true,
-    // Colours before light, on the scale of the wallpaper (0.86, 0.74, 0.40) and the carpet:
-    // skin and cloth reflect far less than the pale wallpaper does.
     palette: {
-      [M.SKIN]: [0.42, 0.285, 0.22],
-      [M.HEAD]: [0.47, 0.325, 0.255],
-      [M.HAIR]: [0.042, 0.03, 0.022],
-      [M.SHIRT]: [0.15, 0.125, 0.068],
-      [M.SLEEVE]: [0.15, 0.125, 0.068],
-      [M.TROUSERS]: [0.042, 0.044, 0.052],
-      [M.SHOE]: [0.075, 0.07, 0.068],
-      [M.TEE]: [0.024, 0.024, 0.026],
-      [M.SCARF]: [0.046, 0.046, 0.052],
+      [M.SKIN]: [0.55, 0.40, 0.33],
+      [M.HEAD]: [0.56, 0.405, 0.335],
+      [M.HAIR]: [0.062, 0.050, 0.046],
+      [M.SHIRT]: [0.220, 0.184, 0.124],
+      [M.TROUSERS]: [0.072, 0.075, 0.084],
+      [M.SHOE]: [0.082, 0.083, 0.090],
+      [M.SLEEVE]: [0.220, 0.184, 0.124],
+      [M.TEE]: [0.102, 0.152, 0.124],
+      [M.SCARF]: [0.115, 0.120, 0.136],
     },
-    // A relaxed stand, the weight a little on the right leg, feet apart and turned out a touch,
-    // the arms hanging clear of the broad trunk with the elbows soft.
     joints: {
-      head: [0, 1.64, 0.004],
-      neck: [0, 1.495, -0.006],
-      chest: [0, 1.29, 0],
-      pelvis: [0, 0.955, 0],
-      shoulderL: [-0.212, 1.362, -0.014], shoulderR: [0.212, 1.36, -0.014],
-      elbowL: [-0.254, 1.092, -0.024], elbowR: [0.252, 1.09, -0.02],
-      wristL: [-0.246, 0.848, 0.038], wristR: [0.244, 0.846, 0.042],
-      hipL: [-0.102, 0.915, 0], hipR: [0.104, 0.912, 0.004],
-      kneeL: [-0.108, 0.495, 0.02], kneeR: [0.106, 0.492, 0.012],
-      ankleL: [-0.116, 0.08, -0.02], ankleR: [0.112, 0.078, -0.014],
+      head: [0, 1.636, 0.016],
+      neck: [0, 1.500, -0.004],
+      chest: [0, 1.320, 0.004],
+      waist: [0, 1.050, 0.000],
+      pelvis: [0, 0.895, -0.004],
+      shR: [0.188, 1.394, -0.010],
+      shL: [-0.188, 1.398, -0.008],
+      elR: [0.236, 1.106, -0.020],
+      elL: [-0.238, 1.110, -0.016],
+      wrR: [0.234, 0.854, 0.028],
+      wrL: [-0.238, 0.858, 0.020],
+      haR: [0.226, 0.768, 0.042],
+      haL: [-0.230, 0.772, 0.034],
+      hipR: [0.090, 0.835, -0.004],
+      hipL: [-0.090, 0.835, -0.006],
+      knR: [0.104, 0.475, 0.014],
+      knL: [-0.106, 0.475, 0.006],
+      anR: [0.114, 0.112, -0.002],
+      anL: [-0.114, 0.112, -0.016],
+      ftR: [0.124, 0.038, 0.078],
+      ftL: [-0.122, 0.038, 0.062],
     },
-    // [jointA, offA, jointB, offB, r1, r2, material]
+    // [jointA, offA, jointB, offB, r1, r2, material] — 48 shapes total (limit 48).
     shapes: [
-      // Head: skull, a full oval face tapering to a softly rounded chin, straight nose, tucked ears.
-      ['head', [0, 0.004, -0.004], 'head', [0, 0.02, -0.01], 0.088, 0.086, M.HEAD],
-      ['head', [0, -0.016, 0.028], 'head', [0, -0.084, 0.042], 0.074, 0.044, M.HEAD],
-      ['head', [0, 0.008, 0.093], 'head', [0, -0.032, 0.109], 0.008, 0.0115, M.HEAD],
-      ['head', [-0.08, -0.008, -0.014], 'head', [-0.08, -0.03, -0.018], 0.013, 0.011, M.HEAD],
-      ['head', [0.08, -0.008, -0.014], 'head', [0.08, -0.03, -0.018], 0.013, 0.011, M.HEAD],
-      // Full soft cheeks and jawline tapering smoothly into the rounded chin.
-      ['head', [-0.048, -0.036, 0.008], 'head', [-0.026, -0.072, 0.036], 0.029, 0.025, M.HEAD],
-      ['head', [0.048, -0.036, 0.008], 'head', [0.026, -0.072, 0.036], 0.029, 0.025, M.HEAD],
-      // Thick wavy hair: tall tousled crown with asymmetric curls breaking the top outline, fuller
-      // upper waves tapering neatly above the ears, wavy fringe above the brows, and a full back.
-      ['head', [0, 0.078, 0.012], 'head', [-0.004, 0.072, -0.044], 0.066, 0.062, M.HAIR],
-      ['head', [-0.034, 0.108, 0.022], 'head', [0.016, 0.122, -0.006], 0.04, 0.042, M.HAIR],
-      ['head', [0.036, 0.104, 0.006], 'head', [-0.018, 0.108, -0.042], 0.036, 0.038, M.HAIR],
-      ['head', [-0.012, 0.132, 0.008], 'head', [0.028, 0.126, -0.02], 0.028, 0.026, M.HAIR],
-      ['head', [-0.044, 0.118, -0.004], 'head', [-0.058, 0.098, 0.028], 0.026, 0.024, M.HAIR],
-      ['head', [-0.052, 0.084, 0.022], 'head', [-0.068, 0.062, -0.014], 0.034, 0.031, M.HAIR],
-      ['head', [0.054, 0.086, 0.018], 'head', [0.07, 0.06, -0.018], 0.034, 0.031, M.HAIR],
-      ['head', [-0.062, 0.044, 0.01], 'head', [-0.068, 0.014, -0.028], 0.032, 0.026, M.HAIR],
-      ['head', [0.062, 0.044, 0.01], 'head', [0.068, 0.014, -0.028], 0.032, 0.026, M.HAIR],
-      ['head', [-0.048, 0.066, 0.052], 'head', [-0.006, 0.044, 0.072], 0.031, 0.025, M.HAIR],
-      ['head', [0.048, 0.068, 0.05], 'head', [0.022, 0.048, 0.07], 0.029, 0.024, M.HAIR],
-      ['head', [-0.024, 0.034, -0.066], 'head', [-0.018, -0.05, -0.056], 0.052, 0.04, M.HAIR],
-      ['head', [0.024, 0.034, -0.066], 'head', [0.018, -0.05, -0.056], 0.052, 0.04, M.HAIR],
-      // Snug neck gaiter tucked up to the jaw, enclosed at the back and sides by the shirt collar.
-      ['neck', [0, -0.018, 0.018], 'head', [0, -0.092, 0.014], 0.058, 0.053, M.SCARF],
-      ['neck', [-0.052, -0.002, -0.038], 'neck', [0.052, -0.002, -0.038], 0.046, 0.046, M.SHIRT],
-      ['neck', [-0.066, 0.006, -0.018], 'neck', [-0.088, -0.056, 0.064], 0.026, 0.014, M.SHIRT],
-      ['neck', [0.066, 0.006, -0.018], 'neck', [0.088, -0.056, 0.064], 0.026, 0.014, M.SHIRT],
-      // Broad deep chest, natural sloping trapezius, smooth back drape, and a little belly.
-      ['chest', [-0.074, -0.1, 0.016], 'chest', [-0.072, 0.028, 0.008], 0.13, 0.114, M.SHIRT],
-      ['chest', [0.074, -0.1, 0.016], 'chest', [0.072, 0.028, 0.008], 0.13, 0.114, M.SHIRT],
-      ['chest', [0, -0.04, -0.034], 'neck', [0, -0.04, -0.034], 0.098, 0.08, M.SHIRT],
-      ['pelvis', [0, -0.04, -0.016], 'chest', [0, -0.05, -0.022], 0.112, 0.116, M.SHIRT],
-      ['neck', [-0.055, -0.022, -0.014], 'shoulderL', [0.008, 0, 0], 0.058, 0.064, M.SHIRT],
-      ['neck', [0.055, -0.022, -0.014], 'shoulderR', [-0.008, 0, 0], 0.058, 0.064, M.SHIRT],
-      ['pelvis', [-0.07, -0.045, 0.026], 'chest', [-0.076, -0.1, 0.028], 0.12, 0.13, M.SHIRT],
-      ['pelvis', [0.07, -0.045, 0.026], 'chest', [0.076, -0.1, 0.028], 0.12, 0.13, M.SHIRT],
-      // Hips: dark jeans with the overshirt hem painted down over them.
-      ['pelvis', [-0.08, -0.085, 0.004], 'pelvis', [-0.074, 0.01, 0.008], 0.114, 0.114, M.TROUSERS],
-      ['pelvis', [0.08, -0.085, 0.004], 'pelvis', [0.074, 0.01, 0.008], 0.114, 0.114, M.TROUSERS],
-      // Thick arms in relaxed long sleeves, plus cupped hands with thumbs.
-      ['shoulderL', [0, 0, 0], 'elbowL', [0, 0, 0], 0.067, 0.058, M.SLEEVE],
-      ['shoulderR', [0, 0, 0], 'elbowR', [0, 0, 0], 0.067, 0.058, M.SLEEVE],
-      ['elbowL', [0, 0, 0], 'wristL', [0, 0.012, 0], 0.057, 0.048, M.SLEEVE],
-      ['elbowR', [0, 0, 0], 'wristR', [0, 0.012, 0], 0.057, 0.048, M.SLEEVE],
-      ['wristL', [0, -0.012, 0.002], 'wristL', [0.014, -0.098, 0.02], 0.032, 0.025, M.SKIN],
-      ['wristR', [0, -0.012, 0.002], 'wristR', [-0.014, -0.098, 0.02], 0.032, 0.025, M.SKIN],
-      ['wristL', [0.016, -0.028, 0.02], 'wristL', [0.024, -0.068, 0.042], 0.016, 0.012, M.SKIN],
-      ['wristR', [-0.016, -0.028, 0.02], 'wristR', [-0.024, -0.068, 0.042], 0.016, 0.012, M.SKIN],
-      // Legs in relaxed straight dark jeans.
-      ['hipL', [0, 0, 0], 'kneeL', [0, 0, 0], 0.104, 0.078, M.TROUSERS],
-      ['hipR', [0, 0, 0], 'kneeR', [0, 0, 0], 0.104, 0.078, M.TROUSERS],
-      ['kneeL', [0, 0, 0], 'ankleL', [0, 0.026, 0], 0.075, 0.064, M.TROUSERS],
-      ['kneeR', [0, 0, 0], 'ankleR', [0, 0.026, 0], 0.075, 0.064, M.TROUSERS],
-      // Sneakers: low-profile heel to toe, slightly turned out, resting flat on the floor.
-      ['ankleL', [0.002, -0.038, -0.036], 'ankleL', [-0.022, -0.052, 0.156], 0.042, 0.027, M.SHOE],
-      ['ankleR', [-0.002, -0.036, -0.036], 'ankleR', [0.02, -0.05, 0.156], 0.042, 0.027, M.SHOE],
+      // Head: cranium, cleanly tapered jaw and chin above the scarf, cheeks, nose and ears.
+      ['head', [0, 0.016, 0.002], 'head', [0, 0.040, -0.016], 0.072, 0.074, M.HEAD],
+      ['head', [0, -0.008, 0.012], 'head', [0, -0.068, 0.028], 0.063, 0.034, M.HEAD],
+      ['head', [0.032, -0.016, 0.006], 'head', [0.026, -0.046, 0.014], 0.043, 0.034, M.HEAD],
+      ['head', [-0.032, -0.016, 0.006], 'head', [-0.026, -0.046, 0.014], 0.043, 0.034, M.HEAD],
+      ['head', [0, 0.012, 0.060], 'head', [0, -0.022, 0.078], 0.010, 0.010, M.HEAD],
+      ['head', [0.072, 0.002, -0.010], 'head', [0.070, -0.026, -0.012], 0.013, 0.011, M.HEAD],
+      ['head', [-0.072, 0.002, -0.010], 'head', [-0.070, -0.026, -0.012], 0.013, 0.011, M.HEAD],
+
+      // Hair: full bushy curly crown, rounded tousled top, straight wavy fringe, wide sides and nape.
+      ['head', [-0.014, 0.074, 0.002], 'head', [0.014, 0.076, -0.034], 0.070, 0.068, M.HAIR],
+      ['head', [-0.028, 0.093, 0.002], 'head', [0.028, 0.096, -0.018], 0.048, 0.048, M.HAIR],
+      ['head', [-0.048, 0.056, 0.046], 'head', [0.048, 0.058, 0.044], 0.029, 0.029, M.HAIR],
+      ['head', [0.063, 0.062, 0.010], 'head', [0.064, 0.020, -0.032], 0.044, 0.038, M.HAIR],
+      ['head', [-0.063, 0.060, 0.012], 'head', [-0.064, 0.018, -0.032], 0.044, 0.038, M.HAIR],
+      ['head', [-0.028, 0.038, -0.052], 'head', [0.028, 0.038, -0.052], 0.060, 0.060, M.HAIR],
+      ['head', [-0.026, -0.020, -0.054], 'head', [0.026, -0.020, -0.054], 0.046, 0.046, M.HAIR],
+
+      // Neck gaiter (dark folded snood) recessed cleanly under the chin, framed by the shirt collar.
+      ['neck', [0, 0.030, 0.000], 'neck', [0, -0.032, -0.002], 0.056, 0.064, M.SCARF],
+      ['neck', [-0.024, 0.028, 0.004], 'neck', [0.024, 0.028, 0.004], 0.045, 0.045, M.SCARF],
+      ['neck', [0.058, 0.026, -0.012], 'neck', [0.076, -0.028, 0.050], 0.023, 0.020, M.SHIRT],
+      ['neck', [-0.058, 0.026, -0.012], 'neck', [-0.076, -0.028, 0.050], 0.023, 0.020, M.SHIRT],
+      ['neck', [-0.048, 0.006, -0.038], 'neck', [0.048, 0.006, -0.038], 0.029, 0.029, M.SHIRT],
+
+      // Inner torso: recessed dark forest-green graphic tee ending cleanly at the waist.
+      ['chest', [0, 0.118, 0.008], 'waist', [0, 0.120, 0.010], 0.088, 0.086, M.TEE],
+      ['waist', [0, 0.120, 0.010], 'pelvis', [0, 0.092, 0.008], 0.086, 0.082, M.TEE],
+
+      // Open olive-brown overshirt: sloped shoulders, proud front panels and level flat back.
+      ['chest', [0.062, 0.145, -0.012], 'shR', [-0.010, 0.008, -0.002], 0.058, 0.061, M.SHIRT],
+      ['chest', [-0.062, 0.145, -0.012], 'shL', [0.010, 0.008, -0.002], 0.058, 0.061, M.SHIRT],
+      ['chest', [0.110, 0.082, 0.024], 'waist', [0.110, 0.095, 0.026], 0.082, 0.081, M.SHIRT],
+      ['chest', [-0.110, 0.082, 0.024], 'waist', [-0.110, 0.095, 0.026], 0.082, 0.081, M.SHIRT],
+      ['waist', [0.110, 0.095, 0.026], 'pelvis', [0.112, -0.005, 0.020], 0.081, 0.079, M.SHIRT],
+      ['waist', [-0.110, 0.095, 0.026], 'pelvis', [-0.112, -0.005, 0.020], 0.081, 0.079, M.SHIRT],
+      ['chest', [0.094, 0.088, -0.026], 'pelvis', [0.098, -0.005, -0.024], 0.082, 0.080, M.SHIRT],
+      ['chest', [-0.094, 0.088, -0.026], 'pelvis', [-0.098, -0.005, -0.024], 0.082, 0.080, M.SHIRT],
+      ['chest', [0, 0.095, -0.026], 'pelvis', [0, 0.006, -0.024], 0.082, 0.080, M.SHIRT],
+
+      // Arms: relaxed overshirt sleeves separated cleanly from the waist, plus palms and fingers.
+      ['shR', [0, -0.008, 0], 'elR', [0, 0, 0], 0.055, 0.048, M.SLEEVE],
+      ['shL', [0, -0.008, 0], 'elL', [0, 0, 0], 0.055, 0.048, M.SLEEVE],
+      ['elR', [0, 0, 0], 'wrR', [0, 0.008, 0], 0.047, 0.036, M.SLEEVE],
+      ['elL', [0, 0, 0], 'wrL', [0, 0.008, 0], 0.047, 0.036, M.SLEEVE],
+      ['wrR', [0, -0.010, 0.004], 'haR', [0, 0.006, 0], 0.030, 0.025, M.SKIN],
+      ['wrL', [0, -0.010, 0.004], 'haL', [0, 0.006, 0], 0.030, 0.025, M.SKIN],
+      ['haR', [-0.004, 0, 0.002], 'haR', [-0.012, -0.036, -0.008], 0.022, 0.016, M.SKIN],
+      ['haL', [0.004, 0, 0.002], 'haL', [0.012, -0.036, -0.008], 0.022, 0.016, M.SKIN],
+
+      // Pelvis and legs: dark charcoal relaxed-fit trousers with a natural slightly open stance.
+      ['pelvis', [0.068, 0.002, 0.000], 'hipR', [0, -0.015, 0], 0.088, 0.086, M.TROUSERS],
+      ['pelvis', [-0.068, 0.002, 0.000], 'hipL', [0, -0.015, 0], 0.088, 0.086, M.TROUSERS],
+      ['hipR', [0, -0.015, 0], 'knR', [0, 0, 0], 0.085, 0.068, M.TROUSERS],
+      ['hipL', [0, -0.015, 0], 'knL', [0, 0, 0], 0.085, 0.068, M.TROUSERS],
+      ['knR', [0, 0, 0], 'anR', [0, 0.005, 0], 0.066, 0.056, M.TROUSERS],
+      ['knL', [0, 0, 0], 'anL', [0, 0.005, 0], 0.066, 0.056, M.TROUSERS],
+
+      // Shoes: dark low-top trainers resting cleanly on y = 0 with slight natural toe-out.
+      ['anR', [0, -0.066, -0.026], 'ftR', [0, 0.002, 0.000], 0.046, 0.040, M.SHOE],
+      ['anL', [0, -0.066, -0.026], 'ftL', [0, 0.002, 0.000], 0.046, 0.040, M.SHOE],
+      ['ftR', [0, -0.002, -0.005], 'ftR', [0.012, -0.006, 0.078], 0.038, 0.032, M.SHOE],
+      ['ftL', [0, -0.002, -0.005], 'ftL', [-0.012, -0.006, 0.078], 0.038, 0.032, M.SHOE],
     ],
   };
 
