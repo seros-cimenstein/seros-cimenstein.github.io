@@ -14,7 +14,7 @@
   'use strict';
 
   // Material ids, shared with the renderer.
-  const M = { SKIN: 0, HEAD: 1, HAIR: 2, SHIRT: 3, TROUSERS: 4, SHOE: 5, SLEEVE: 6, TEE: 7, SCARF: 8 };
+  const M = { SKIN: 0, HEAD: 1, HAIR: 2, SHIRT: 3, TROUSERS: 4, SHOE: 5, SLEEVE: 6, TEE: 7, SCARF: 8, FUR: 9, APPLE: 10, STEM: 11 };
 
   // Şeref, 1.78 m: fair skin, narrower oval face, thick wavy dark hair, semi-rimless glasses,
   // dark charcoal neck gaiter, open olive-brown utility overshirt over a dark green graphic tee,
@@ -125,6 +125,106 @@
     ],
   };
 
+  // Pushistov ("Newton"), 1.80 m: faceless lean humanoid covered in dense clean white fur,
+  // full round head on a short thick neck, rounded fingerless fur mitts, continuous furry legs
+  // and rounded paws, and a glossy orange-red apple lodged half-sunk into the top of his head.
+  const PUSHISTOV = {
+    name: 'Pushistov',
+    height: 1.80,
+    glasses: false,
+    fur: true,
+    palette: {
+      [M.SKIN]: [0.85, 0.87, 0.92],
+      [M.FUR]: [0.86, 0.88, 0.93],
+      [M.APPLE]: [0.82, 0.19, 0.032],
+      [M.STEM]: [0.09, 0.062, 0.036],
+    },
+    joints: {
+      head: [0, 1.630, 0.016],
+      neck: [0, 1.515, 0.002],
+      chest: [0, 1.378, 0.010],
+      waist: [0, 1.105, -0.004],
+      pelvis: [0, 0.925, -0.004],
+      shR: [0.180, 1.456, -0.006],
+      shL: [-0.180, 1.460, -0.004],
+      elR: [0.246, 1.178, -0.018],
+      elL: [-0.250, 1.182, -0.014],
+      wrR: [0.266, 0.942, 0.026],
+      wrL: [-0.270, 0.946, 0.020],
+      haR: [0.266, 0.858, 0.042],
+      haL: [-0.270, 0.862, 0.036],
+      hipR: [0.088, 0.878, -0.004],
+      hipL: [-0.088, 0.878, -0.006],
+      knR: [0.096, 0.488, 0.016],
+      knL: [-0.098, 0.488, 0.010],
+      anR: [0.106, 0.114, -0.004],
+      anL: [-0.106, 0.114, -0.014],
+      ftR: [0.114, 0.040, 0.066],
+      ftL: [-0.112, 0.040, 0.056],
+    },
+    // [jointA, offA, jointB, offB, r1, r2, material] — 47 shapes total (limit 48).
+    shapes: [
+      // Faceless furry head: full round human-sized skull with plush fur volume, clearly wider than neck.
+      ['head', [0, 0.036, -0.004], 'head', [0, 0.024, -0.024], 0.092, 0.088, M.FUR],
+      ['head', [0, 0.012, 0.014], 'head', [0, -0.056, 0.016], 0.083, 0.066, M.FUR],
+      ['head', [0.036, 0.010, -0.002], 'head', [0.028, -0.044, 0.004], 0.066, 0.055, M.FUR],
+      ['head', [-0.036, 0.010, -0.002], 'head', [-0.028, -0.044, 0.004], 0.066, 0.055, M.FUR],
+      ['head', [0, -0.010, -0.032], 'head', [0, -0.046, -0.024], 0.074, 0.062, M.FUR],
+
+      // Glossy orange-red apple lodged half-sunk into the crown so blood-soaked fur rises around its lower half.
+      ['head', [0.014, 0.096, -0.006], 'head', [0.022, 0.128, -0.002], 0.041, 0.044, M.APPLE],
+      ['head', [0.006, 0.124, 0.008], 'head', [0.014, 0.135, 0.007], 0.034, 0.031, M.APPLE],
+      ['head', [0.032, 0.122, -0.004], 'head', [0.037, 0.133, -0.008], 0.033, 0.030, M.APPLE],
+      ['head', [0.016, 0.122, -0.018], 'head', [0.022, 0.133, -0.017], 0.033, 0.030, M.APPLE],
+      ['head', [0.022, 0.156, -0.004], 'head', [0.029, 0.174, -0.002], 0.0034, 0.0022, M.STEM],
+
+      // Short thick furry neck flowing directly into natural sloped shoulders and upper chest.
+      ['neck', [0, 0.042, 0.004], 'neck', [0, -0.038, -0.002], 0.066, 0.080, M.FUR],
+      ['neck', [0.050, -0.018, -0.006], 'shR', [-0.016, 0.016, -0.002], 0.068, 0.058, M.FUR],
+      ['neck', [-0.050, -0.018, -0.006], 'shL', [0.016, 0.016, -0.002], 0.068, 0.058, M.FUR],
+
+      // Lean humanoid torso: natural chest fullness, subtle waist curve and rounded glutes.
+      ['chest', [0.064, 0.058, 0.010], 'waist', [0.050, 0.048, 0.004], 0.088, 0.072, M.FUR],
+      ['chest', [-0.064, 0.058, 0.010], 'waist', [-0.050, 0.048, 0.004], 0.088, 0.072, M.FUR],
+      ['chest', [0, 0.066, 0.014], 'waist', [0, 0.020, 0.004], 0.086, 0.074, M.FUR],
+      ['chest', [0.052, 0.052, -0.018], 'waist', [0.044, 0.036, -0.018], 0.078, 0.064, M.FUR],
+      ['chest', [-0.052, 0.052, -0.018], 'waist', [-0.044, 0.036, -0.018], 0.078, 0.064, M.FUR],
+      ['waist', [0.048, 0.032, 0.002], 'pelvis', [0.064, -0.010, -0.002], 0.072, 0.082, M.FUR],
+      ['waist', [-0.048, 0.032, 0.002], 'pelvis', [-0.064, -0.010, -0.002], 0.072, 0.082, M.FUR],
+      ['waist', [0, 0.022, 0.000], 'pelvis', [0, -0.018, -0.002], 0.074, 0.084, M.FUR],
+      ['pelvis', [0.054, -0.010, -0.028], 'hipR', [-0.008, -0.018, -0.026], 0.076, 0.080, M.FUR],
+      ['pelvis', [-0.054, -0.010, -0.028], 'hipL', [0.008, -0.018, -0.026], 0.076, 0.080, M.FUR],
+
+      // Relaxed arms hanging a little away from the body, ending in plump fingerless fur mitts.
+      ['shR', [-0.004, 0.002, 0], 'shR', [0.014, -0.032, -0.002], 0.056, 0.052, M.FUR],
+      ['shL', [0.004, 0.002, 0], 'shL', [-0.014, -0.032, -0.002], 0.056, 0.052, M.FUR],
+      ['shR', [0.012, -0.024, 0], 'elR', [0, 0.004, 0], 0.051, 0.044, M.FUR],
+      ['shL', [-0.012, -0.024, 0], 'elL', [0, 0.004, 0], 0.051, 0.044, M.FUR],
+      ['elR', [0, 0.002, 0], 'wrR', [0, 0.010, 0], 0.044, 0.037, M.FUR],
+      ['elL', [0, 0.002, 0], 'wrL', [0, 0.010, 0], 0.044, 0.037, M.FUR],
+      ['wrR', [0, -0.004, 0.002], 'haR', [0.004, -0.006, 0.006], 0.042, 0.054, M.FUR],
+      ['wrL', [0, -0.004, 0.002], 'haL', [-0.004, -0.006, 0.006], 0.042, 0.054, M.FUR],
+      ['haR', [0.004, -0.006, 0.006], 'haR', [-0.004, -0.032, 0.010], 0.054, 0.044, M.FUR],
+      ['haL', [-0.004, -0.006, 0.006], 'haL', [0.004, -0.032, 0.010], 0.054, 0.044, M.FUR],
+      ['haR', [-0.022, 0.016, 0.022], 'haR', [-0.024, -0.004, 0.028], 0.027, 0.024, M.FUR],
+      ['haL', [0.022, 0.016, 0.022], 'haL', [0.024, -0.004, 0.028], 0.027, 0.024, M.FUR],
+
+      // Continuous furry legs with natural thigh/calf taper merging into rounded fur paws.
+      ['pelvis', [0.068, -0.010, 0.000], 'hipR', [0.006, -0.020, 0.004], 0.084, 0.082, M.FUR],
+      ['pelvis', [-0.068, -0.010, 0.000], 'hipL', [-0.006, -0.020, 0.004], 0.084, 0.082, M.FUR],
+      ['hipR', [0.006, -0.016, 0.004], 'knR', [0, 0.036, 0.004], 0.080, 0.060, M.FUR],
+      ['hipL', [-0.006, -0.016, 0.004], 'knL', [0, 0.036, 0.004], 0.080, 0.060, M.FUR],
+      ['knR', [0, 0.030, 0.004], 'knR', [0.004, -0.100, -0.012], 0.058, 0.062, M.FUR],
+      ['knL', [0, 0.030, 0.004], 'knL', [-0.004, -0.100, -0.012], 0.058, 0.062, M.FUR],
+      ['knR', [0.004, -0.095, -0.012], 'anR', [0, -0.014, -0.006], 0.060, 0.045, M.FUR],
+      ['knL', [-0.004, -0.095, -0.012], 'anL', [0, -0.014, -0.006], 0.060, 0.045, M.FUR],
+      ['anR', [0, -0.044, -0.016], 'ftR', [0.002, 0.004, -0.006], 0.046, 0.042, M.FUR],
+      ['anL', [0, -0.044, -0.016], 'ftL', [-0.002, 0.004, -0.006], 0.046, 0.042, M.FUR],
+      ['ftR', [0.002, 0.002, -0.002], 'ftR', [0.004, -0.002, 0.058], 0.041, 0.036, M.FUR],
+      ['ftL', [-0.002, 0.002, -0.002], 'ftL', [-0.004, -0.002, 0.058], 0.041, 0.036, M.FUR],
+    ],
+  };
+
   const STRIDE = 9;
 
   function place(recipe, x, y, z, yaw, out) {
@@ -152,10 +252,11 @@
     out.n = n;
     out.palette = recipe.palette;
     out.glasses = !!recipe.glasses;
+    out.fur = !!recipe.fur;
     return out;
   }
 
-  const Figure = { M, SEREF, STRIDE, place };
+  const Figure = { M, SEREF, PUSHISTOV, STRIDE, place };
   if (typeof window !== 'undefined') window.Figure = Figure;
   if (typeof module !== 'undefined') module.exports = Figure;
 })();

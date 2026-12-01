@@ -1,6 +1,6 @@
 # People in Level 0: plan
 
-**Status: Phase 1 done.** Şeref is modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d)` stands him `d` m ahead. He does not walk yet and is not in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270: about +14 ms with him 2.4 m away, about +60 ms at 0.9 m); that is Phase 6.
+**Status: Phases 1 and 3 done.** Şeref and Pushistov are modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d, turn, side, who)` stands one of them (`'seref'`, the default, or `'pushistov'`) `d` m ahead. Neither walks yet or is in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270, one run: Şeref about +20 ms at 2.4 m and +56 ms at 0.9 m; Pushistov, whose fur costs more, about +29 ms at 2.4 m and +100 ms at 0.9 m); that is Phase 6.
 
 ## The list (saved as asked)
 
@@ -40,6 +40,7 @@ Sources:
 - **The apple:** An **apple is stuck in the top of his head**, and the fur around it is soaked red. The developers nicknamed him "Newton", after the apple that supposedly fell on Newton's head. In the 2012 still the apple looks pale and sits in a red, bloody crown. In the achievement art it is a glossy orange-red apple.
 - **Body:** The 2012 full-body still shows a lean human build, not bulky. He is fully covered in short, dense white fur. His arms end in rounded fur mitts with no visible fingers. Red blood runs from the head down onto the neck and chest. In that still he staggers, arms flung out wide for balance and knees bent. That pose is the reference for his drunk walk.
 - **Where it fits here:** He is a lost, faceless thing stumbling through the yellow rooms. That fits the Kane Pixels mood the taste file asks for: things that are "wrong" but still look real, and quiet that keeps you listening.
+- **How he was built:** Gemini 4 Neon modelled him in a sandbox from the three stills above and these facts only, then took one round of notes in the same conversation: a rounder, bigger head on a shorter, thicker neck, clean white fur instead of mottled grey, and the apple sunk halfway into the crown instead of sitting on it like a hat. He is 47 round cones at 1.80 m in a relaxed stand, materials fur, apple and stem. Only near fur cones does the ray march a displaced field: a 9 mm noise offset carves a fuzzy silhouette, while light and AO read the smooth body so the fur looks soft, not rocky. Colour adds combed strands, a cool grazing rim, and blood keyed to the apple's position: soaked crown, ragged streaks over the upper head, drips down the neck and chest. The apple is the newer art's glossy orange-red, with a highlight and a dark stem.
 
 ## Rules that shape the build
 
