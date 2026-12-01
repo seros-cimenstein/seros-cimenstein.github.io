@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+'use strict';
+
+// People's walk and run (shared/stride.js) checked at 30 fps, without a browser: the same
+// seed walks the same, feet stay put while planted, the legs reach them, a sober walker
+// walks straight, a drunk one drifts and stumbles but never falls, a run leaves the ground,
+// and nobody walks through a wall. Every recipe is posed through Figure.place as well.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function load(rel, key) {
+  const file = path.join(__dirname, '../../shared', rel);
+  const win = {}, mod = {};
+  vm.compileFunction(fs.readFileSync(file, 'utf8'), ['window', 'module'], { filename: file })(win, mod);
+  return win[key];
+}
+const Figure = load('figure.js', 'Figure');
+const Stride = load('stride.js', 'Stride');
+
+const DT = 1 / 30;
+const N = Stride.NAMES, FT = [N.indexOf('ftR'), N.indexOf('ftL')], AN = [N.indexOf('anR'), N.indexOf('anL')];
+const KN = [N.indexOf('knR'), N.indexOf('knL')], HIP = [N.indexOf('hipR'), N.indexOf('hipL')];
+
+let passes = 0, fails = 0;
+function check(name, ok, detail) {
+  if (ok) passes++; else fails++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
+}
+const fmt = (v, d = 3) => (+v).toFixed(d);
+
+// Body-local point j of the pose, in world x/z.
+function world(w, j, out) {
+  const P = w.pose.pos, c = Math.cos(w.yaw), s = Math.sin(w.yaw), lx = P[j * 3], lz = P[j * 3 + 2];
+  out[0] = w.x + lx * c + lz * s; out[1] = P[j * 3 + 1]; out[2] = w.z - lx * s + lz * c;
+  return out;
+}
+
+// Walks one walker for `seconds`, recording what the checks need.
+function walk({ recipe = Figure.SLEEPER, seed = 1, T = 0.85, speed = 1.1, run = 0, seconds = 60, goal = 0, solid = null } = {}) {
+  const w = Stride.create(recipe, seed, T);
+  Stride.reset(w, 0, 0, 0);
+  const inp = { speed, run, goal, solid };
+  const r = { w, slide: 0, reach: 0, fell: 0, flight: 0, double: 0, frames: 0, turns: [], track: [], wall: 0, bone: 0 };
+  const prev = [[0, 0, 0], [0, 0, 0]], cur = [0, 0, 0], ank = [0, 0, 0];
+  const wasDown = [false, false], sup = [[NaN, NaN], [NaN, NaN]];
+  const n = Math.round(seconds / DT);
+  for (let k = 0; k < n; k++) {
+    Stride.step(w, DT, inp);
+    r.frames++;
+    if (w.footfall) r.turns.push(w.turn);
+    r.track.push(w.x, w.z, w.yaw);
+    for (let s = 0; s < 2; s++) {
+      const f = w.feet[s];
+      world(w, FT[s], cur);
+      // A ball that stayed planted across the frame: down both times, same support point.
+      if (f.down && wasDown[s] && f.x === sup[s][0] && f.z === sup[s][1]) r.slide = Math.max(r.slide, Math.hypot(cur[0] - prev[s][0], cur[2] - prev[s][2]));
+      wasDown[s] = f.down; sup[s][0] = f.x; sup[s][1] = f.z;
+      prev[s][0] = cur[0]; prev[s][1] = cur[1]; prev[s][2] = cur[2];
+      // The ankle the foot wants, against the ankle the leg reached.
+      const P = w.pose.pos, R = w.pose.rot, rest = w.rest, a = AN[s], b = FT[s], q = b * 9;
+      const ox = rest[a * 3] - rest[b * 3], oy = rest[a * 3 + 1] - rest[b * 3 + 1], oz = rest[a * 3 + 2] - rest[b * 3 + 2];
+      ank[0] = P[b * 3] + R[q] * ox + R[q + 1] * oy + R[q + 2] * oz;
+      ank[1] = P[b * 3 + 1] + R[q + 3] * ox + R[q + 4] * oy + R[q + 5] * oz;
+      ank[2] = P[b * 3 + 2] + R[q + 6] * ox + R[q + 7] * oy + R[q + 8] * oz;
+      if (f.down) r.reach = Math.max(r.reach, Math.hypot(ank[0] - P[a * 3], ank[1] - P[a * 3 + 1], ank[2] - P[a * 3 + 2]));
+      // Bone lengths held by the IK.
+      const d1 = Math.hypot(P[KN[s] * 3] - P[HIP[s] * 3], P[KN[s] * 3 + 1] - P[HIP[s] * 3 + 1], P[KN[s] * 3 + 2] - P[HIP[s] * 3 + 2]);
+      const d2 = Math.hypot(P[a * 3] - P[KN[s] * 3], P[a * 3 + 1] - P[KN[s] * 3 + 1], P[a * 3 + 2] - P[KN[s] * 3 + 2]);
+      r.bone = Math.max(r.bone, Math.abs(d1 - w.L1[s]), Math.abs(d2 - w.L2[s]));
+    }
+    const a = w.feet[0].down, b = w.feet[1].down;
+    if (!a && !b) r.flight++;
+    if (a && b) r.double++;
+    const fs0 = w.feet[w.stance];
+    if (fs0.down) r.fell = Math.max(r.fell, Math.hypot(w.x - w.sx, w.z - w.sz));
+    if (solid) for (let s = 0; s < 2; s++) if (solid(w.feet[s].x, w.feet[s].z) || solid(w.x, w.z)) r.wall++;
+  }
+  r.dist = Math.hypot(w.x, w.z);
+  r.speed = r.dist / seconds;
+  return r;
+}
+const sd = (a) => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length); };
+
+// Same seed, same walk; another seed, another walk.
+{
+  const a = walk({ seed: 7, seconds: 20 }), b = walk({ seed: 7, seconds: 20 }), c = walk({ seed: 8, seconds: 20 });
+  const same = a.track.every((v, i) => v === b.track[i]);
+  let diff = 0;
+  for (let i = 0; i < a.track.length; i++) diff = Math.max(diff, Math.abs(a.track[i] - c.track[i]));
+  check('same seed walks the same', same);
+  check('another seed walks differently', diff > 0.3, `max apart ${fmt(diff, 2)}`);
+}
+
+for (const [who, recipe] of [['Sleeper', Figure.SLEEPER], ['Şeref', Figure.SEREF]]) {
+  for (const [label, T] of [['sober', 0.15], ['drunk', 0.85]]) {
+    const stats = { slide: 0, reach: 0, bone: 0, fell: 0, turns: [], steps: 0, stumbles: 0, speed: 0, dbl: 0 };
+    for (let seed = 1; seed <= 4; seed++) {
+      const r = walk({ recipe, seed, T, speed: 1.1, seconds: 60 });
+      stats.slide = Math.max(stats.slide, r.slide); stats.reach = Math.max(stats.reach, r.reach);
+      stats.bone = Math.max(stats.bone, r.bone); stats.fell = Math.max(stats.fell, r.fell);
+      stats.turns.push(...r.turns.slice(4)); stats.steps += r.w.steps; stats.stumbles += r.w.stumbles;
+      stats.speed += r.speed / 4; stats.dbl += r.double / r.frames / 4;
+    }
+    const tag = `${who} ${label} walk`;
+    const turnSd = sd(stats.turns), rate = stats.stumbles / stats.steps;
+    check(`${tag}: planted balls stay put`, stats.slide <= 0.01, `slide ${fmt(stats.slide * 100, 2)} cm`);
+    check(`${tag}: legs reach the planted ankles`, stats.reach <= 0.02, `${fmt(stats.reach * 100, 2)} cm`);
+    check(`${tag}: bones keep their length`, stats.bone <= 0.002, `${fmt(stats.bone * 1000, 2)} mm`);
+    check(`${tag}: never falls`, stats.fell < 0.6, `COM ${fmt(stats.fell, 2)} m off the foot`);
+    check(`${tag}: both feet down a while each step`, stats.dbl > 0.05, `${fmt(stats.dbl * 100, 1)}% of frames`);
+    if (label === 'sober') {
+      check(`${tag}: walks straight`, turnSd < 0.04, `heading σ ${fmt(turnSd)} rad/step`);
+      check(`${tag}: never stumbles`, stats.stumbles === 0, `${stats.stumbles} in ${stats.steps} steps`);
+      check(`${tag}: holds his speed`, Math.abs(stats.speed - 1.1) < 0.25, `${fmt(stats.speed, 2)} m/s`);
+    } else {
+      check(`${tag}: drifts step to step`, turnSd >= 0.08 && turnSd <= 0.35, `heading σ ${fmt(turnSd)} rad/step`);
+      check(`${tag}: stumbles now and then`, rate >= 0.06 && rate <= 0.2, `${stats.stumbles}/${stats.steps} = ${fmt(rate)}`);
+      check(`${tag}: gets somewhere`, stats.speed > 0.5, `${fmt(stats.speed, 2)} m/s from the start`);
+    }
+  }
+}
+
+// Running leaves the ground; a drunk run staggers but stays up.
+for (const T of [0.15, 0.85]) {
+  const r = walk({ T, speed: 3.2, run: 1, seconds: 30, seed: 3 });
+  check(`run at T ${T}: flight phase`, r.flight / r.frames > 0.08, `${fmt(r.flight / r.frames * 100, 1)}% of frames airborne`);
+  check(`run at T ${T}: never falls`, r.fell < 0.8, `COM ${fmt(r.fell, 2)} m off the foot`);
+  check(`run at T ${T}: legs reach the planted ankles`, r.reach <= 0.02, `${fmt(r.reach * 100, 2)} cm`);
+}
+
+// A 1.6 m corridor along +z: neither the body nor a foot enters the walls.
+{
+  const solid = (x) => Math.abs(x) > 0.8;
+  let wall = 0, far = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const r = walk({ seed, T: 0.85, speed: 1.1, seconds: 40, solid });
+    wall += r.wall; far = Math.max(far, r.w.z);
+  }
+  check('drunk in a corridor: stays out of the walls', wall === 0, `${wall} frames in a wall`);
+  check('drunk in a corridor: gets down it', far > 15, `furthest ${fmt(far, 1)} m`);
+}
+
+// Figure.place takes the pose: every shape point finite, the head frame follows the head.
+{
+  const r = walk({ seconds: 5 }), out = {};
+  Figure.place(Figure.SLEEPER, r.w.x, 0, r.w.z, r.w.yawDeg, out, r.w.pose);
+  const ok = Array.from(out.prims.subarray(0, out.n * Figure.STRIDE)).every(Number.isFinite) && Array.from(out.xf.subarray(0, out.n * Figure.XF)).every(Number.isFinite);
+  const head = world(r.w, Stride.NAMES.indexOf('head'), [0, 0, 0]);
+  const off = Math.hypot(out.frame[6] - head[0], out.frame[7] - head[1], out.frame[8] - head[2]);
+  check('posed place: finite shapes and frames', ok);
+  check('posed place: head frame on the posed head', off < 1e-9, `${off.toExponential(1)} m`);
+  const rest = {};
+  Figure.place(Figure.SLEEPER, 0, 0, 0, 0, rest);
+  const w0 = Stride.create(Figure.SLEEPER, 1, 0.15); Stride.reset(w0, 0, 0, 0);
+  const posed = Figure.place(Figure.SLEEPER, 0, 0, 0, 0, {}, w0.pose);
+  let dev = 0;
+  for (let i = 0; i < rest.n; i++) for (const o of [0, 1, 2, 3, 4, 5]) dev = Math.max(dev, Math.abs(rest.prims[i * 9 + o] - posed.prims[i * 9 + o]));
+  // Soft knees and elbows move points a few cm; a mis-wired joint would move them decimetres.
+  check('standing pose stays close to the rest stand', dev < 0.10, `max ${fmt(dev * 100, 1)} cm`);
+}
+
+console.log(fails ? `PEOPLE FAIL: ${fails} of ${passes + fails} checks` : `PEOPLE ok: ${passes} checks`);
+process.exit(fails ? 1 : 0);

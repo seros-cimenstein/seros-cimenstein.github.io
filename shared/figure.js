@@ -6,10 +6,16 @@
    points, each point a joint plus an offset, with a radius at each end and a material.
    Torso and hips are two cones side by side, so their section is an oval, not a tube.
 
-   Figure.place(recipe, x, y, z, yaw, out) writes the shapes in world space for one standing
-   body: 9 numbers per shape (ax ay az bx by bz r1 r2 material), and fills out.frame with the
-   body and head frames that the materials paint in (collar, glasses, hairline). Yaw is the
-   heading in degrees, the camera's convention: 0 faces +z, 90 faces +x. */
+   Figure.place(recipe, x, y, z, yaw, out, pose?) writes the shapes in world space: 9 numbers
+   per shape (ax ay az bx by bz r1 r2 material), and fills out.frame with the body and head
+   frames that the materials paint in (collar, glasses, hairline). Yaw is the heading in
+   degrees, the camera's convention: 0 faces +z, 90 faces +x. Without a pose the body stands
+   at rest; a pose (shared/stride.js) gives each joint a body-local position and rotation
+   (pose.names, pose.pos 3 per joint, pose.rot 9 per joint, row-major), and each shape point
+   is its joint's position plus the offset turned by that joint's rotation.
+   out.xf holds 12 numbers per shape so the renderer can paint in rest space: the rest point
+   a in body space, then the world rotation of joint a (row-major), so a world point p maps
+   back to rest as a_rest + R^T (p - a_world). */
 (function () {
   'use strict';
 
@@ -218,30 +224,80 @@
     ],
   };
 
-  const STRIDE = 9;
+  const STRIDE = 9, XF = 12;
+  const IDENT = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
-  function place(recipe, x, y, z, yaw, out) {
+  // Per recipe: the pose index of each shape's two joints, built once from the pose's names.
+  const jointCache = new WeakMap();
+  function shapeJoints(recipe, names) {
+    let c = jointCache.get(recipe);
+    if (c && c.names === names) return c.idx;
+    const list = recipe.shapes, idx = new Int16Array(list.length * 2);
+    for (let i = 0; i < list.length; i++) {
+      idx[i * 2] = names.indexOf(list[i][0]);
+      idx[i * 2 + 1] = names.indexOf(list[i][2]);
+      if (idx[i * 2] < 0 || idx[i * 2 + 1] < 0) throw new Error('Figure.place: pose has no joint for ' + list[i][0] + '/' + list[i][2]);
+    }
+    jointCache.set(recipe, { names, idx });
+    return idx;
+  }
+
+  // One shape point: body-local position (posed if R/pos given) to world, into P[k..k+2].
+  function point(P, k, jx, jy, jz, R, r, o, x, y, z, rx, rz, fx, fz) {
+    const lx = jx + R[r] * o[0] + R[r + 1] * o[1] + R[r + 2] * o[2];
+    const ly = jy + R[r + 3] * o[0] + R[r + 4] * o[1] + R[r + 5] * o[2];
+    const lz = jz + R[r + 6] * o[0] + R[r + 7] * o[1] + R[r + 8] * o[2];
+    P[k] = x + lx * rx + lz * fx; P[k + 1] = y + ly; P[k + 2] = z + lx * rz + lz * fz;
+  }
+
+  function place(recipe, x, y, z, yaw, out, pose) {
     const a = yaw * Math.PI / 180, fx = Math.sin(a), fz = Math.cos(a), rx = fz, rz = -fx;
     const J = recipe.joints, list = recipe.shapes;
     const n = list.length;
     if (!out.prims || out.prims.length < n * STRIDE) out.prims = new Float64Array(n * STRIDE);
+    if (!out.xf || out.xf.length < n * XF) out.xf = new Float64Array(n * XF);
     if (!out.frame) out.frame = new Float64Array(12);
-    const P = out.prims;
-    const world = (j, o, k) => {
-      const lx = J[j][0] + o[0], ly = J[j][1] + o[1], lz = J[j][2] + o[2];
-      P[k] = x + lx * rx + lz * fx; P[k + 1] = y + ly; P[k + 2] = z + lx * rz + lz * fz;
-    };
+    const P = out.prims, X = out.xf;
+    const idx = pose ? shapeJoints(recipe, pose.names) : null;
+    const pp = pose ? pose.pos : null, pr = pose ? pose.rot : IDENT;
     for (let i = 0; i < n; i++) {
-      const s = list[i], k = i * STRIDE;
-      world(s[0], s[1], k);
-      world(s[2], s[3], k + 3);
+      const s = list[i], k = i * STRIDE, q = i * XF;
+      const ja = J[s[0]], jb = J[s[2]];
+      if (pose) {
+        const ia = idx[i * 2], ib = idx[i * 2 + 1];
+        point(P, k, pp[ia * 3], pp[ia * 3 + 1], pp[ia * 3 + 2], pr, ia * 9, s[1], x, y, z, rx, rz, fx, fz);
+        point(P, k + 3, pp[ib * 3], pp[ib * 3 + 1], pp[ib * 3 + 2], pr, ib * 9, s[3], x, y, z, rx, rz, fx, fz);
+        // World rotation of joint a: Yaw · R_a, Yaw = [[rx 0 fx] [0 1 0] [rz 0 fz]].
+        const r = ia * 9;
+        for (let c = 0; c < 3; c++) {
+          X[q + 3 + c] = rx * pr[r + c] + fx * pr[r + 6 + c];
+          X[q + 6 + c] = pr[r + 3 + c];
+          X[q + 9 + c] = rz * pr[r + c] + fz * pr[r + 6 + c];
+        }
+      } else {
+        point(P, k, ja[0], ja[1], ja[2], IDENT, 0, s[1], x, y, z, rx, rz, fx, fz);
+        point(P, k + 3, jb[0], jb[1], jb[2], IDENT, 0, s[3], x, y, z, rx, rz, fx, fz);
+        X[q + 3] = rx; X[q + 4] = 0; X[q + 5] = fx;
+        X[q + 6] = 0; X[q + 7] = 1; X[q + 8] = 0;
+        X[q + 9] = rz; X[q + 10] = 0; X[q + 11] = fz;
+      }
+      X[q] = ja[0] + s[1][0]; X[q + 1] = ja[1] + s[1][1]; X[q + 2] = ja[2] + s[1][2];
       P[k + 6] = s[4]; P[k + 7] = s[5]; P[k + 8] = s[6];
     }
-    // Frame: body root, body forward, head centre, head forward (the head faces the body).
-    const F = out.frame, h = J.head;
+    // Frame: body root, body forward, head centre, head forward.
+    const F = out.frame;
     F[0] = x; F[1] = y; F[2] = z; F[3] = fx; F[4] = 0; F[5] = fz;
-    F[6] = x + h[0] * rx + h[2] * fx; F[7] = y + h[1]; F[8] = z + h[0] * rz + h[2] * fz;
-    F[9] = fx; F[10] = 0; F[11] = fz;
+    if (pose) {
+      const h = pose.names.indexOf('head'), hx = pp[h * 3], hy = pp[h * 3 + 1], hz = pp[h * 3 + 2], r = h * 9;
+      F[6] = x + hx * rx + hz * fx; F[7] = y + hy; F[8] = z + hx * rz + hz * fz;
+      // The head's local forward is column z of its rotation.
+      const lx = pr[r + 2], ly = pr[r + 5], lz = pr[r + 8];
+      F[9] = lx * rx + lz * fx; F[10] = ly; F[11] = lx * rz + lz * fz;
+    } else {
+      const h = J.head;
+      F[6] = x + h[0] * rx + h[2] * fx; F[7] = y + h[1]; F[8] = z + h[0] * rz + h[2] * fz;
+      F[9] = fx; F[10] = 0; F[11] = fz;
+    }
     out.n = n;
     out.palette = recipe.palette;
     out.glasses = !!recipe.glasses;
@@ -249,7 +305,7 @@
     return out;
   }
 
-  const Figure = { M, SEREF, SLEEPER, STRIDE, place };
+  const Figure = { M, SEREF, SLEEPER, STRIDE, XF, place };
   if (typeof window !== 'undefined') window.Figure = Figure;
   if (typeof module !== 'undefined') module.exports = Figure;
 })();

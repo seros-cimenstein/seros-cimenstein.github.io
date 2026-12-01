@@ -61,6 +61,7 @@
         state.decals.forEach((q, i) => els.push(['decal ' + i + ' ' + q.dc.file, q.el]));
         return els.map(([key, el]) => { const m = shown.get(el), on = !!m && m !== OFF; return { key, shown: on, transform: on ? m : null }; });
       }
+      let walker = null;
       window.__l0 = {
         poses: () => state.stops.map(stopPose),
         // The live body, for the movement tests: position, eye, floor plane under it,
@@ -106,6 +107,7 @@
         // Stand Şeref or the Sleeper d metres ahead of the roam body, turned by `turn` degrees from
         // facing it (0 faces the camera, 180 shows his back), for the people tools. meet(null) clears.
         meet: (d = 2.5, turn = 0, side = 0, who = 'seref') => {
+          walker = null;
           if (d === null) { L.figureClear(0); state.stale = true; requestFrame(); return null; }
           if (!state.roam || !window.Figure) return null;
           const r = state.roam, a = r.yaw * Math.PI / 180;
@@ -116,6 +118,31 @@
           state.stale = true;
           requestFrame();
           return { x, z, feet };
+        },
+        // A walking person (shared/stride.js) d metres ahead, heading `turn` degrees off facing
+        // the camera; walkTick(n, dt) advances him n fixed frames, so the people tools film
+        // the same walk every time. T is his temperature (0.15 sober, 0.85 drunk).
+        walk: (who = 'sleeper', o = {}) => {
+          if (!state.roam || !window.Figure || !window.Stride) return null;
+          const { d = 4, side = 0, turn = 0, T = who === 'sleeper' ? 0.85 : 0.15, speed = 1.1, run = 0, seed = 1 } = o;
+          const r = state.roam, a = r.yaw * Math.PI / 180;
+          const x = r.x + Math.sin(a) * d + Math.cos(a) * side, z = r.z + Math.cos(a) * d - Math.sin(a) * side;
+          const recipe = who === 'sleeper' ? window.Figure.SLEEPER : window.Figure.SEREF;
+          const heading = wrap(r.yaw + 180 + turn) * Math.PI / 180;
+          const w = window.Stride.create(recipe, seed, T);
+          window.Stride.reset(w, x, z, heading);
+          walker = { w, recipe, feet: r.ey - r.eyeH, body: {}, inp: { speed, run, goal: heading, solid: (sx, sz) => L.isSolid(sx, sz) } };
+          return window.__l0.walkTick(0);
+        },
+        walkTick: (n = 1, dt = 1 / 30) => {
+          if (!walker) return null;
+          const { w } = walker;
+          for (let i = 0; i < n; i++) window.Stride.step(w, dt, walker.inp);
+          walker.feet = L.supportAt(w.x, w.z, walker.feet).floorY;
+          L.figureSet(0, window.Figure.place(walker.recipe, w.x, walker.feet, w.z, w.yawDeg, walker.body, w.pose));
+          state.stale = true;
+          requestFrame();
+          return { x: w.x, z: w.z, yaw: w.yawDeg, steps: w.steps, stumbles: w.stumbles };
         },
         solid: (x, z) => L.isSolid(x, z),
         // Deterministic seed change for the visual-proof tool (the button uses Math.random).

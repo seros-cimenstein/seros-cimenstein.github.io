@@ -13,7 +13,7 @@
 (function (root) {
   function install(S) {
     const { WW, CENTER_LI, wLayers, windowState, sampleMap, TONE, TINT_LUT, FOG_RES, FOG_N, FOG_LUT } = S;
-    const FIG_MAX = 4, PRIM_MAX = 64, PS = 20, STRIDE = 9;
+    const FIG_MAX = 4, PRIM_MAX = 64, PS = 32, STRIDE = 9, XF = 12;
     const SKIN = 0, HEAD = 1, HAIR = 2, SHIRT = 3, TROUSERS = 4, SHOE = 5, SLEEVE = 6, TEE = 7, SCARF = 8;
     const FUR = 9, FUR_HEAD = 10;
     const MATS = 11;
@@ -57,7 +57,8 @@
     }
 
     // Shape slots: 0-2 a, 3-5 b, 6 r1, 7 r2, 8 material, 9-11 b - a, 12 |b - a|², 13 r1 - r2,
-    // 14 l² - (r1 - r2)², 15 1/l², 16-18 bounding sphere centre, 19 its radius.
+    // 14 l² - (r1 - r2)², 15 1/l², 16-18 bounding sphere centre, 19 its radius,
+    // 20-22 a at rest in body space, 23-31 the world rotation of a's joint (row-major).
     function figureSet(id, body) {
       const F = figs[id];
       if (!F) return;
@@ -84,6 +85,8 @@
           box[a] = Math.min(box[a], P[k + a] - br, P[k + 3 + a] - br);
           box[3 + a] = Math.max(box[3 + a], P[k + a] + br, P[k + 3 + a] + br);
         }
+        const q = i * XF;
+        for (let j = 0; j < XF; j++) P[k + 20 + j] = body.xf[q + j];
       }
       F.n = dst;
       F.kind = isFur ? 'sleeper' : 'seref';
@@ -531,6 +534,15 @@
     // in a ragged tide line (0..1), and a matted bald patch on his left shoulder (0..1).
     const ss01 = (a, b, v) => { const t = (v - a) / (b - a); return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); };
     let wearPatch = 0;
+    // A world point on shape k back to the body at rest (a_rest + Rᵀ (p − a)), into restX/Y/Z,
+    // so the fur and its wear ride on the limbs instead of crawling as they move.
+    let restX = 0, restY = 0, restZ = 0;
+    function toRest(P, k, x, y, z) {
+      const rx = x - P[k], ry = y - P[k + 1], rz = z - P[k + 2];
+      restX = P[k + 20] + P[k + 23] * rx + P[k + 26] * ry + P[k + 29] * rz;
+      restY = P[k + 21] + P[k + 24] * rx + P[k + 27] * ry + P[k + 30] * rz;
+      restZ = P[k + 22] + P[k + 25] * rx + P[k + 28] * ry + P[k + 31] * rz;
+    }
     function wearAt(bx, by, bz) {
       wearPatch = 0;
       const nLow = fnoise(bx * 14 + 2.1, by * 9 + 1.4, bz * 14 + 4.7) - 0.5;
@@ -551,7 +563,6 @@
     function traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy) {
       const out = T.px, depth = T.depth;
       const P = F.P, fr = F.frame;
-      const fx = fr[3], fz = fr[5];
       if (picked === 0) return;
 
       let tStart = t1;
@@ -580,6 +591,8 @@
         t = minT;
         dEnvHit = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
       }
+      // The shape the ray met: the fur below is looked up in its bone's rest frame.
+      const kN = near;
 
       let accR = 0, accG = 0, accB = 0, accA = 0, finalT = t;
       const hx0 = ex + dx * t, hy0 = ey + dy * t, hz0 = ez + dz * t;
@@ -613,8 +626,9 @@
       const mip = Math.max(0, Math.min(1, 1 - foot * 75));
       const bodyR = F.pal[FUR * 3], bodyG = F.pal[FUR * 3 + 1], bodyB = F.pal[FUR * 3 + 2];
 
-      // Body-local tangent normal for the hair's droop.
-      const lnx = nx * fz - nz * fx, lnz = nx * fx + nz * fz;
+      // Rest-frame normal across and forward, for the hair's droop.
+      const lnx = P[kN + 23] * nx + P[kN + 26] * ny + P[kN + 29] * nz;
+      const lnz = P[kN + 25] * nx + P[kN + 28] * ny + P[kN + 31] * nz;
       const grazing = facing < 0.36;
       const steps = foot > 0.008 ? 3 : (grazing ? 7 : 4);
       const pathEst = grazing ? 0.080 : Math.max(0.016, Math.min(0.080, dBody0 / Math.max(0.35, facing)));
@@ -625,8 +639,8 @@
       {
         const bm = Math.min(pathEst * 0.45, Math.max(0, t1 - t));
         const mx = hx0 + dx * bm, my = hy0 + dy * bm, mz = hz0 + dz * bm;
-        const mby = my - fr[1], mox = mx - fr[0], moz = mz - fr[2];
-        const mbx = mox * fz - moz * fx, mbz = mox * fx + moz * fz;
+        toRest(P, kN, mx, my, mz);
+        const mbx = restX, mby = restY, mbz = restZ;
         onHead = ss01(1.50, 1.56, mby);
         onMitt = mby < 0.90 && Math.abs(mbx) > 0.19 ? 1 : 0;
         damp = wearAt(mbx, mby, mbz);
@@ -663,8 +677,8 @@
         if (dCur < furLen) {
           const u = dCur / furLen;
           // Body frame for the 3D strand lookup; strands droop softly with gravity.
-          const ox = x - fr[0], oz = z - fr[2];
-          const bx = ox * fz - oz * fx, by = y - fr[1], bz = ox * fx + oz * fz;
+          toRest(P, kN, x, y, z);
+          const bx = restX, by = restY, bz = restZ;
           const wx = bx - lnx * 0.010 * u * u, wy = by + 0.015 * u * u, wz = bz - lnz * 0.010 * u * u;
           const nFine = fnoise(wx * 300, wy * 102, wz * 300);
           const nMid = fnoise(wx * 125 + 3.1, wy * 58 + 1.7, wz * 125 + 5.3);

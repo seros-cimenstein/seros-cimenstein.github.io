@@ -1,6 +1,6 @@
 # People in Level 0: plan
 
-**Status: Phases 1 and 3 done.** Şeref and the Sleeper are modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d, turn, side, who)` stands one of them (`'seref'`, the default, or `'sleeper'`) `d` m ahead. Neither walks yet or is in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270, one run: Şeref about +25 ms at 2.4 m and +69 ms at 0.9 m; the Sleeper about +27 ms at 2.4 m and +102 ms at 0.9 m); that is Phase 6.
+**Status: Phases 1, 3 and 4 done.** Şeref and the Sleeper are modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d, turn, side, who)` stands one of them (`'seref'`, the default, or `'sleeper'`) `d` m ahead. The walker (`shared/stride.js`) gives the Sleeper his drunk walk and run: with `?bench`, `__l0.walk('sleeper', {d, side, turn, T, speed, run, seed})` starts one and `__l0.walkTick(n, dt)` moves him `n` fixed frames. Şeref uses the same walker at T = 0.15 (it passes the sober checks), but his clothes still paint in the standing frame, so his own walk is Phase 2. Neither is in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270, one run: Şeref about +25 ms at 2.4 m and +69 ms at 0.9 m; the Sleeper about +27 ms at 2.4 m and +102 ms at 0.9 m); that is Phase 6.
 
 ## The list (saved as asked)
 
@@ -83,35 +83,31 @@ flowchart LR
 - **Shadow:** a soft dark ellipse under each foot and under the body, added in carpet shading the same way the crumb shadow is. It moves with the feet.
 - **Cost target:** at most 2 ms extra per frame with one figure filling a third of the screen, measured with `?bench`.
 
-### 3. Walking and running (`shared/stride.js`, new)
+### 3. Walking and running (`shared/stride.js`, done for the Sleeper)
 
-The walker is distance-driven like the camera's gait in `shared/gait.js`, and reuses its per-stride random draws. It outputs a full pose and not just a camera offset.
+One walker for both people, pure and seeded (xorshift, like `shared/gait.js`): the same seed replays the same walk, and every step draws its own. It outputs a full pose: a body-local position and rotation for each of the 21 joints every recipe names, which `Figure.place(..., pose)` turns into the posed cones.
 
-- **Basic walk:**
-  - the step phase follows distance travelled;
-  - the feet are planted on the floor and the knees follow with two-bone IK, so feet don't slide;
-  - the pelvis bobs and sways;
-  - the chest twists against the pelvis;
-  - the arms swing opposite the legs;
-  - the head stays steadier than the body.
-- **Run:** a faster cadence, a moment with both feet off the ground, a forward lean, bent elbows and a bigger bob. Walk and run blend by speed.
-- **A fresh roll every footfall:** stride length, step width, timing, bob, sway, arm swing and head turn are all redrawn on each step, so the motion never loops.
-- **Temperature `T` (0 to 1)** scales how wild those draws are and turns on drunk behaviour:
+- **Balance:** the body is a linear inverted pendulum over the stance foot. Each footfall goes where the capture point (position plus velocity over ω) will be at touchdown, less the offset the next step needs, plus that swing's placement error. Placed there, any error is gone a step later. That is why the drunk walk zig-zags and catches itself instead of just shaking.
+- **Catch steps:** when the target is out of the leg's reach, or the body is already far past the stance foot, the swing ends early (a quick step, 0.2 s at the shortest). A planted foot the leg can no longer reach comes up: a trailing foot early, a stance foot as a stagger hop. When he is going faster than he means to (after a shove or a stumble), hips and ankles brake it off.
+- **Legs:** feet plant and stay put, the heel peels up about the ball as the body passes, and the swing foot lifts in an arc. The knees follow with two-bone IK toward the foot's heading. The pelvis bobs, but never higher than the planted legs reach and never more than 8 cm lower walking (14 cm running, plus 4 cm × T).
+- **Upper body:** the spine leans with the pendulum's tilt (late on a drunk walker), twists against the legs and drops a hip. The arms swing against the legs on a spring and go out to the side when he is off balance (up to about 50° on a stumble). The head is steady on a sober walker and lolls on a soft spring on a drunk one; a sober one looks around now and then.
+- **Run:** a quicker cadence (0.34 s against 0.50 s), a moment with both feet off the ground, a forward lean, bent elbows and a bigger bob. A drunk run falls back to a 2 to 4 step stagger now and then.
+- **Temperature `T` (0 to 1)** sets the spread of every draw and the drunk behaviour (values at the two ends):
 
 | Effect | Şeref, T = 0.15 | the Sleeper, T = 0.85 |
 |---|---|---|
+| Step timing spread | ±3% | ±35%, with hesitations (about 10%) |
 | Stride length spread | ±4% | ±30% |
 | Step width spread | ±2 cm | ±18 cm, sometimes crossing over |
-| Step timing spread | ±3% | ±35%, with hesitations |
-| Heading | steady, small corrections | drifts in a random walk; he leans and then follows the lean |
-| Body lean | small, upright | large and late, chasing his balance |
-| Stumble chance per step | none | about 12%: a quick catch step and arms out |
-| Arm swing | even | uneven, sometimes flung out wide |
-| Head | steady, looks around now and then | lolls with spring lag |
+| Heading per step | σ 0.008 rad | σ 0.16 rad; follows his drift, at most 0.6 rad off his goal |
+| Own sway | barely | a push of about 1 m/s² redrawn every 0.3–0.7 s |
+| Lean | small, quick | full and 0.35 s late |
+| Stumble chance per step | none | about 12%: the foot lands short, the arms go out |
+| Head | steady, looks around now and then | lolls on a soft spring |
 | Running | clean jog | a lurching run that falls back to a stagger |
 
-- **Balance model for the drunk walk:** a simple inverted pendulum. When the body's lean gets past the support foot, the next foot is placed under it. That is why a drunk walk zig-zags and catches itself, instead of just shaking.
-- **Walls:** the walker uses the same collision queries as the player (`06-queries.js`), so neither figure clips through walls or pillars. A stagger into a wall becomes a shoulder bump and a turn away.
+- **Walls:** the walker takes a `solid(x, z)` query (the player's `L.isSolid`). Each step looks ahead and turns to the first open bearing, feet never land in a wall, and a shoulder that meets one is shoved off it.
+- **Fur on the move:** `Figure.place` also writes each cone's bone frame, and `traceFur` looks the fur and its wear up at rest through it, so the plush rides on the limbs instead of crawling as they move.
 
 ### 4. Where they show up (`level0/app/16-people.js`, new)
 
@@ -125,13 +121,7 @@ Defaults chosen (change any of them by saying so):
 
 ### 5. Checks
 
-- `tools/level0/people-check.js`, new:
-  - replays seeded walks;
-  - feet don't slide more than 1 cm while planted;
-  - no clipping into walls;
-  - Şeref's path stays smooth;
-  - the Sleeper's heading wander and stumble rate land in their target ranges;
-  - two seeds give different walks.
+- `tools/level0/people-check.js` (**45** checks, done): the same seed walks the same and another seed differs; for both recipes, sober and drunk, over 4 seeds × 60 s: planted balls never slide (≤ 1 cm a frame), the legs reach the planted ankles (≤ 2 cm), bones keep their length, the body never gets 0.6 m past its foot, and both feet are down a while every walking step. Sober: heading σ under 0.04 rad a step, no stumbles, speed held within 0.25 m/s. Drunk: heading σ 0.08–0.35, stumble rate 6–20%, still gets somewhere. Running has a flight phase sober and drunk. A drunk walker in a 1.6 m corridor never steps into the walls and gets down it. Posed `Figure.place` gives finite shapes, a head frame on the posed head, and a standing pose within 10 cm of the rest stand.
 - Regular checks: `engine.js --check`, `page-check.py`, and the tour golden (unchanged).
 - `?bench` frame time with one figure on screen.
 - Visual: still shots and short GIFs on the board for every phase, judged by eye against the photo and the stills before anything is called done.
@@ -143,6 +133,6 @@ Defaults chosen (change any of them by saying so):
 | 1 | **Model Şeref**: skeleton, shapes and materials from the photo; figure tracing, depth and shadow in the renderer; standing in a test room | front, side and back shots on the board next to the photo look like him and lit like the room |
 | 2 | Şeref's walk and run, T = 0.15 | GIFs look calm and natural; people-check passes |
 | 3 | Model the Sleeper: fur and wear | front, side and back shots on the board, judged by eye |
-| 4 | The Sleeper's drunk walk and run, T = 0.85 | GIFs read as a drunk man's walk, catches included; people-check passes |
+| 4 | The Sleeper's drunk walk and run, T = 0.85 (**done**) | GIFs read as a drunk man's walk, catches included; people-check passes |
 | 5 | Put both in the maze: wander, sound, setting | seen around corners in real roam, no errors |
 | 6 | Speed, docs, release | bench within budget; engine, page and golden checks pass; sw bumped; live |
