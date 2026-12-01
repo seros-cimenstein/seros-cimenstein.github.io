@@ -18,8 +18,8 @@
     const FUR = 9, FUR_HEAD = 10, APPLE = 11;
     const MATS = 12;
     const K = 0.022;            // smooth union width for Seref, metres
-    const K_PUSH = 0.018;       // smooth union width for Pushistov's organic anatomy
-    const FUR_MAX = 0.023;      // max fur shell thickness over the inner core, metres
+    const K_PUSH = 0.022;       // smooth union width for Pushistov's organic anatomy
+    const FUR_MAX = 0.029;      // max fur shell thickness over the inner core, metres
     const FIG = { n: 0 };       // bodies shown; the floor shading skips all of this at 0
 
     // Precomputed 32x32x32 tileable 3D value noise table for fast per-pixel fur & blood.
@@ -763,10 +763,10 @@
         const lnx = nx * fz - nz * fx, lnz = nx * fx + nz * fz;
         const grazing = facing < 0.36;
         const steps = foot > 0.008 ? 3 : (grazing ? 7 : 4);
-        const pathEst = grazing ? 0.068 : Math.max(0.014, Math.min(0.068, dBody0 / Math.max(0.35, facing)));
+        const pathEst = grazing ? 0.080 : Math.max(0.016, Math.min(0.080, dBody0 / Math.max(0.35, facing)));
         const ds = pathEst / steps;
 
-        // Evaluate blood saturation once near mid-shell per pixel (varies negligibly across 2 cm fur depth).
+        // Evaluate blood saturation once near mid-shell per pixel (varies negligibly across fur depth).
         const by0 = hy0 - fr[1];
         let blood = 0;
         let onHead = 0, onMitt = 0;
@@ -777,15 +777,15 @@
           const mox = mx - fr[0], moz = mz - fr[2];
           const mbx = mox * fz - moz * fx, mbz = mox * fx + moz * fz;
           onHead = mby > 1.54 ? ss01(1.54, 1.60, mby) : 0;
-          onMitt = mby < 0.90 && Math.abs(mbx) > 0.18 ? 1 : 0;
+          onMitt = mby < 0.90 && Math.abs(mbx) > 0.19 ? 1 : 0;
           if (mby > 1.24) {
             const hox = mx - fr[6], hoz = mz - fr[8];
             const hx = hox * hfz - hoz * hfx, hy = my - fr[7], hz = hox * hfx + hoz * hfz;
             blood = bloodAt(fr, hx, hy, hz, mbx, mby, mbz);
           }
         }
-        const furLen = (0.0215 - 0.0055 * onHead + 0.0015 * onMitt) * (1 - 0.24 * blood);
-        const stepOpacity = grazing ? 0.70 : 0.74;
+        const furLen = (0.0260 - 0.0070 * onHead + 0.0025 * onMitt) * (1 - 0.24 * blood);
+        const stepOpacity = grazing ? 0.72 : 0.75;
 
         let ts = t;
         let dCur = dBody0;
@@ -833,17 +833,17 @@
 
           if (dCur < furLen) {
             const u = dCur / furLen;
-            // Fine dense fur fibers stretched along hair shaft and drooping softly with gravity.
-            const wx = bx - lnx * 0.008 * u * u;
-            const wy = by + 0.013 * u * u;
-            const wz = bz - lnz * 0.008 * u * u;
-            const nFine = fnoise(wx * 340, wy * 115, wz * 340);
-            const nMid = fnoise(wx * 145 + 3.1, wy * 68 + 1.7, wz * 145 + 5.3);
-            const strand = (0.5 + (nFine - 0.5) * mip) * 0.62 + nMid * 0.38;
+            // Deeper plush fur fibers stretched along hair shaft and drooping softly with gravity.
+            const wx = bx - lnx * 0.010 * u * u;
+            const wy = by + 0.015 * u * u;
+            const wz = bz - lnz * 0.010 * u * u;
+            const nFine = fnoise(wx * 300, wy * 102, wz * 300);
+            const nMid = fnoise(wx * 125 + 3.1, wy * 58 + 1.7, wz * 125 + 5.3);
+            const strand = (0.5 + (nFine - 0.5) * mip) * 0.60 + nMid * 0.40;
 
             // Directional micro-shadow across fine tufts (rich plush texture without dark blotches).
-            const nLit = fnoise(wx * 145 + 3.1 + ldx * 0.35, wy * 68 + 1.92, wz * 145 + 5.3 + ldz * 0.35);
-            const tuftShade = Math.max(0.72, Math.min(1.12, 0.91 + 0.52 * (nMid - nLit)));
+            const nLit = fnoise(wx * 125 + 3.1 + ldx * 0.35, wy * 58 + 1.92, wz * 125 + 5.3 + ldz * 0.35);
+            const tuftShade = Math.max(0.71, Math.min(1.13, 0.91 + 0.54 * (nMid - nLit)));
 
             // Distinct wispy hair tips at outer shell, dense plush body below u=0.55.
             const tipBand = 0.10 + Math.min(0.22, foot * 26);
