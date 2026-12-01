@@ -510,6 +510,7 @@
       resetShotCss();
       root.classList.remove('roam-idle');
       stopFlicker();
+      S.clearPeople();
       hideRoamHint();
       if (state.roam.audio) state.roam.audio.stop();
       if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();

@@ -136,8 +136,9 @@
     const seedBtn = $('seed-new');
     function syncSeed() {
       seedOut.textContent = String(L.seed());
-      // A new building: the trail, the crumbs and the sketch belonged to the old one.
+      // A new building: the trail, the crumbs, the sketch and whoever was walking in it belonged to the old one.
       resetTrail();
+      S.clearPeople();
     }
     seedBtn.addEventListener('click', () => {
       // Regenerates only the procedural chunks; the core and the tour stay as they are. The

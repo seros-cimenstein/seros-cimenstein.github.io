@@ -381,28 +381,30 @@
 
   const ready = () => active && !muted && ctx && ctx.state === 'running' && noiseBuf && masterGain;
 
-  function footstep(vari, ceilH, fast, isEcho, pan) {
+  // far > 0: someone else's footfall, that loud (0..1) and darkened through a lowpass at lp Hz.
+  function footstep(vari, ceilH, fast, isEcho, pan, far = 0, lp = 650) {
     try {
       if (!ready()) return;
       const now = ctx.currentTime + (isEcho ? 0.36 : 0);
       const run = fast && !isEcho;
+      const muffled = isEcho || far > 0;
       // A run lands harder and shorter, a little brighter.
-      const mul = isEcho ? 0.45 : run ? 1.4 : 1.0, fm = run ? 1.12 : 1, dm = run ? 0.85 : 1;
-      const lowpassHz = isEcho ? 650 : undefined;
+      const mul = far > 0 ? far : isEcho ? 0.45 : run ? 1.4 : 1.0, fm = run ? 1.12 : 1, dm = run ? 0.85 : 1;
+      const lowpassHz = muffled ? lp : undefined;
       const out = voice(pan, now, 0.2);
       const v = vari | 0;
       if (v === 7) {
         playNoiseBurst(now, 'bandpass', 310 * fm, 3.5, 0.058 * dm, 0.24 * mul, lowpassHz, out);
       } else if (v === 9) {
         playNoiseBurst(now, 'bandpass', 1050 * fm, 2.4, 0.042 * dm, 0.22 * mul, lowpassHz, out);
-        if (isEcho) return;
+        if (muffled) return;
         const refl = 0.08 * clamp((ceilH || 3.0) / 3.0, 0.5, 1.8) * mul;
         playNoiseBurst(now + 0.095, 'bandpass', 1050 * fm, 2.4, 0.042 * dm, refl, undefined, out);
         const fd = 1050 + Math.random() * 300;
         if (Math.random() < 0.12) tone(out, now + 0.04, fd, fd, 0, 0.045, 0.045);
       } else if (v === 3 || v === 4 || v === 5 || v === 6 || v === 10 || v === 11) {
         playNoiseBurst(now, 'bandpass', 920 * fm, 2.2, 0.042 * dm, 0.22 * mul, lowpassHz, out);
-        if (isEcho) return;
+        if (muffled) return;
         tone(out, now, 150, 150, 0, 0.14 * mul, 0.042 * dm);
       } else {
         playNoiseBurst(now, 'lowpass', 220 * fm, 0.7, 0.070 * dm, 0.18 * mul, lowpassHz, out);
@@ -417,6 +419,11 @@
 
   function echo(vari, ceilH, pan = 0) {
     footstep(vari, ceilH, false, true, pan);
+  }
+
+  // Someone else walking: k 0..1 loudness, lp the lowpass (darker through walls).
+  function far(vari, ceilH, pan, k, lp) {
+    footstep(vari, ceilH, false, false, pan, Math.max(0.001, k), lp);
   }
 
   // A landing, k in 0..1: a falling body thump and a dull floor hit, darker on carpet.
@@ -468,5 +475,5 @@
     } catch (e) { /* silent no-op */ }
   }
 
-  window.BackroomsAudio = { start, stop, update, setMuted, isMuted, step, echo, land, flicker };
+  window.BackroomsAudio = { start, stop, update, setMuted, isMuted, step, echo, far, land, flicker };
 })();

@@ -145,6 +145,8 @@
           return { x: w.x, z: w.z, yaw: w.yawDeg, steps: w.steps, stumbles: w.stumbles };
         },
         solid: (x, z) => L.isSolid(x, z),
+        // The Sleeper in the halls (16-people.js), off under ?bench until a tool asks; see peopleTool.
+        people: (o) => S.peopleTool(o),
         // Deterministic seed change for the visual-proof tool (the button uses Math.random).
         setSeed: (n) => {
           L.setSeed(n >>> 0, true);

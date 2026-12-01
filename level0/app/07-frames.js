@@ -7,7 +7,7 @@
       root, L, canvas, ctx, status, perfOut, autoBtn, reducedMotion, saveData, coarse, clamp, wrap, look, cam,
       shot, roamFx, shotCss, computeCamera, setText, syncHud,
     } = S;
-    let projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam;
+    let projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam, stepPeople, peopleBusy;
 
     /* ---------- Frame scheduling ---------- */
     let still = null;
@@ -338,8 +338,9 @@
     }
 
     // Continuous frames only while something is animating on purpose: auto-rotate, a held
-    // movement key (or easing to a stop), or the blend back to the tour. Capped at ~30 fps.
-    const animating = () => state.auto || !!state.blend || roamMoving();
+    // movement key (or easing to a stop), the blend back to the tour, or someone walking in
+    // view (16-people.js). Capped at ~30 fps.
+    const animating = () => state.auto || !!state.blend || roamMoving() || peopleBusy();
     function loop(now) {
       state.raf = 0;
       if (!canRun()) return;
@@ -353,6 +354,7 @@
         if (state.auto) look.yaw = wrap(look.yaw + dt * 0.008);
         if (state.roam) stepRoam(dt / 1000);
       }
+      if (state.roam) stepPeople(now);
       drawFast();
       if (animating()) state.raf = requestAnimationFrame(loop);
       else { lastTick = 0; scheduleStill(80); if (state.roam) roamStopped(); }
@@ -388,7 +390,7 @@
       setAuto, resetShotCss, framesSettled, setRenderQuality,
     });
     return function link() {
-      ({ projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam } = S);
+      ({ projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam, stepPeople, peopleBusy } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['07-frames'] = install;

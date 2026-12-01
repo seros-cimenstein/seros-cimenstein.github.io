@@ -1,6 +1,6 @@
 # People in Level 0: plan
 
-**Status: Phases 1, 3 and 4 done.** Şeref and the Sleeper are modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d, turn, side, who)` stands one of them (`'seref'`, the default, or `'sleeper'`) `d` m ahead. The walker (`shared/stride.js`) gives the Sleeper his drunk walk and run: with `?bench`, `__l0.walk('sleeper', {d, side, turn, T, speed, run, seed})` starts one and `__l0.walkTick(n, dt)` moves him `n` fixed frames. Şeref uses the same walker at T = 0.15 (it passes the sober checks), but his clothes still paint in the standing frame, so his own walk is Phase 2. Neither is in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270, one run: Şeref about +25 ms at 2.4 m and +69 ms at 0.9 m; the Sleeper about +27 ms at 2.4 m and +102 ms at 0.9 m); that is Phase 6.
+**Status: Phases 1, 3 and 4 done; Phase 5 done for the Sleeper.** Şeref and the Sleeper are modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d, turn, side, who)` stands one of them (`'seref'`, the default, or `'sleeper'`) `d` m ahead. The walker (`shared/stride.js`) gives the Sleeper his drunk walk and run: with `?bench`, `__l0.walk('sleeper', {d, side, turn, T, speed, run, seed})` starts one and `__l0.walkTick(n, dt)` moves him `n` fixed frames. Şeref uses the same walker at T = 0.15 (it passes the sober checks), but his clothes still paint in the standing frame, so his own walk is Phase 2. The Sleeper is in the maze (`level0/app/16-people.js`, section 4); Şeref joins him after Phase 2. Cost is still far over the 2 ms target (headless Chromium, 480 × 270, one run: Şeref about +25 ms at 2.4 m and +69 ms at 0.9 m; the Sleeper about +27 ms at 2.4 m and +102 ms at 0.9 m); that is Phase 6.
 
 ## The list (saved as asked)
 
@@ -72,7 +72,7 @@ flowchart LR
 
 ### 2. Drawing (`level0/render/12-figures.js`, new)
 
-- **Registry:** a figure list like the crumb registry: `figureSet(id, recipe, pose)`, `figureClear`.
+- **Registry:** a figure list like the crumb registry: `figureSet(id, body)`, `figureClear(id)`, and `figureSeen(id)` (pixels of that body drawn since the last call, -1 when no frame was drawn).
 - **Depth:** both render paths write a per-pixel depth (one `Float32Array` on the target) so a figure can hide behind a pillar.
   - `renderColumns` already knows the wall `t` per column, and the floor/ceiling `t` is closed form.
   - `renderPixels` has `t` per pixel.
@@ -109,15 +109,14 @@ One walker for both people, pure and seeded (xorshift, like `shared/gait.js`): t
 - **Walls:** the walker takes a `solid(x, z)` query (the player's `L.isSolid`). Each step looks ahead and turns to the first open bearing, feet never land in a wall, and a shoulder that meets one is shoved off it.
 - **Fur on the move:** `Figure.place` also writes each cone's bone frame, and `traceFur` looks the fur and its wear up at rest through it, so the plush rides on the limbs instead of crawling as they move.
 
-### 4. Where they show up (`level0/app/16-people.js`, new)
+### 4. Where they show up (`level0/app/16-people.js`, done for the Sleeper)
 
-Defaults chosen (change any of them by saying so):
-
-- **Şeref:** now and then seen at the far end of a corridor, walking calmly across, or around a corner, in the Kane Pixels style. He walks away if you get close, and never runs at you.
-- **The Sleeper:** rarer, deeper in the maze. He stumbles along his own path and doesn't chase you.
-- **Sound:** soft footsteps through the existing synth (`feel/audio.js`), louder as they get nearer. The Sleeper's are muffled and uneven.
-- **Setting:** "People in the halls" (on by default), next to the breadcrumb settings.
-- They don't appear in the tour, so the tour golden stays identical.
+- **The Sleeper (done):** free roam only, out in the maze (lamp-field depth 2 or more, never the core rooms or the tour). After 40–90 s of moving roam frames he may come, then 2–4 min after each time he leaves. He is put down 9–18 m off on your floor level, in a spot with open floor round it and headroom, and only where you can't see it (behind you or round a corner), so you meet him at the far end of a corridor or past a corner. He walks his own way at 0.75–1.0 m/s with the drunk walk: each goal is the longest open way of 12 bearings (scored by free run, a random spread, and a bonus for crossing your line of sight), held 6–15 s or until he has moved under 0.8 m in 2.5 s. A goal is never within 60° of you, and within 5 m he turns away (never within 100°). He leaves when unseen and 35 m off, when unseen 8 s after 2 min out, when he ends up on another storey, or when the building re-collapses into him (solid cell or a floor jump over 0.5 m): he is just not there any more.
+- **Seen and frames:** seen means drawn: the renderer counts his pixels each frame (`L.figureSeen(id)`, `render/11-figures.js`), so a pillar or wall in the way hides him exactly as the picture does. While he is on screen the frame loop keeps running (`animating()` in `07-frames.js`); off screen he keeps walking on a 4 Hz timer, which draws a frame now and then (every 0.4 m he moves) while he is roughly in front of you (inside the view cone, within 30 m, no solid cell between) to find out whether he shows. Figure slot 1 (the bench hooks use 0).
+- **Sound:** his footfalls go through `BackroomsAudio.far(vari, ceilH, pan, k, lp)` (`feel/audio.js`): the room's own footstep, panned to where he is, loudness `k` = min(0.5, 1.6/d) with a ±35 % roll per step (×1.6 on a stumble), heard to 24 m, through a 1.1 kHz lowpass in sight and a 420 Hz one at under half the loudness through walls.
+- **Setting:** "People in the halls" (on by default, remembered as `level0-people`), next to the breadcrumb settings. Off: he goes at once.
+- **Tests:** under `?bench` he is off unless a tool asks: `__l0.people({on, summon, at: [x, z, yaw], manual, tick, dt, clear})` (described at `peopleTool`), so the tour golden and the bench tools are untouched.
+- **Şeref (after Phase 2):** now and then seen at the far end of a corridor, walking calmly across, or around a corner, in the Kane Pixels style. He walks away if you get close, and never runs at you.
 
 ### 5. Checks
 
@@ -134,5 +133,5 @@ Defaults chosen (change any of them by saying so):
 | 2 | Şeref's walk and run, T = 0.15 | GIFs look calm and natural; people-check passes |
 | 3 | Model the Sleeper: fur and wear | front, side and back shots on the board, judged by eye |
 | 4 | The Sleeper's drunk walk and run, T = 0.85 (**done**) | GIFs read as a drunk man's walk, catches included; people-check passes |
-| 5 | Put both in the maze: wander, sound, setting | seen around corners in real roam, no errors |
+| 5 | Put both in the maze: wander, sound, setting (**done for the Sleeper**) | seen around corners in real roam, no errors |
 | 6 | Speed, docs, release | bench within budget; engine, page and golden checks pass; sw bumped; live |

@@ -53,7 +53,7 @@
     for (let i = 0; i < FIG_MAX; i++) {
       figs.push({ on: false, n: 0, P: new Float64Array(PRIM_MAX * PS), frame: new Float64Array(12),
         box: new Float64Array(6), pal: new Float64Array(MATS * 3), glasses: false,
-        kind: 'seref', k: K });
+        kind: 'seref', k: K, px: 0, drawn: false });
     }
 
     // Shape slots: 0-2 a, 3-5 b, 6 r1, 7 r2, 8 material, 9-11 b - a, 12 |b - a|², 13 r1 - r2,
@@ -102,6 +102,15 @@
     function figureClear(id) {
       const F = figs[id];
       if (F && F.on) { F.on = false; FIG.n--; }
+    }
+    // Pixels of body id drawn since the last call (walls hide the rest), or -1 when no frame
+    // was drawn since; counting starts again.
+    function figureSeen(id) {
+      const F = figs[id];
+      if (!F) return -1;
+      const n = F.drawn ? F.px : -1;
+      F.px = 0; F.drawn = false;
+      return n;
     }
 
     // Round cone distance (Inigo Quilez's exact form) for shape k at a point.
@@ -722,6 +731,7 @@
       const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
       ri = ri < 0 ? 0 : ri > 1023 ? 1023 : ri; gi = gi < 0 ? 0 : gi > 1023 ? 1023 : gi; bi = bi < 0 ? 0 : bi > 1023 ? 1023 : bi;
+      F.px++;
       if (alpha < 0.99) {
         const o = out[p], u = 1 - alpha;
         out[p] = 0xff000000 | (((TONE[bi] * alpha + ((o >>> 16) & 255) * u) | 0) << 16)
@@ -745,6 +755,7 @@
       for (let fi = 0; fi < FIG_MAX; fi++) {
         const F = figs[fi];
         if (!F.on) continue;
+        F.drawn = true;
         const box = F.box, P = F.P;
         // Screen rectangle of the box: all of it when a corner is behind the eye.
         let sx0 = Infinity, sx1 = -Infinity, sy0 = Infinity, sy1 = -Infinity, whole = false;
@@ -900,6 +911,7 @@
             const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
             let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
             ri = ri < 0 ? 0 : ri > 1023 ? 1023 : ri; gi = gi < 0 ? 0 : gi > 1023 ? 1023 : gi; bi = bi < 0 ? 0 : bi > 1023 ? 1023 : bi;
+            F.px++;
             if (alpha < 1) {
               const o = out[p], u = 1 - alpha;
               out[p] = 0xff000000 | (((TONE[bi] * alpha + ((o >>> 16) & 255) * u) | 0) << 16)
@@ -939,7 +951,7 @@
       return lit;
     }
 
-    Object.assign(S, { FIG, figureSet, figureClear, drawFigures, figureFloor });
+    Object.assign(S, { FIG, figureSet, figureClear, figureSeen, drawFigures, figureFloor });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['11-figures'] = install;
 })(window);
