@@ -1,6 +1,6 @@
 # People in Level 0: plan
 
-**Status: Phase 1 done.** Şeref is modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d)` stands him `d` m ahead. He does not walk yet and is not in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270: about +18 ms with him 2.4 m away, +50 to 60 ms at 0.9 m); that is Phase 6.
+**Status: Phase 1 done.** Şeref is modelled (`shared/figure.js`) and drawn by the renderer (`level0/render/11-figures.js`); with `?bench`, `__l0.meet(d)` stands him `d` m ahead. He does not walk yet and is not in the maze yet. Cost is still far over the 2 ms target (headless Chromium, 480 × 270: about +23 ms with him 2.4 m away, about +70 ms at 0.9 m); that is Phase 6.
 
 ## The list (saved as asked)
 
@@ -17,14 +17,15 @@
 
 ### Şeref, from the photo
 
-The first model came from a tiny, blurry Instagram story (58×266 px) and came out too slim; he said "I am not that slim built" and sent a mirror selfie (`~/Downloads/phone/20261130_223121.jpg`). The model now follows that photo:
+The first model came from a tiny, blurry Instagram story (58×266 px) and came out too slim; he said "I am not that slim built" and sent a mirror selfie (`~/Downloads/phone/20261130_223121.jpg`). The model follows that photo. The second pass, where the gaiter read as a ponytail from the back, was redone by two models through Antigravity (Gemini 4 Neon and Gemini 4 Hydrogen, both on high, each in its own worktree); Neon's was kept because its face reads as a person and the back is clean.
 
 | Part | What the photo shows | What the model uses |
 |---|---|---|
 | Build | solid and broad: wide shoulders, a deep chest, a little belly, thick arms | 1.78 m tall (his own number), shoulders 0.4 m apart, chest and belly cones 0.11 to 0.12 m in radius |
-| Hair | thick, wavy, dark, big on top with a fringe onto the forehead | ten lumps: a big crown, waves, full sides, curls breaking the outline |
-| Face | full face, light skin, thin glasses (he confirmed them) | fuller jaw and cheeks, thin dark frames |
-| Neck | a dark neck gaiter up to the chin | a dark knit gaiter |
+| Hair | thick, wavy, dark, big on top with a fringe onto the forehead | 13 lumps: a tall, uneven crown, sides tapering above the ears, the back meeting the collar, a wavy fringe just above the brows |
+| Face | full face, light skin, thin glasses (he confirmed them) | a soft oval with full cheeks; painted eyes with iris and lid, brows, cheek warmth, lips; semi-rimless dark rectangular frames |
+| Neck | a dark neck gaiter up to the chin | a short charcoal gaiter under the jaw, with the jacket collar wrapped round the back of the neck so it never shows from behind |
+| Hands | holding the phone | cupped palms with a thumb, darker than the face |
 | Top | an open olive-brown overshirt jacket with chest pockets and long sleeves, over a black tee with a mustard print | the jacket painted open over the tee, pockets with flaps and buttons, cuffs, the hem over the hips |
 | Legs | dark jeans | dark denim |
 | Shoes | out of the photo | dark sneakers with pale soles |

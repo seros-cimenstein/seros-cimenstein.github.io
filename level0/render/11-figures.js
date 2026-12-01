@@ -129,86 +129,154 @@
         const hfx = fr[9], hfz = fr[11], qx = x - fr[6], qz = z - fr[8];
         const hx = qx * hfz - qz * hfx, hy = y - fr[7], hz = qx * hfx + qz * hfz, ax = Math.abs(hx);
         const back = Math.max(0, Math.min(1, (0.035 - hz) / 0.085));
-        // Hairline: an arch on the forehead, higher at the temples, down to the nape at the back.
-        const temple = Math.max(0, Math.min(1, (ax - 0.02) / 0.035));
-        let edge = 0.034 + 0.02 * temple * temple * (3 - 2 * temple) + (-0.072 - 0.034) * back;
-        if (ax > 0.06 && hz < 0.045 && hz > -0.03) edge = Math.min(edge, 0.012 + (0.055 - Math.min(0.055, hz + 0.01)) * 0.25);
-        edge += (noise(hx * 90, hy * 40, hz * 90) - 0.5) * 0.02;
-        const ear = ax > 0.078 && hy < 0.012 && hy > -0.045 && hz < 0.012 && hz > -0.03;
+        // Hairline: organic wavy fringe above the brows, softer at the temples, down to the nape.
+        const temple = Math.max(0, Math.min(1, (ax - 0.032) / 0.035));
+        let edge = 0.027 + 0.015 * temple * temple * (3 - 2 * temple) + (-0.076 - 0.027) * back;
+        if (hz > 0.02) edge += Math.sin(hx * 78 + 0.7) * 0.006 + Math.sin(hx * 165 - 0.4) * 0.0035;
+        if (ax > 0.068 && hz < 0.035 && hz > -0.035) edge = Math.min(edge, 0.016 + (0.045 - Math.min(0.045, hz + 0.01)) * 0.18);
+        edge += (noise(hx * 110, hy * 50, hz * 110) - 0.5) * 0.016;
+        const ear = ax > 0.078 && hy < 0.008 && hy > -0.042 && hz < 0.008 && hz > -0.03;
         if (hy > edge && !ear) {
           r = pal[HAIR * 3]; g = pal[HAIR * 3 + 1]; b = pal[HAIR * 3 + 2];
-          const s = 0.75 + 0.5 * noise(hx * 260, hy * 70, hz * 260);
+          const s = 0.72 + 0.56 * noise(hx * 240, hy * 65, hz * 240);
           r *= s; g *= s; b *= s;
-        } else if (hz > 0.02) {
-          const ey = -0.009, ex = ax - 0.033, ez = hy - ey;
-          // Eyes, brows, the shade under the brow and the mouth.
-          const eye = (ex / 0.011) * (ex / 0.011) + (ez / 0.0058) * (ez / 0.0058);
-          if (eye < 1) mix(0.2, 0.13, 0.1, (1 - eye) * 0.85);
-          const brow = ax > 0.013 && ax < 0.057 ? line(ez - 0.023 - 0.004 * (1 - Math.abs(ex) / 0.024), 0.0042) : 0;
-          if (brow > 0) mix(pal[HAIR * 3] * 1.4, pal[HAIR * 3 + 1] * 1.4, pal[HAIR * 3 + 2] * 1.4, brow * 0.8);
-          const socket = Math.exp(-(ex * ex / 0.0005 + (ez - 0.006) * (ez - 0.006) / 0.00012));
-          r *= 1 - 0.16 * socket; g *= 1 - 0.2 * socket; b *= 1 - 0.2 * socket;
-          if (ax < 0.024) { const lip = line(hy + 0.067 - 0.003 * (ax / 0.024) * (ax / 0.024), 0.0032); if (lip > 0) mix(0.5, 0.3, 0.26, lip * 0.7); }
-          if (F.glasses) {
-            // Thin dark frames: two soft rectangles, the bridge, and arms back to the ears.
-            const lx = ex / 0.026, ly = (ez - 0.002) / 0.019;
-            const e = Math.pow(Math.pow(Math.abs(lx), 3.2) + Math.pow(Math.abs(ly), 3.2), 1 / 3.2);
-            let fa = line((e - 1) * 0.022, 0.0026);
-            if (ax < 0.009) fa = Math.max(fa, line(ez - 0.008, 0.0022));
-            if (e < 1 && hz > 0.05) {
-              // The lens: a faint cool sheen where it faces the lamps.
-              const sheen = Math.max(0, ny) * 0.12;
-              r = r * 0.93 + sheen; g = g * 0.94 + sheen; b = b * 0.96 + sheen * 1.1;
+        } else {
+          // Subtle skin grain and natural tonal planes so the face does not read as a flat mask.
+          const grain = 0.96 + 0.08 * noise(hx * 170, hy * 170, hz * 170);
+          r *= grain; g *= grain; b *= grain;
+          if (hz > 0.01) {
+            // Soft cast shadow from the thick fringe onto the upper forehead.
+            if (hy > edge - 0.024 && hy <= edge) {
+              const sh = 1 - (edge - hy) / 0.024;
+              const c = 1 - 0.24 * sh * sh;
+              r *= c; g *= c; b *= c;
             }
-            if (fa > 0) mix(0.045, 0.04, 0.038, fa);
+            // Cheek warmth and gentle contour under the jaw and chin.
+            const cheek = Math.exp(-((ax - 0.042) * (ax - 0.042) / 0.0007 + (hy + 0.034) * (hy + 0.034) / 0.0005));
+            mix(r * 1.05, g * 0.94, b * 0.91, cheek * 0.4);
+            if (hy < -0.09) {
+              const jaw = Math.min(1, (-0.09 - hy) / 0.032);
+              const c = 1 - 0.24 * jaw;
+              r *= c; g *= c; b *= c;
+            }
+            const ey = -0.008, ex = ax - 0.033, ez = hy - ey;
+            // Deeper natural orbital socket shadow under the brow ridge and alongside the nose bridge.
+            const socket = Math.exp(-(ex * ex / 0.00062 + (ez - 0.005) * (ez - 0.005) / 0.00022));
+            r *= 1 - 0.28 * socket; g *= 1 - 0.33 * socket; b *= 1 - 0.33 * socket;
+            const noseSide = Math.exp(-((ax - 0.014) * (ax - 0.014) / 0.000075 + (hy + 0.014) * (hy + 0.014) / 0.00038));
+            r *= 1 - 0.14 * noseSide; g *= 1 - 0.16 * noseSide; b *= 1 - 0.16 * noseSide;
+            // Very subtle under-nose shade and faint nostrils.
+            const underNose = Math.exp(-(ax * ax / 0.00018 + (hy + 0.039) * (hy + 0.039) / 0.00003));
+            r *= 1 - 0.06 * underNose; g *= 1 - 0.07 * underNose; b *= 1 - 0.07 * underNose;
+            const nostril = Math.exp(-((ax - 0.0068) * (ax - 0.0068) / 0.000007 + (hy + 0.035) * (hy + 0.035) / 0.000005));
+            r *= 1 - 0.1 * nostril; g *= 1 - 0.12 * nostril; b *= 1 - 0.12 * nostril;
+            // Calm, slightly hooded eyes: muted sclera, fuller dark brown iris, and strong upper lid.
+            const eye = (ex / 0.0125) * (ex / 0.0125) + (ez / 0.0046) * (ez / 0.0046);
+            if (eye < 1) {
+              mix(0.45, 0.41, 0.38, (1 - eye) * 0.42);
+              const iris = (ex / 0.0062) * (ex / 0.0062) + (ez / 0.0044) * (ez / 0.0044);
+              if (iris < 1) mix(0.06, 0.042, 0.034, Math.min(1, (1 - iris) * 1.5) * 0.94);
+            }
+            if (Math.abs(ex) < 0.013) {
+              const lash = line(ez - 0.0036 + 0.002 * (ex / 0.013) * (ex / 0.013), 0.0026);
+              if (lash > 0) mix(0.075, 0.052, 0.042, lash * 0.9);
+            }
+            // Straight, dark brows sitting close above the glasses frames.
+            const browY = 0.0175 + 0.0022 * Math.min(1, Math.max(0, (ax - 0.016) / 0.022)) - 0.003 * Math.max(0, (ax - 0.042) / 0.016);
+            const brow = ax > 0.011 && ax < 0.056 ? line(ez - browY, 0.0052) : 0;
+            if (brow > 0) mix(pal[HAIR * 3] * 1.25, pal[HAIR * 3 + 1] * 1.25, pal[HAIR * 3 + 2] * 1.25, brow * 0.92);
+            // Relaxed closed lips with natural width, fuller upper/lower tone, and chin crease.
+            if (ax < 0.027) {
+              const mw = Math.pow(1 - (ax / 0.027) * (ax / 0.027), 0.65);
+              const curve = -0.065 + 0.0018 * (ax / 0.027) * (ax / 0.027);
+              if (hy > curve && hy < curve + 0.0082 * mw) mix(0.31, 0.18, 0.15, 0.62 * mw);
+              if (hy < curve && hy > curve - 0.0088 * mw) mix(0.38, 0.23, 0.195, 0.56 * mw);
+              const part = line(hy - curve, 0.0021);
+              if (part > 0) mix(0.16, 0.09, 0.08, part * 0.88 * mw);
+              const dip = Math.exp(-(ax * ax / 0.00026 + (hy + 0.078) * (hy + 0.078) / 0.000028));
+              r *= 1 - 0.17 * dip; g *= 1 - 0.19 * dip; b *= 1 - 0.19 * dip;
+            }
+            if (F.glasses) {
+              // Sleek, shallow semi-rimless dark rectangular frames: crisp top bar, fine lower wire.
+              const lx = (ax - 0.034) / 0.0275, ly = (ez - 0.0005) / 0.0125;
+              const e = Math.pow(Math.pow(Math.abs(lx), 3.8) + Math.pow(Math.abs(ly), 3.8), 1 / 3.8);
+              const rimW = ly > 0.05 ? 0.0024 : 0.0014;
+              let fa = line((e - 1) * 0.019, rimW) * (ly > 0.05 ? 0.96 : 0.42);
+              if (ax < 0.009) fa = Math.max(fa, line(ez - 0.005, 0.002) * 0.92);
+              if (e < 1 && hz > 0.045) {
+                const sheen = Math.max(0, ny) * 0.09;
+                r = r * 0.92 + sheen; g = g * 0.93 + sheen; b = b * 0.96 + sheen * 1.1;
+              }
+              if (fa > 0) mix(0.038, 0.034, 0.032, fa);
+            }
           }
-        }
-        if (F.glasses && hz < 0.075 && hz > -0.035 && ax > 0.058) {
-          const arm = line(hy + 0.006 - 0.008 * Math.max(0, (0.04 - hz) / 0.075), 0.0022);
-          if (arm > 0) mix(0.045, 0.04, 0.038, arm);
+          if (F.glasses && hz < 0.078 && hz > -0.028 && ax > 0.058) {
+            const arm = line(hy + 0.005 - 0.007 * Math.max(0, (0.04 - hz) / 0.07), 0.002);
+            if (arm > 0) mix(0.04, 0.036, 0.034, arm);
+          }
         }
       } else if (mat === HAIR) {
-        const s = 0.75 + 0.5 * noise(x * 260, y * 70, z * 260);
+        const s = 0.72 + 0.56 * noise(x * 240, y * 65, z * 240);
         r *= s; g *= s; b *= s;
-      } else if (mat === SHIRT || (mat === TROUSERS && by > 0.862)) {
-        // The open jacket: folds, the black tee between its front edges with the print on the
-        // chest, the chest pockets, and its hem over the hips.
+      } else if (mat === SHIRT || (mat === TROUSERS && by > 0.822)) {
+        // The open overshirt: canvas weave and folds, the black graphic tee between its wide
+        // front edges, chest pockets, back yoke, and its hem hanging down over the hips.
         if (mat === TROUSERS) { r = pal[SHIRT * 3]; g = pal[SHIRT * 3 + 1]; b = pal[SHIRT * 3 + 2]; }
-        const fold = 0.86 + 0.28 * noise(bx * 16, by * 6, bz * 16);
+        const fold = 0.85 + 0.28 * noise(bx * 16, by * 6, bz * 16) + 0.05 * noise(bx * 180, by * 180, bz * 180);
         r *= fold; g *= fold; b *= fold;
         const ax = Math.abs(bx);
-        if (bz > 0.02 && by < 1.47) {
-          const hw = 0.03 + (1.47 - by) * 0.058;
-          if (ax < hw && by <= 0.93) {
-            const t = 0.9 + 0.2 * noise(bx * 30, by * 4, bz * 30);
+        if (bz > 0.02 && by < 1.46) {
+          const hw = 0.058 + Math.max(0, 1.46 - by) * 0.032;
+          if (ax < hw && by <= 0.905) {
+            const t = 0.88 + 0.22 * noise(bx * 30, by * 4, bz * 30);
             r = pal[TROUSERS * 3] * t; g = pal[TROUSERS * 3 + 1] * t; b = pal[TROUSERS * 3 + 2] * t;
           } else if (ax < hw) {
-            const t = 0.85 + 0.3 * noise(bx * 40, by * 25, 3);
+            const t = 0.86 + 0.28 * noise(bx * 40, by * 25, 3);
             r = pal[TEE * 3] * t; g = pal[TEE * 3 + 1] * t; b = pal[TEE * 3 + 2] * t;
-            // The print: blocky mustard lettering in two rows across the chest.
-            const row = by > 1.2 && by < 1.26 ? 1 : by > 1.165 && by < 1.185 ? 0.6 : 0;
-            if (row && ax < 0.055 && noise(bx * 140, Math.floor(by * 60), 7) > 0.42) mix(0.4, 0.29, 0.08, row * 0.85);
-          } else if (ax < hw + 0.02) {
-            // The front edge: a lip catching the light, then the shade it throws on the tee.
-            const lip = line(ax - hw - 0.004, 0.004);
-            const c = 1 - 0.32 * line(ax - hw, 0.0025) + 0.1 * lip;
+            // The print: large mustard-ochre block lettering with a pale text row below it.
+            if (by > 1.175 && by < 1.265 && ax < 0.054) {
+              const g1 = noise(bx * 130, Math.floor(by * 52), 7);
+              if (g1 > 0.4) mix(0.45, 0.27, 0.07, 0.88);
+            } else if (by > 1.125 && by < 1.155 && ax < 0.05) {
+              const g2 = noise(bx * 190, Math.floor(by * 80), 13);
+              if (g2 > 0.45) mix(0.56, 0.54, 0.48, 0.72);
+            }
+          } else if (ax < hw + 0.024) {
+            // The front placket: a crisp lip catching light, a seam, and shadow cast onto the tee.
+            const lip = line(ax - hw - 0.005, 0.0045);
+            const seam = line(ax - hw - 0.02, 0.002);
+            const c = 1 - 0.35 * line(ax - hw, 0.0028) - 0.16 * seam + 0.1 * lip;
             r *= c; g *= c; b *= c;
+            if (bx > 0 && by > 0.92 && by < 1.38) {
+              const bSlot = Math.abs(((by - 0.96) % 0.12) - 0.06);
+              const btn = line(Math.hypot(ax - hw - 0.012, bSlot - 0.06), 0.0042);
+              if (btn > 0) mix(0.08, 0.065, 0.045, btn * 0.75);
+            }
           }
-          if (ax > hw + 0.025 && ax < 0.16 && by > 1.2 && by < 1.34) {
-            // Chest pockets: the flap's lower edge, its sides, and a button.
-            const px = ax - 0.105;
-            let d = by > 1.27 ? line(by - 1.305, 0.003) : 0;
-            if (Math.abs(px) < 0.047) d = Math.max(d, line(by - 1.3, 0.0028));
-            if (by < 1.3) d = Math.max(d, line(Math.abs(px) - 0.047, 0.0025) * 0.7);
-            if (d > 0) { const c = 1 - 0.3 * d; r *= c; g *= c; b *= c; }
-            const btn = line(Math.hypot(px * 1.4, by - 1.292), 0.004);
-            if (btn > 0) mix(0.09, 0.075, 0.05, btn * 0.8);
+          // Folded shirt collar edge resting on the upper chest outside the gaiter.
+          if (by > 1.40 && by < 1.48 && ax > hw + 0.005 && ax < 0.125) {
+            const colEdge = line(by - (1.425 + (ax - 0.095) * 0.35), 0.0038);
+            if (colEdge > 0) { const c = 1 - 0.32 * colEdge; r *= c; g *= c; b *= c; }
           }
+          if (ax > hw + 0.02 && ax < 0.175 && by > 1.16 && by < 1.33) {
+            // Chest pockets: flap crease, vertical sides, bottom seam, and a button.
+            const px = ax - 0.128;
+            let d = by > 1.24 ? line(by - 1.285, 0.003) : 0;
+            if (Math.abs(px) < 0.044) d = Math.max(d, line(by - 1.28, 0.0026), line(by - 1.175, 0.0022) * 0.7);
+            if (by < 1.28 && by > 1.175) d = Math.max(d, line(Math.abs(px) - 0.044, 0.0024) * 0.72);
+            if (d > 0) { const c = 1 - 0.34 * d; r *= c; g *= c; b *= c; }
+            const btn = line(Math.hypot(px * 1.3, by - 1.27), 0.0042);
+            if (btn > 0) mix(0.085, 0.07, 0.045, btn * 0.8);
+          }
+        } else if (bz < -0.02) {
+          // Back shoulder yoke seam and collar bottom shadow.
+          const yoke = line(by - 1.355, 0.003) * 0.75 + line(by - 1.448, 0.0045) * 0.85;
+          if (yoke > 0) { const c = 1 - 0.24 * Math.min(1, yoke); r *= c; g *= c; b *= c; }
         }
-        const hem = line(by - 0.872, 0.006);
-        if (hem > 0) { const c = 1 - 0.3 * hem; r *= c; g *= c; b *= c; }
+        const hem = line(by - 0.832, 0.006);
+        if (hem > 0) { const c = 1 - 0.32 * hem; r *= c; g *= c; b *= c; }
       } else if (mat === SLEEVE) {
-        const fold = 0.86 + 0.28 * noise(bx * 16, by * 9, bz * 16);
+        const fold = 0.85 + 0.28 * noise(bx * 16, by * 9, bz * 16);
         r *= fold; g *= fold; b *= fold;
         // The cuff at the wrist: a seam and a slightly darker band.
         if (by < 1.0) {
@@ -217,20 +285,24 @@
           r *= c; g *= c; b *= c;
         }
       } else if (mat === SCARF) {
-        // Knit folds ringing the neck.
-        const c = 0.75 + 0.5 * noise(bx * 30, by * 70, bz * 30);
+        // Snug dark knit folds ringing the neck.
+        const c = 0.72 + 0.45 * noise(bx * 26, by * 75, bz * 26);
         r *= c; g *= c; b *= c;
       } else if (mat === TROUSERS) {
         // Denim: a fine weave and folds, dark at the jacket's hem.
         const fold = 0.82 + 0.3 * noise(bx * 30, by * 4, bz * 30) + 0.08 * noise(bx * 300, by * 300, bz * 300);
-        const c = fold * (1 - 0.35 * Math.max(0, 1 - (0.862 - by) / 0.03));
+        const c = fold * (1 - 0.38 * Math.max(0, 1 - (0.822 - by) / 0.032));
         r *= c; g *= c; b *= c;
       } else if (mat === SHOE) {
         if (by < 0.02) mix(0.62, 0.6, 0.56, 1);
         else if (by > 0.06) { const c = 0.9; r *= c; g *= c; b *= c; }
       } else if (mat === SKIN) {
-        // Knuckles and fingers read as a little darker at the hand's end.
-        if (along > 0.7 && by < 0.8) { const c = 1 - 0.12 * (along - 0.7) / 0.3; r *= c; g *= c; b *= c; }
+        // Natural skin grain, wrist cuff shadow, and slightly darker palm and fingers.
+        const grain = 0.94 + 0.1 * noise(bx * 160, by * 160, bz * 160);
+        let c = grain;
+        if (by > 0.81 && by < 0.86) c *= 1 - 0.24 * Math.min(1, (by - 0.81) / 0.035);
+        if (along > 0.58 && by < 0.82) c *= 1 - 0.18 * (along - 0.58) / 0.42;
+        r *= c; g *= c; b *= c;
       }
       col[0] = r; col[1] = g; col[2] = b;
     }
@@ -386,7 +458,7 @@
             // Skin and hair keep a soft rim where the surface turns away.
             const facing = -(nx * dx + ny * dy + nz * dz);
             let r = col[0], g = col[1], b = col[2];
-            if (mat === SKIN || mat === HEAD) { const sss = 0.05 * (1 - facing); r += sss; g += sss * 0.35; b += sss * 0.25; }
+            if (mat === SKIN || mat === HEAD) { const sss = 0.02 * (1 - facing); r += sss; g += sss * 0.45; b += sss * 0.3; }
             const ix = Math.min(WW - 1, Math.max(0, Math.floor(lx))), iz = Math.min(WW - 1, Math.max(0, Math.floor(lz)));
             const tn = TINT_LUT[L.tint[iz * WW + ix]] || TINT_LUT[0];
             r *= lit * tn[0]; g *= lit * tn[1]; b *= lit * tn[2];
