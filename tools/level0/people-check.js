@@ -476,5 +476,97 @@ const LIMB = (() => {
   }
 }
 
+// Sitting on his ass (open and with his back near a wall): instant settled sits and live
+// active-ragdoll sit-downs both stay alive with gentle fidgeting, keep limbs out of each other
+// and walls/floor, differ from seed to seed, fall if the floor drops, and stand back up cleanly.
+{
+  const sw = Stride.create(Figure.SLEEPER, 1, 0.85);
+  Stride.reset(sw, 0, 0, 0);
+  const stand = sw.pose.pos.slice();
+  const WALLZ = -0.38;
+  for (const walled of [false, true]) {
+    const ragWorld = {
+      ground(x, y, z, out) { out[0] = 0; out[1] = 2.6; },
+      push(x, y, z, r) { return [x, walled ? Math.max(z, WALLZ + r) : z]; },
+    };
+    const limb = [0, 0], body = {};
+    let notSit = 0, notUp = 0, fastT = Infinity, worstT = 0, under = 0, through = -1, jump = 0, walked = Infinity;
+    let maxPelY = 0, minCheY = 9, fidgetMax = 0;
+    const handPos = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const w = Stride.create(Figure.SLEEPER, seed, 0.88);
+      Stride.reset(w, 0, 0, 0);
+      const r = Ragdoll.create(Figure.SLEEPER, seed, stand);
+      Ragdoll.sit(r, w, 0, ragWorld, seed % 2 === 1);
+      let snap = null;
+      for (let t = 0; t < 6; t += DT) {
+        Ragdoll.step(r, DT, ragWorld);
+        LIMB(Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose).prims, limb);
+        for (let j = 0; j < 21; j++) {
+          under = Math.min(under, r.P[j * 3 + 1]);
+          if (walled) through = Math.max(through, WALLZ - r.P[j * 3 + 2]);
+        }
+        if (r.state === 'sit' && !snap && t > 2.5) snap = r.P.slice();
+      }
+      if (r.state !== 'sit') { notSit++; continue; }
+      maxPelY = Math.max(maxPelY, r.P[1]);
+      minCheY = Math.min(minCheY, r.P[2 * 3 + 1]);
+      if (snap) {
+        let dMax = 0;
+        for (let j = 0; j < 21; j++) dMax = Math.max(dMax, Math.hypot(r.P[j * 3] - snap[j * 3], r.P[j * 3 + 1] - snap[j * 3 + 1], r.P[j * 3 + 2] - snap[j * 3 + 2]));
+        fidgetMax = Math.max(fidgetMax, dMax);
+      }
+      handPos.push([r.P[8 * 3] - r.P[0], r.P[8 * 3 + 2] - r.P[2]]);
+      Ragdoll.standFromSit(r, ragWorld);
+      let rt = 0;
+      for (; r.state !== 'up' && rt < 25; rt += DT) {
+        Ragdoll.step(r, DT, ragWorld);
+        LIMB(Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose).prims, limb);
+        for (let j = 0; j < 21; j++) {
+          under = Math.min(under, r.P[j * 3 + 1]);
+          if (walled) through = Math.max(through, WALLZ - r.P[j * 3 + 2]);
+        }
+      }
+      if (r.state !== 'up') { notUp++; continue; }
+      fastT = Math.min(fastT, rt); worstT = Math.max(worstT, rt);
+      Stride.reset(w, r.ax, r.az, r.ayaw);
+      const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), P = w.pose.pos;
+      for (let j = 0; j < 21; j++) {
+        const x = r.ax + P[j * 3] * c + P[j * 3 + 2] * s, z = r.az - P[j * 3] * s + P[j * 3 + 2] * c;
+        jump = Math.max(jump, Math.hypot(x - r.P[j * 3], r.floor + P[j * 3 + 1] - r.P[j * 3 + 1], z - r.P[j * 3 + 2]));
+      }
+      const s0 = w.steps;
+      for (let k = 0; k < 120; k++) Stride.step(w, DT, { speed: 0.9, run: 0, goal: r.ayaw, solid: null });
+      walked = Math.min(walked, w.steps - s0);
+    }
+    let spread = 0;
+    for (let i = 0; i < handPos.length; i++) for (let j = i + 1; j < handPos.length; j++) {
+      spread = Math.max(spread, Math.hypot(handPos[i][0] - handPos[j][0], handPos[i][1] - handPos[j][1]));
+    }
+    const tag = walled ? 'sitting against a wall' : 'sitting in the open';
+    check(`${tag}: all 12 sit on the floor with torso upright`, notSit === 0 && maxPelY < 0.25 && minCheY > 0.45, `${notSit} not seated, pel ≤ ${fmt(maxPelY, 2)} m, chest ≥ ${fmt(minCheY, 2)} m`);
+    check(`${tag}: posture varies across seeds and fidgets gently`, spread > 0.25 && fidgetMax > 0.01, `hand spread ${fmt(spread, 2)} m, fidget ${fmt(fidgetMax * 100, 1)} cm`);
+    check(`${tag}: all 12 stand back up cleanly within 25 s`, notUp === 0, `${notUp} not up, ${fmt(fastT, 1)} to ${fmt(worstT, 1)} s`);
+    check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
+    if (walled) check(`${tag}: no joint through the wall`, through <= 0.005, `${fmt(through * 100, 1)} cm past its face`);
+    check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
+    check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
+    check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
+  }
+}
+
+// Slowing down to a pause in Stride: stays balanced and steps far less often than walking.
+{
+  const w = Stride.create(Figure.SLEEPER, 5, 0.85);
+  Stride.reset(w, 0, 0, 0);
+  let com = 0;
+  for (let t = 0; t < 15; t += DT) {
+    Stride.step(w, DT, { speed: 0.04, run: 0, goal: 0, solid: null });
+    if (w.feet[w.stance].down) com = Math.max(com, Math.hypot(w.x - w.sx, w.z - w.sz));
+  }
+  const rate = w.steps / 15;
+  check('fading pause: stays balanced and slows cadence (< 1.1 steps/s)', com < 0.6 && rate < 1.1, `${fmt(rate, 2)} steps/s, COM ${fmt(com, 2)} m`);
+}
+
 console.log(fails ? `PEOPLE FAIL: ${fails} of ${passes + fails} checks` : `PEOPLE ok: ${passes} checks`);
 process.exit(fails ? 1 : 0);

@@ -107,8 +107,9 @@
       arm: [0, 0], armV: [0, 0], flail: [0, 0], flailW: [1, 1], guard: [1, 1], stumbleT: 0,
       hp: 0, hpv: 0, hr: 0, hrv: 0, look: 0, lookT: 0, lookNext: 0, avx: 0, avz: 0,
       steps: 0, stumbles: 0, footfall: 0, stumbleNow: 0, fallNow: 0, turn: 0, over: 0, inp: null, heat: null,
-      // Falls and drift draw from their own stream, so the walk itself is the seed's walk.
+      // Falls, drift and organic upper-body looseness draw from their own stream, so the base walk is the seed's walk.
       fs: { rs: (((seed >>> 0) ^ 0x5bd1e995) >>> 0) || 0x9e3779b9 },
+      org: new Float64Array(6), orgG: new Float64Array(6), orgT: new Float64Array(6), idle: 0,
       pose: { names: NAMES, pos: new Float64Array(NAMES.length * 3), rot: new Float64Array(NAMES.length * 9) },
       m: new Float64Array(9 * 8), fz: new Float64Array(2),
     };
@@ -173,7 +174,8 @@
     for (let s = 0; s < 2; s++) { w.arm[s] = 0; w.armV[s] = 0; w.flail[s] = 0; w.guard[s] = 1; }
     w.px = w.pz = w.pushTx = w.pushTz = 0; w.pushNext = 0;
     w.lr = w.lf = w.twist = w.drop = 0; w.hp = w.hpv = w.hr = w.hrv = w.look = w.lookT = 0;
-    w.avx = w.avz = 0; w.stumbleT = 0; w.stagger = 0; w.run = 0;
+    w.avx = w.avz = 0; w.stumbleT = 0; w.stagger = 0; w.run = 0; w.idle = 0;
+    w.org.fill(0); w.orgG.fill(0); w.orgT.fill(0);
     pose(w, 0);
   }
 
@@ -182,11 +184,15 @@
   // The next step's own duration, length, width and heading.
   function draw(w, s, inp) {
     const spd = Math.max(0, +inp.speed || 0);
+    const idle = spd < 0.18 ? 1 - spd / 0.18 : 0;
+    w.idle = idle;
     const T0 = lerp(0.50, 0.34, w.run) * w.me.cad;
     let T = T0 * (1 + byT(w, 0.03, 0.35) * 0.5 * gauss(w)), Lmul = 1;
     if (rand(w) < byT(w, 0, 0.10)) { T *= 1.4; Lmul = 0.5; }            // a hesitation
     T = clamp(T, 0.26, 0.95);
+    if (idle > 0) T = lerp(T, 1.85 + 0.65 * rand(w.fs), idle);
     let L = spd * T * Lmul * (1 + byT(w, 0.04, 0.30) * 0.5 * gauss(w)) * (1 + w.me.limp * SGN[w.stance]);
+    if (idle > 0) L *= (1 - idle * 0.90);
     L = clamp(L, -0.1, lerp(0.75, 1.3, w.run));
     const W = clamp(w.me.width + byT(w, 0.02, 0.18) * 0.5 * gauss(w), -0.06, 0.40);
     let th = w.cur.th + byT(w, 0.008, 0.16) * gauss(w);
@@ -316,9 +322,9 @@
   function sub(w, h, inp) {
     w.t += h;
     w.run += (w.runGoal - w.run) * Math.min(1, h * 3);
-    // His own sway: a push redrawn every few tenths of a second, eased in.
+    // His own sway: a push redrawn every few tenths of a second, eased in; gentler while pausing.
     if (w.t >= w.pushNext) {
-      const A = byT(w, 0.03, 1.0);
+      const A = byT(w, 0.03, 1.0) * (1 - 0.65 * w.idle);
       w.pushTx = A * gauss(w); w.pushTz = A * gauss(w); w.pushNext = w.t + 0.3 + 0.4 * rand(w);
     }
     w.px += (w.pushTx - w.px) * Math.min(1, h * 4); w.pz += (w.pushTz - w.pz) * Math.min(1, h * 4);
@@ -344,7 +350,17 @@
       }
     }
     const om2 = w.omega * w.omega, fs = w.feet[w.stance], fo = w.feet[1 - w.stance];
-    if (fs.down) { ax += om2 * (w.x - w.sx); az += om2 * (w.z - w.sz); }
+    if (fs.down) {
+      // Standing/pausing on both feet: ankles hold balance between the two feet instead of
+      // falling off one foot like a marching pendulum.
+      if (w.idle > 0 && fo.down) {
+        const mx = (fs.x + fo.x) * 0.5, mz = (fs.z + fo.z) * 0.5;
+        ax += lerp(om2 * (w.x - w.sx), 12 * (mx - w.x) - 5.5 * w.vx, w.idle);
+        az += lerp(om2 * (w.z - w.sz), 12 * (mz - w.z) - 5.5 * w.vz, w.idle);
+      } else {
+        ax += om2 * (w.x - w.sx); az += om2 * (w.z - w.sz);
+      }
+    }
     // Faster than he means to go (a shove, a stumble): hips and ankles brake it off.
     const vs = Math.hypot(w.vx, w.vz), cap = Math.max(0.6, 1.25 * (+inp.speed || 0));
     if (vs > cap) { const b = 4 * (vs - cap) / vs; ax -= b * w.vx; az -= b * w.vz; }
@@ -379,8 +395,10 @@
       const f = w.feet[s];
       if (f.down) f.pitch = heelMax * smooth(((w.x - f.x) * bfx + (w.z - f.z) * bfz - 0.10) / 0.30);
     }
-    // Lift-off: walking keeps both feet down a moment; running leaves the ground.
-    const ph = (w.t - w.stepStart) / w.cur.T, hold = lerp(0.18, -0.32, w.run);
+    // Lift-off: walking keeps both feet down a moment; running leaves the ground; pausing keeps
+    // both feet planted longer so slowing down fades into a swaying stand instead of marching.
+    const ph = (w.t - w.stepStart) / w.cur.T;
+    const hold = lerp(lerp(0.18, -0.32, w.run), 0.78, w.idle);
     if (fo.down && ph >= Math.max(0, hold)) lift(w, fo);
     if (hold < 0 && fs.down && ph >= 1 + hold) lift(w, fs);
     if (!fo.down) {
@@ -412,7 +430,17 @@
 
   function step(w, dt, inp) {
     w.footfall = 0; w.stumbleNow = 0; w.fallNow = 0; w.inp = inp;
+    const spd = Math.max(0, +inp.speed || 0);
+    w.idle = spd < 0.18 ? 1 - spd / 0.18 : 0;
     if (w.heat) heat(w, dt);
+    const orgHot = byT(w, 0, 1);
+    if (orgHot > 0 && dt > 0) {
+      for (let i = 0; i < 6; i++) {
+        w.orgT[i] -= dt;
+        if (w.orgT[i] <= 0) { w.orgG[i] = (rand(w.fs) - 0.5) * 2; w.orgT[i] = 1.1 + 2.4 * rand(w.fs); }
+        w.org[i] += (w.orgG[i] - w.org[i]) * Math.min(1, dt * 1.5);
+      }
+    }
     const n = Math.max(1, Math.ceil(dt / 0.005)), h = dt / n;
     for (let i = 0; i < n; i++) sub(w, h, inp);
     pose(w, dt);
@@ -494,26 +522,30 @@
     P[PEL * 3] = rest[PEL * 3]; P[PEL * 3 + 1] = w.pelY; P[PEL * 3 + 2] = rest[PEL * 3 + 2];
 
     // Spine: pelvis, waist and chest share the lean; the chest turns against the pelvis.
+    // On a hot walker, wandering ragdoll-like slouch and lazy shoulder slump layer gently on top.
+    const hot = byT(w, 0, 1), o = w.org;
+    const slouch = hot * o[0] * 0.085, slump = hot * o[1] * 0.075;
     euler(R, PEL * 9, w.twist * 0.6, lean * 0.25, roll * 0.3 + w.drop);
-    euler(m, 0, -w.twist * 0.5, lean * 0.35, roll * 0.35); mul(R, PEL * 9, m, 0, R, WAI * 9);
-    euler(m, 0, -w.twist * 0.7, lean * 0.4, roll * 0.35); mul(R, WAI * 9, m, 0, R, CHE * 9);
+    euler(m, 0, -w.twist * 0.5 + hot * o[1] * 0.05, lean * 0.35 + slouch * 0.5, roll * 0.35 + slump * 0.5); mul(R, PEL * 9, m, 0, R, WAI * 9);
+    euler(m, 0, -w.twist * 0.7 - hot * o[0] * 0.05, lean * 0.4 + slouch * 0.6, roll * 0.35 + slump * 0.6); mul(R, WAI * 9, m, 0, R, CHE * 9);
 
     // Head: steady on a sober walker; on a drunk one it lolls on a soft spring, kicked by the
-    // body's sway, and now and then a sober one looks around.
+    // body's sway, plus slow dazed wandering yaw/pitch/roll drift.
     const ax = dt > 0 ? (w.vx - w.avx) / dt : 0, az = dt > 0 ? (w.vz - w.avz) / dt : 0;
     w.avx = w.vx; w.avz = w.vz;
     toLocal(w, ax, az);
-    const kS = 40, zeta = lerp(0.9, 0.3, Tt), cS = 2 * zeta * Math.sqrt(kS);
-    const hpT = -lean * (1 - 0.8 * Tt) * 0.7 - clamp(m[1], -8, 8) * 0.012 * Tt;
-    const hrT = -roll * (1 - 0.8 * Tt) * 0.7 + clamp(m[0], -8, 8) * 0.015 * Tt;
+    const kS = 40, zeta = lerp(0.9, 0.28, Tt), cS = 2 * zeta * Math.sqrt(kS);
+    const hpT = -lean * (1 - 0.8 * Tt) * 0.7 - clamp(m[1], -8, 8) * 0.013 * Tt + hot * o[3] * 0.14;
+    const hrT = -roll * (1 - 0.8 * Tt) * 0.7 + clamp(m[0], -8, 8) * 0.016 * Tt + hot * o[2] * 0.10;
     if (dt > 0) {
       w.hpv += (kS * (hpT - w.hp) - cS * w.hpv) * dt; w.hp += w.hpv * dt;
       w.hrv += (kS * (hrT - w.hr) - cS * w.hrv) * dt; w.hr += w.hrv * dt;
       if (w.t >= w.lookNext) { w.lookT = (rand(w) - 0.5) * 0.6 * (1 - Tt); w.lookNext = w.t + 1.5 + 3 * rand(w); }
       w.look += (w.lookT - w.look) * Math.min(1, dt * 3);
     }
-    euler(m, 0, w.look * 0.4, w.hp * 0.5, w.hr * 0.5); mul(R, CHE * 9, m, 0, R, NEC * 9);
-    euler(m, 0, w.look * 0.6, w.hp * 0.5, w.hr * 0.5); mul(R, NEC * 9, m, 0, R, HEA * 9);
+    const hYaw = w.look + hot * o[2] * 0.30;
+    euler(m, 0, hYaw * 0.4, w.hp * 0.5, w.hr * 0.5); mul(R, CHE * 9, m, 0, R, NEC * 9);
+    euler(m, 0, hYaw * 0.6, w.hp * 0.5, w.hr * 0.5); mul(R, NEC * 9, m, 0, R, HEA * 9);
 
     // Joint positions down the spine.
     hang(w, WAI, PEL, PEL); hang(w, CHE, WAI, WAI); hang(w, NEC, CHE, CHE); hang(w, HEA, NEC, NEC);
@@ -535,8 +567,10 @@
         const flT = Math.min(0.9, Tt * w.flailW[s] * (clamp(Math.abs(w.lr) * 3, 0, 1) * 0.3 + (w.stumbleT > 0 ? 0.55 : 0)));
         w.flail[s] += (flT - w.flail[s]) * Math.min(1, dt * 6);
       } else w.arm[s] = phiT;
-      const phi = w.arm[s], abd = 0.07 + w.flail[s];
-      const bend = lerp(0.22, 1.35, w.run) + 0.25 * Math.max(0, phi) + 0.3 * w.flail[s];
+      const armDrift = hot * o[4 + s];
+      const phi = w.arm[s] + armDrift * 0.14;
+      const abd = Math.max(0.04, 0.07 + w.flail[s] + hot * Math.abs(armDrift) * 0.07);
+      const bend = Math.max(0.10, lerp(0.22, 1.35, w.run) + 0.25 * Math.max(0, phi) + 0.3 * w.flail[s] + armDrift * 0.16);
       // guard 1 swings free, 0 is the tuck. It eases down as a wall comes within a hand's
       // breadth (EASE) and back up at 3 a second; only a wall it did not see coming drops it
       // further at once. The body keeps w.side from walls, so the tuck always fits.
