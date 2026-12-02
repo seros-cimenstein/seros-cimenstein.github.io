@@ -17,6 +17,7 @@ function load(rel, key) {
 }
 const Figure = load('figure.js', 'Figure');
 const Stride = load('stride.js', 'Stride');
+const Ragdoll = load('ragdoll.js', 'Ragdoll');
 
 const DT = 1 / 30;
 const N = Stride.NAMES, FT = [N.indexOf('ftR'), N.indexOf('ftL')], AN = [N.indexOf('anR'), N.indexOf('anL')];
@@ -200,6 +201,100 @@ const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
   for (let i = 0; i < rest.n; i++) for (const o of [0, 1, 2, 3, 4, 5]) dev = Math.max(dev, Math.abs(rest.prims[i * 9 + o] - posed.prims[i * 9 + o]));
   // Soft knees and elbows move points a few cm; a mis-wired joint would move them decimetres.
   check('standing pose stays close to the rest stand', dev < 0.10, `max ${fmt(dev * 100, 1)} cm`);
+}
+
+// Falling: he walks off a ledge into a pit (3.2 m, and a 0.9 m step down), falls limp, lands,
+// lies, and gets up the way he landed, then walks on. No joint goes under the floor, bones
+// keep their length, and the walker takes over where the get-up left him.
+{
+  const EDGE = 1.5;
+  for (const LOW of [-3.2, -0.9]) {
+    // Under the ledge's top (y below −0.4) the floor is the pit's, as L.supportAt finds it.
+    const floorAt = (z, y) => (z < EDGE && y > -0.4 ? 0 : LOW);
+    const ragWorld = {
+      ground(x, y, z, out) { out[0] = floorAt(z, y); out[1] = 2.6; },   // the hole is open up to the top room's ceiling
+      push(x, y, z, r) { return [x, y < -0.05 && z < EDGE + r && z > EDGE - 0.5 ? EDGE + r : z]; },
+    };
+    const sw = Stride.create(Figure.SLEEPER, 1, 0.85);
+    Stride.reset(sw, 0, 0, 0);
+    const stand = sw.pose.pos.slice(), ways = new Set();
+    let worstT = 0, under = 0, bone = 0, jump = 0, notUp = 0, walked = Infinity;
+    for (let seed = 1; seed <= 12; seed++) {
+      const w = Stride.create(Figure.SLEEPER, seed, 0.85);
+      Stride.reset(w, 0, 0, 0);
+      const inp = { speed: 1.0, run: 0, goal: 0, solid: null };
+      for (let t = 0; w.z < EDGE && t < 10; t += DT) Stride.step(w, DT, inp);
+      const r = Ragdoll.create(Figure.SLEEPER, seed, stand), C = r.cons, g = new Float64Array(2);
+      Ragdoll.start(r, w, 0);
+      let t = 0;
+      for (; r.state !== 'up' && t < 15; t += DT) {
+        Ragdoll.step(r, DT, ragWorld);
+        for (let j = 0; j < 21; j++) {
+          ragWorld.ground(r.P[j * 3], r.P[j * 3 + 1] - 0.2, r.P[j * 3 + 2], g);
+          under = Math.min(under, r.P[j * 3 + 1] - g[0]);
+        }
+        for (let c = 0; c < 20 * 4; c += 4) {
+          const a = C[c] * 3, b = C[c + 1] * 3;
+          bone = Math.max(bone, Math.abs(Math.hypot(r.P[b] - r.P[a], r.P[b + 1] - r.P[a + 1], r.P[b + 2] - r.P[a + 2]) - C[c + 2]));
+        }
+      }
+      if (r.state !== 'up' || Math.abs(r.floor - LOW) > 0.01) { notUp++; continue; }
+      worstT = Math.max(worstT, t);
+      ways.add(r.way);
+      // Handover: the walker's standing pose where the get-up ended.
+      Stride.reset(w, r.ax, r.az, r.ayaw);
+      const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), P = w.pose.pos;
+      for (let j = 0; j < 21; j++) {
+        const x = r.ax + P[j * 3] * c + P[j * 3 + 2] * s, z = r.az - P[j * 3] * s + P[j * 3 + 2] * c;
+        jump = Math.max(jump, Math.hypot(x - r.P[j * 3], r.floor + P[j * 3 + 1] - r.P[j * 3 + 1], z - r.P[j * 3 + 2]));
+      }
+      // And walks on from there (drunk, so counted in steps, not metres).
+      const s0 = w.steps;
+      inp.goal = r.ayaw;
+      for (let k = 0; k < 120; k++) Stride.step(w, DT, inp);
+      walked = Math.min(walked, w.steps - s0);
+    }
+    const tag = `fall ${-LOW} m`;
+    check(`${tag}: all 12 land and get up within 15 s`, notUp === 0, `${notUp} not up, slowest ${fmt(worstT, 1)} s`);
+    check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
+    check(`${tag}: bones keep their length (≤ 5 cm, landing frames)`, bone < 0.05, `${fmt(bone * 100, 1)} cm`);
+    check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
+    check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
+    if (LOW === -3.2) check(`${tag}: lands more than one way`, ways.size >= 2, [...ways].join(', '));
+  }
+}
+
+// The floor goes from under him while he lies, and again while he gets up (the building
+// moves when nobody looks): limp again each time, and up on the floor he ends on.
+{
+  let low = -0.9;
+  const world2 = {
+    ground(x, y, z, out) { out[0] = z < 1.5 && y > -0.4 ? 0 : y > low - 0.5 ? low : -3.2; out[1] = 2.6; },
+    push(x, y, z, r) { return [x, z]; },
+  };
+  const sw = Stride.create(Figure.SLEEPER, 1, 0.85);
+  Stride.reset(sw, 0, 0, 0);
+  let refell = 0, ok = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    low = -0.9;
+    const w = Stride.create(Figure.SLEEPER, seed, 0.85);
+    Stride.reset(w, 0, 0, 0);
+    const inp = { speed: 1.0, run: 0, goal: 0, solid: null };
+    for (let t = 0; w.z < 1.5 && t < 10; t += DT) Stride.step(w, DT, inp);
+    const r = Ragdoll.create(Figure.SLEEPER, seed, sw.pose.pos.slice());
+    Ragdoll.start(r, w, 0);
+    let was = 'fall', drops = 0;
+    for (let t = 0; r.state !== 'up' && t < 30; t += DT) {
+      Ragdoll.step(r, DT, world2);
+      if (r.state === 'fall' && was !== 'fall') refell++;
+      // First drop while he lies, the second halfway up.
+      if (drops === 0 && r.state === 'lie') { low = -2.0; drops = 1; }
+      else if (drops === 1 && r.state === 'rise' && r.ki >= 2) { low = -3.2; drops = 2; }
+      was = r.state;
+    }
+    if (r.state === 'up' && Math.abs(r.floor + 3.2) < 0.01 && drops === 2) ok++;
+  }
+  check('floor drops under him lying and rising: falls again, up on the floor below', ok === 6 && refell === 12, `${ok} of 6 up on the floor below, ${refell} of 12 falls again`);
 }
 
 console.log(fails ? `PEOPLE FAIL: ${fails} of ${passes + fails} checks` : `PEOPLE ok: ${passes} checks`);

@@ -7,6 +7,9 @@
    nobody is looking, or when the building re-collapses under him. Never in the tour; never
    under ?bench unless a tool asks (__l0.people). Setting: "People in the halls", on by default.
    "Take me to the Sleeper" (Settings) calls him if he is away and puts you a few metres from him.
+   If the floor drops away under him (a hole, a pit, a shaft) he falls limp (shared/ragdoll.js)
+   onto whatever is below, with a thud, lies there a moment and gets up the way he landed,
+   then walks on from there. A shaft with no bottom in sight takes him for good.
 
    Seen means drawn: the renderer counts his pixels (L.figureSeen), so a pillar or a wall in
    the way hides him as it hides the picture. While he is on screen the loop keeps running
@@ -34,6 +37,7 @@
     if (!bench) { try { on = localStorage.getItem('level0-people') !== 'off'; } catch (e) { on = true; } }
     let wait = roll(40, 90);            // seconds of walking until he may come; then 2 to 4 min
     let p = null, lastT = 0, timer = 0, manual = false;
+    let rag = null;                     // his limp body, made once (shared/ragdoll.js)
     const body = {};
     // Walls at his level: cells solid on that storey, and the deep maze's 0.45 m wall slabs,
     // which have no cell of their own: a point inside one is within 0.25 of a face, so a
@@ -52,14 +56,46 @@
       } };
 
     // In the picture: inside the frame's width (plus a body's breadth), within 30 m, and
-    // nothing solid in between, eye to chest.
-    function inView(x, z, feet) {
+    // nothing solid in between, eye to the point (x, y, z) of him.
+    function inView(x, z, y) {
       const dx = x - cam.eye[0], dz = z - cam.eye[2], d2 = dx * dx + dz * dz;
       if (d2 > 30 * 30) return false;
       const half = Math.atan2(state.view.w * 0.5, state.view.f) * R2D + 40 / Math.sqrt(d2 + 1);
       if (d2 > 1.5 && Math.abs(wrap(Math.atan2(dx, dz) * R2D - cam.yaw)) > half) return false;
-      return L.visible3(cam.eye[0], cam.eye[1], cam.eye[2], x, feet + 1.3, z);
+      return L.visible3(cam.eye[0], cam.eye[1], cam.eye[2], x, y, z);
     }
+
+    // The world his limp body falls through: floors and ceilings under each joint, and walls,
+    // solid cells and guardrails at its height pushing it out. Over a shaft supportAt answers
+    // with the storey at its bottom, whose ceiling is below him: open above, so no ceiling.
+    const ragWorld = {
+      ground(x, y, z, out) {
+        const s = L.supportAt(x, z, y);
+        out[0] = s.solid ? -Infinity : s.floorY;
+        out[1] = s.solid || s.ceilY <= y ? Infinity : s.ceilY;
+      },
+      push(x, y, z, r) {
+        for (let it = 0; it < 2; it++) {
+          let moved = false;
+          const cx = Math.floor(x), cz = Math.floor(z);
+          for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+            if (!L.isSolid(i, j, y)) continue;
+            const px = x < i ? i : x > i + 1 ? i + 1 : x, pz = z < j ? j : z > j + 1 ? j + 1 : z;
+            const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
+            if (d >= r) continue;
+            if (d > 1e-9) { x += dx / d * (r - d); z += dz / d * (r - d); }
+            else {
+              const l = x - i, rr = i + 1 - x, t = z - j, b = j + 1 - z, m = Math.min(l, rr, t, b);
+              if (m === l) x = i - r; else if (m === rr) x = i + 1 + r; else if (m === t) z = j - r; else z = j + 1 + r;
+            }
+            moved = true;
+          }
+          if (!moved) break;
+        }
+        const q = L.segPush(x, z, r, y - r, 2 * r, 0.05);
+        return L.propPush(q[0], q[1], r, y - r, y + r);
+      },
+    };
 
     // A room-sized bit of floor at your level, nobody looking at it.
     function open(x, z, feet) {
@@ -77,15 +113,21 @@
         for (let n = 0; n < 60; n++) {
           const a = Math.random() * TAU, d = roll(NEAR, FAR);
           const cx = Math.floor(r.x + Math.sin(a) * d) + 0.5, cz = Math.floor(r.z + Math.cos(a) * d) + 0.5;
-          if (!open(cx, cz, feet) || inView(cx, cz, feet)) continue;
+          if (!open(cx, cz, feet) || inView(cx, cz, feet + 1.3)) continue;
           if (!force && L.lampFieldAt(cx, cz, feet + 1.5).depth < DEPTH) continue;
           x = cx; z = cz; break;
         }
       }
       if (Number.isNaN(x)) return false;
       const w = window.Stride.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0, 0.85);
+      if (!rag && window.Ragdoll) {
+        // He gets up into the walker's own standing pose, so the walk picks up without a jump.
+        const sw = window.Stride.create(window.Figure.SLEEPER, 1, 0.85);
+        window.Stride.reset(sw, 0, 0, 0);
+        rag = window.Ragdoll.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0, sw.pose.pos.slice());
+      }
       p = { w, feet: L.supportAt(x, z, feet + 0.3).floorY, age: 0, unseen: 0, goalT: 0, seen: false, near: false,
-        lookX: x, lookZ: z, chkX: x, chkZ: z, chkT: 2.5 };
+        lookX: x, lookZ: z, chkX: x, chkZ: z, chkT: 2.5, down: false, thudT: 0 };
       L.figureSeen(SLOT);
       inp.speed = roll(0.75, 1.0);
       w.x = x; w.z = z;
@@ -124,7 +166,8 @@
     // His body for the renderer, and his dot on the sketch map (moving even while you stand still).
     function show() {
       const w = p.w;
-      L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, w.x, p.feet, w.z, w.yawDeg, body, w.pose));
+      if (p.down) L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, rag.x, rag.y, rag.z, 0, body, rag.pose));
+      else L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, w.x, p.feet, w.z, w.yawDeg, body, w.pose));
       state.stale = true;
       S.syncSketch();
     }
@@ -146,18 +189,45 @@
       requestFrame();
     }
 
-    // Soft and uneven: quieter with distance, darker and quieter again through walls.
-    function footfall(d) {
-      const r = state.roam, A = r.audio, w = p.w;
+    // Soft and uneven: quieter with distance, darker and quieter again through walls. A body
+    // landing is the same sound, louder by how hard it hit.
+    function footfall(d, x, z, y, loud) {
+      const r = state.roam, A = r.audio;
       if (!A || !A.far || d > HEAR) return;
-      const fl = L.lampFieldAt(w.x, w.z, p.feet + 1.5);
+      const fl = L.lampFieldAt(x, z, y + 1.5);
       const clear = p.seen || p.near;
-      const k = Math.min(0.5, 1.6 / Math.max(1, d)) * (clear ? 1 : 0.45) * (0.5 + 0.7 * Math.random()) * (w.stumbleNow ? 1.6 : 1);
-      const pan = Math.sin(Math.atan2(w.x - cam.eye[0], w.z - cam.eye[2]) - cam.yaw * DEG) * 0.8;
+      const k = Math.min(0.5 * loud, 1.6 * loud / Math.max(1, d)) * (clear ? 1 : 0.45) * (0.5 + 0.7 * Math.random());
+      const pan = Math.sin(Math.atan2(x - cam.eye[0], z - cam.eye[2]) - cam.yaw * DEG) * 0.8;
       A.far(fl.vari, fl.ceilH, pan, k, clear ? 1100 : 420);
     }
 
+    // The floor went from under him: limp, falling, landing, lying, getting up.
+    function fallStep(dt) {
+      const r = state.roam, w = p.w;
+      window.Ragdoll.step(rag, dt, ragWorld);
+      p.thudT -= dt;
+      const d = Math.hypot(r.x - rag.x, r.z - rag.z);
+      if (rag.impact > 2.5 && p.thudT <= 0) { footfall(d, rag.x, rag.z, rag.gy, Math.min(2.2, rag.impact / 3)); p.thudT = 0.3; }
+      // Down a shaft with no floor for 5 s: gone.
+      if (rag.state === 'fall' && rag.tFall > 5) { leave('fell'); return; }
+      if (rag.state === 'up') {
+        p.down = false; p.feet = rag.floor;
+        window.Stride.reset(w, rag.ax, rag.az, rag.ayaw);
+        p.chkX = w.x; p.chkZ = w.z; p.chkT = 2.5;
+        pickGoal();
+      }
+      show();
+      p.near = p.down ? inView(rag.x, rag.z, rag.P[1]) : inView(w.x, w.z, p.feet + 1.3);
+      if (p.seen || p.near) p.unseen = 0; else p.unseen += dt;
+      if (!p.seen && !p.near) {
+        if (d > GONE) { leave('far'); return; }
+        // Fallen to another storey: still there a while, for you to look over the edge.
+        if (Math.abs(rag.gy - (r.ey - r.eyeH)) > 2 && rag.state !== 'fall' && p.unseen > 6) { leave('storey'); return; }
+      }
+    }
+
     function advance(dt) {
+      if (p.down) { p.age += dt; fallStep(dt); return; }
       const r = state.roam, w = p.w;
       p.age += dt; p.goalT -= dt; p.chkT -= dt;
       const dx = r.x - w.x, dz = r.z - w.z, d = Math.hypot(dx, dz);
@@ -171,19 +241,26 @@
       if (stuck || p.goalT <= 0 || (d < SHY && Math.sin(inp.goal) * dx + Math.cos(inp.goal) * dz > 0)) pickGoal();
       window.Stride.step(w, dt, inp);
       const sup = L.supportAt(w.x, w.z, p.feet + 0.3);
-      // The building closed over him, or the floor went from under him: he is not there any more.
+      // The building closed over him: he is not there any more. The floor went from under
+      // him: he falls.
       if (sup.solid) { leave('wall'); return; }
+      if (sup.floorY < p.feet - 0.5 && rag) {
+        window.Ragdoll.start(rag, w, p.feet);
+        p.down = true; p.thudT = 0; p.unseen = 0;
+        show();
+        return;
+      }
       if (Math.abs(sup.floorY - p.feet) > 0.5) { leave('drop'); return; }
       p.feet = sup.floorY;
       show();
-      p.near = inView(w.x, w.z, p.feet);
+      p.near = inView(w.x, w.z, p.feet + 1.3);
       if (p.seen || p.near) p.unseen = 0; else p.unseen += dt;
       if (!p.seen && !p.near) {
         if (d > GONE) { leave('far'); return; }
         if (p.age > LIFE && p.unseen > 8) { leave('old'); return; }
         if (Math.abs(p.feet - (r.ey - r.eyeH)) > 2) { leave('storey'); return; }
       }
-      if (w.footfall) footfall(d);
+      if (w.footfall) footfall(d, w.x, w.z, p.feet, w.stumbleNow ? 1.6 : 1);
     }
 
     // How many of his pixels the frames since the last look drew (none drawn: no news).
@@ -248,16 +325,19 @@
       }
       if (!p) { requestFrame(); return { left }; }
       requestFrame();
-      return { x: p.w.x, z: p.w.z, feet: p.feet, yaw: p.w.yawDeg, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps };
+      const a = locate();
+      return { x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps, down: p.down ? rag.state : '' };
     }
 
-    // Where he is, for the sketch map's tracker (14-sketch.js); null while he is away.
+    // Where he is, for the sketch map's tracker (14-sketch.js); null while he is away. Down,
+    // it is his pelvis over the floor under it.
     const at = { x: 0, z: 0, y: 0, yaw: 0 };
-    function sleeperAt() {
-      if (!p) return null;
-      at.x = p.w.x; at.z = p.w.z; at.y = p.feet; at.yaw = p.w.yawDeg;
+    function locate() {
+      if (p.down) { at.x = rag.x; at.z = rag.z; at.y = rag.gy; at.yaw = rag.ayaw * R2D; }
+      else { at.x = p.w.x; at.z = p.w.z; at.y = p.feet; at.yaw = p.w.yawDeg; }
       return at;
     }
+    function sleeperAt() { return p ? locate() : null; }
 
     // "Take me to the Sleeper" (Settings): if he is away he comes now (his timer and the
     // core-rooms rule waived, People in the halls turned on), then you are put 5 to 7 m from
@@ -267,14 +347,14 @@
       if (!on) setPeople(true);
       for (let n = 0; n < 4 && !p; n++) spawn(true);
       if (!p) return false;
-      const w = p.w;
+      const a = locate(), hx = a.x, hz = a.z, feet = a.y;
       for (let n = 0; n < 120; n++) {
-        const a = Math.random() * TAU, d = roll(5, 7);
-        const x = w.x + Math.sin(a) * d, z = w.z + Math.cos(a) * d;
-        if (!open(x, z, p.feet) || !L.visible3(x, p.feet + 1.5, z, w.x, p.feet + 1.3, w.z)) continue;
-        S.roamTo(x, z, Math.atan2(w.x - x, w.z - z) * R2D, 0, p.feet);
+        const ang = Math.random() * TAU, d = roll(5, 7);
+        const x = hx + Math.sin(ang) * d, z = hz + Math.cos(ang) * d;
+        if (!open(x, z, feet) || !L.visible3(x, feet + 1.5, z, hx, feet + (p.down ? 0.3 : 1.3), hz)) continue;
+        S.roamTo(x, z, Math.atan2(hx - x, hz - z) * R2D, 0, feet);
         p.age = 0; p.unseen = 0;
-        pickGoal();
+        if (!p.down) pickGoal();
         return true;
       }
       return false;

@@ -137,6 +137,11 @@
     w.etaX = w.etaZ = 0;
     w.pelY = w.rest[PEL * 3 + 1];
     w.steps = 0; w.stumbles = 0;
+    // Standing still and steady: no swing, sway, lean, loll or stumble carried over.
+    for (let s = 0; s < 2; s++) { w.arm[s] = 0; w.armV[s] = 0; w.flail[s] = 0; w.guard[s] = 1; }
+    w.px = w.pz = w.pushTx = w.pushTz = 0; w.pushNext = 0;
+    w.lr = w.lf = w.twist = w.drop = 0; w.hp = w.hpv = w.hr = w.hrv = w.look = w.lookT = 0;
+    w.avx = w.avz = 0; w.stumbleT = 0; w.stagger = 0; w.run = 0;
     pose(w, 0);
   }
 
