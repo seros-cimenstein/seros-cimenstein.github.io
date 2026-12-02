@@ -203,6 +203,64 @@ const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
   check('standing pose stays close to the rest stand', dev < 0.10, `max ${fmt(dev * 100, 1)} cm`);
 }
 
+// Limbs out of each other: every drawn shape of a leg, an arm, the trunk and head, against
+// every shape of another part (legs against each other, arms against the trunk, legs and the
+// other arm), sunk no deeper than they sit standing, plus a tolerance for plush on plush.
+const LIMB = (() => {
+  const R = Figure.SLEEPER, S = Figure.STRIDE;
+  const part = (n) => (/^(hip|kn|an|ft)R$/.test(n) ? 'legR' : /^(hip|kn|an|ft)L$/.test(n) ? 'legL'
+    : /^(sh|el|wr|ha)R$/.test(n) ? 'armR' : /^(sh|el|wr|ha)L$/.test(n) ? 'armL' : 'trunk');
+  const g = R.shapes.map((s) => (part(s[0]) === 'trunk' ? part(s[2]) : part(s[0])));
+  const WANT = new Set(['legR|legL', 'armR|trunk', 'armL|trunk', 'armR|legR', 'armR|legL', 'armL|legL', 'armL|legR', 'armR|armL']);
+  const pairs = [];
+  for (let i = 0; i < g.length; i++) for (let j = 0; j < g.length; j++) if (WANT.has(g[i] + '|' + g[j])) pairs.push(i, j, g[i] === 'legR' && g[j] === 'legL' ? 1 : 0);
+  // How far shapes i and j sink into each other (radii less the distance; sampled along i).
+  function sink(P, i, j) {
+    const a = i * S, b = j * S;
+    const dx = P[b + 3] - P[b], dy = P[b + 4] - P[b + 1], dz = P[b + 5] - P[b + 2], L = dx * dx + dy * dy + dz * dz || 1;
+    let best = -1;
+    for (let k = 0; k <= 10; k++) {
+      const u = k / 10, px = P[a] + (P[a + 3] - P[a]) * u, py = P[a + 1] + (P[a + 4] - P[a + 1]) * u, pz = P[a + 2] + (P[a + 5] - P[a + 2]) * u;
+      const v = clamp(((px - P[b]) * dx + (py - P[b + 1]) * dy + (pz - P[b + 2]) * dz) / L, 0, 1);
+      const d = Math.hypot(px - P[b] - dx * v, py - P[b + 1] - dy * v, pz - P[b + 2] - dz * v);
+      best = Math.max(best, P[a + 6] + (P[a + 7] - P[a + 6]) * u + P[b + 6] + (P[b + 7] - P[b + 6]) * v - d);
+    }
+    return best;
+  }
+  const w0 = Stride.create(R, 1, 0.85);
+  Stride.reset(w0, 0, 0, 0);
+  const out = {};
+  Figure.place(R, 0, 0, 0, 0, out, w0.pose);
+  const base = [];
+  for (let p = 0; p < pairs.length; p += 3) base.push(Math.max(0, sink(out.prims, pairs[p], pairs[p + 1])));
+  // Deepest sink beyond standing in a placed body: [legs against each other, any pair].
+  return (prims, worst) => {
+    for (let p = 0, q = 0; p < pairs.length; p += 3, q++) {
+      const e = sink(prims, pairs[p], pairs[p + 1]) - base[q];
+      if (pairs[p + 2] && e > worst[0]) worst[0] = e;
+      if (e > worst[1]) worst[1] = e;
+    }
+  };
+})();
+{
+  for (const run of [0, 1]) {
+    const worst = [0, 0], out = {};
+    for (let seed = 1; seed <= 4; seed++) {
+      const w = Stride.create(Figure.SLEEPER, seed, 0.85);
+      Stride.reset(w, 0, 0, 0);
+      const inp = { speed: 1.0, run, goal: 0 };
+      for (let k = 0; k < 900; k++) {
+        inp.goal = 1.5 * Math.sin(k / 200 + seed);   // weaving, so turns cross his feet too
+        Stride.step(w, DT, inp);
+        LIMB(Figure.place(Figure.SLEEPER, w.x, 0, w.z, w.yawDeg, out, w.pose).prims, worst);
+      }
+    }
+    const tag = run ? 'drunk run' : 'drunk walk';
+    check(`${tag}: legs never pass through each other (≤ 3 cm past standing)`, worst[0] < 0.03, `${fmt(worst[0] * 100, 1)} cm`);
+    check(`${tag}: no limb sinks into another (≤ 3 cm past standing)`, worst[1] < 0.03, `${fmt(worst[1] * 100, 1)} cm`);
+  }
+}
+
 // Falling: he walks off a ledge into a pit (3.2 m, and a 0.9 m step down), falls limp, lands,
 // lies, and gets up the way he landed, then walks on. No joint goes under the floor, bones
 // keep their length, and the walker takes over where the get-up left him.
@@ -219,16 +277,22 @@ const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
     Stride.reset(sw, 0, 0, 0);
     const stand = sw.pose.pos.slice(), ways = new Set();
     let worstT = 0, under = 0, bone = 0, jump = 0, notUp = 0, walked = Infinity;
+    const limb = [0, 0], body = {};
     for (let seed = 1; seed <= 12; seed++) {
       const w = Stride.create(Figure.SLEEPER, seed, 0.85);
       Stride.reset(w, 0, 0, 0);
       const inp = { speed: 1.0, run: 0, goal: 0, solid: null };
-      for (let t = 0; w.z < EDGE && t < 10; t += DT) Stride.step(w, DT, inp);
+      // Steered at the pit from a different angle each seed, as he meets edges in the maze, and
+      // well over it (a drunk step at the very edge may tip him back onto the ledge, which is
+      // fine in the maze but not what this checks).
+      const aimX = ((seed % 5) - 2) * 1.5;
+      for (let t = 0; w.z < EDGE + 0.2 && t < 20; t += DT) { inp.goal = Math.atan2(aimX - w.x, 5 - w.z); Stride.step(w, DT, inp); }
       const r = Ragdoll.create(Figure.SLEEPER, seed, stand), C = r.cons, g = new Float64Array(2);
       Ragdoll.start(r, w, 0);
       let t = 0;
       for (; r.state !== 'up' && t < 15; t += DT) {
         Ragdoll.step(r, DT, ragWorld);
+        LIMB(Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose).prims, limb);
         for (let j = 0; j < 21; j++) {
           ragWorld.ground(r.P[j * 3], r.P[j * 3 + 1] - 0.2, r.P[j * 3 + 2], g);
           under = Math.min(under, r.P[j * 3 + 1] - g[0]);
@@ -258,6 +322,7 @@ const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
     check(`${tag}: all 12 land and get up within 15 s`, notUp === 0, `${notUp} not up, slowest ${fmt(worstT, 1)} s`);
     check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
     check(`${tag}: bones keep their length (≤ 5 cm, landing frames)`, bone < 0.05, `${fmt(bone * 100, 1)} cm`);
+    check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
     check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
     check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
     if (LOW === -3.2) check(`${tag}: lands more than one way`, ways.size >= 2, [...ways].join(', '));
@@ -280,7 +345,7 @@ const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
     const w = Stride.create(Figure.SLEEPER, seed, 0.85);
     Stride.reset(w, 0, 0, 0);
     const inp = { speed: 1.0, run: 0, goal: 0, solid: null };
-    for (let t = 0; w.z < 1.5 && t < 10; t += DT) Stride.step(w, DT, inp);
+    for (let t = 0; w.z < 1.7 && t < 20; t += DT) { inp.goal = Math.atan2(-w.x, 5 - w.z); Stride.step(w, DT, inp); }
     const r = Ragdoll.create(Figure.SLEEPER, seed, sw.pose.pos.slice());
     Ragdoll.start(r, w, 0);
     let was = 'fall', drops = 0;

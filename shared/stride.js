@@ -206,6 +206,14 @@
     return Math.sqrt(Math.max(0, L * L - dy * dy)) + 0.02;
   }
 
+  // His legs never pass through each other: a foot keeps GAP across the body (body-local x)
+  // from the other one, on its own side; apart() is how far a spot for it falls short.
+  const GAP = 0.15;
+  function apart(w, side, x, z) {
+    const o = w.feet[1 - side];
+    return GAP - ((x - o.x) * Math.cos(w.yaw) - (z - o.z) * Math.sin(w.yaw)) * SGN[side];
+  }
+
   // Where the swing foot (side) must land: the capture point at touchdown, less the offset
   // the next step needs, plus this swing's placement error; never past the leg's reach.
   function target(w, f, side) {
@@ -225,12 +233,19 @@
     const fx = Math.sin(n.th), fz = Math.cos(n.th), rx = fz, rz = -fx;
     const a = n.L * Ts / n.T / (e2 - 1), b = SGN[side] * n.W / (e2 + 1);
     let tx = tdx - a * fx + b * rx + w.etaX, tz = tdz - a * fz + b * rz + w.etaZ;
+    let e = apart(w, side, tx, tz);
+    if (e > 0) { tx += Math.cos(w.yaw) * SGN[side] * e; tz -= Math.sin(w.yaw) * SGN[side] * e; }
     const hx = cx + Math.cos(w.yaw) * SGN[side] * w.hipHalf, hz = cz - Math.sin(w.yaw) * SGN[side] * w.hipHalf;
     const dx = tx - hx, dz = tz - hz, d = Math.hypot(dx, dz), reach = legReach(w);
     w.over = d > reach ? d - reach : 0;
     if (d > reach) { tx = hx + dx * reach / d; tz = hz + dz * reach / d; }
     if (!openAt(w.inp, tx, tz)) { tx = lerp(tx, hx, 0.6); tz = lerp(tz, hz, 0.6); }
     if (!openAt(w.inp, tx, tz)) { tx = hx; tz = hz; }
+    // The hip it was pulled toward may itself sit too near the other foot.
+    e = apart(w, side, tx, tz);
+    if (e > 0 && openAt(w.inp, tx + Math.cos(w.yaw) * SGN[side] * e, tz - Math.sin(w.yaw) * SGN[side] * e)) {
+      tx += Math.cos(w.yaw) * SGN[side] * e; tz -= Math.sin(w.yaw) * SGN[side] * e;
+    }
     f.tx = tx; f.tz = tz;
     f.tyaw = n.th + SGN[side] * w.me.toe + n.yawN;
   }
@@ -343,6 +358,9 @@
       const T = w.cur.T;
       const u = clamp((w.t - fo.lt) / Math.max(1e-3, w.stepStart + T - fo.lt), 0, 1), s = smooth(u);
       fo.x = fo.lx + (fo.tx - fo.lx) * s; fo.z = fo.lz + (fo.tz - fo.lz) * s;
+      // The swing goes round the planted leg, never through it.
+      const ea = apart(w, 1 - w.stance, fo.x, fo.z);
+      if (ea > 0) { fo.x += Math.cos(w.yaw) * SGN[1 - w.stance] * ea; fo.z -= Math.sin(w.yaw) * SGN[1 - w.stance] * ea; }
       fo.yaw = fo.lyaw + wrapPi(fo.tyaw - fo.lyaw) * s;
       fo.h = lerp(0.06, 0.15, w.run) * w.cur.lift * fo.scuff * Math.pow(Math.sin(PI * u), 0.8);
       fo.pitch = u < 0.8 ? lerp(fo.lpitch, -0.2, smooth(u / 0.8)) : lerp(-0.2, 0, (u - 0.8) / 0.2);

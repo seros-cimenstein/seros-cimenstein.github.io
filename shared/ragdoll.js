@@ -2,7 +2,8 @@
    allocated per step. A walker who steps off an edge goes limp: his 21 joints become points
    with mass (Verlet at 120 Hz), held at their bone lengths, a stiff trunk, and joint ranges
    (knees and elbows bend one way only), and fall under gravity onto whatever floor is under
-   them, sliding off walls and ceilings. Once he lies still he stays down a moment, then gets
+   them, sliding off walls and ceilings. His limbs, trunk and head are capsules that never
+   pass through one another. Once he lies still he stays down a moment, then gets
    up the way his body lies: face down he pushes up onto hands and knees, kneels, puts one
    foot forward and stands; on his back or side he rolls onto his front first; sitting or
    crouched he squats and stands. Getting up is the same points pulled toward a moving
@@ -41,6 +42,16 @@
     0.09, 0.075, 0.06, 0.05, 0.09, 0.075, 0.06, 0.05];
   // Bones whose middles also meet the floor (long ones: trunk, thighs, shins, arms).
   const MID = [PEL, CHE, 13, 14, 14, 15, 17, 18, 18, 19, 5, 6, 6, 7, 9, 10, 10, 11];
+  // His own body as capsules [a, b, radius, part] (plush core, no fur), kept out of each other
+  // part against part: trunk (spine, shoulder yoke, both flanks), head, each arm, each leg.
+  const SEG = [
+    PEL, WAI, 0.13, 0, WAI, CHE, 0.14, 0, CHE, NEC, 0.10, 0, NEC, HEA, 0.08, 0, 5, 9, 0.11, 0, 5, 13, 0.08, 0, 9, 17, 0.08, 0,
+    HEA, HEA, 0.075, 5, // small enough that the head still bows past the shoulder yoke
+    5, 6, 0.055, 1, 6, 7, 0.046, 1, 7, 8, 0.056, 1,
+    9, 10, 0.055, 2, 10, 11, 0.046, 2, 11, 12, 0.056, 2,
+    13, 14, 0.078, 3, 14, 15, 0.06, 3, 15, 16, 0.055, 3,
+    17, 18, 0.078, 4, 18, 19, 0.06, 4, 19, 20, 0.055, 4,
+  ];
 
   /* ---------- rotations, row-major, as in stride.js ---------- */
   function euler(M, o, yaw, pitch, roll) {
@@ -116,7 +127,7 @@
     }
     range(PEL, CHE, 0.86, 1.0);            // the spine bends forward, hardly back
     range(13, 5, 0.84, 1.04); range(17, 9, 0.84, 1.04); range(13, 9, 0.9, 1.04); range(17, 5, 0.9, 1.04);
-    range(CHE, HEA, 0.88, 1.02); range(5, HEA, 0.85, 1.08); range(9, HEA, 0.85, 1.08);
+    range(CHE, HEA, 0.92, 1.02); range(5, HEA, 0.9, 1.08); range(9, HEA, 0.9, 1.08); // the head lolls, never into the chest or a shoulder
     range(PEL, HEA, 0.8, 1.0);
     for (let s = 0; s < 2; s++) {
       const [sh, el, wr, ha] = ARM[s], [hip, kn, an, ft] = LEG[s];
@@ -126,10 +137,19 @@
       range(LEG[1 - s][0], kn, 0.85, 1.35); // and spreads only so far
       range(CHE, el, 0.6, 1.6);
     }
+    // Capsule pairs from different parts that share no joint, each kept at least its radii
+    // apart, or as near as they sit standing if that is nearer (a shoulder on the chest).
+    const S = [];
+    for (let i = 0; i < SEG.length; i += 4) for (let k = i + 4; k < SEG.length; k += 4) {
+      const a = SEG[i], b = SEG[i + 1], c = SEG[k], e = SEG[k + 1];
+      if (SEG[i + 3] === SEG[k + 3] || a === c || a === e || b === c || b === e) continue;
+      segClosest(rest, a, b, c, e, CL);
+      S.push(a, b, c, e, Math.min(CL[2], SEG[i + 2] + SEG[k + 2]));
+    }
     // The rest frame of each trunk part: its right and up, for turning particles into rotations.
     const frames = new Float64Array(4 * 9);
     const r = {
-      recipe, rest, cons: new Float64Array(C), rs: (seed >>> 0) || 0x6d2b79f5, stand: stand || null,
+      recipe, rest, cons: new Float64Array(C), self: new Float64Array(S), rs: (seed >>> 0) || 0x6d2b79f5, stand: stand || null,
       P: new Float64Array(N * 3), Q: new Float64Array(N * 3), T: new Float64Array(N * 3),
       M: new Float64Array(MAXK * NP), dur: new Float64Array(MAXK), nk: 0, kt: 0, ki: 0,
       kp: new Float64Array(NP), kp0: new Float64Array(NP), kr: new Float64Array(N * 9), m: new Float64Array(27),
@@ -291,7 +311,7 @@
     }
     // Bones and floors take turns, so a joint snapped out of the floor drags its bones along.
     r.near = 0;
-    for (let it = 0; it < 4; it++) { solve(r); solve(r); collide(r, world); }
+    for (let it = 0; it < 4; it++) { solve(r); solve(r); apartSelf(r); collide(r, world); }
   }
   // Any joint on (or within 3 cm of) a floor this substep: muscles hold a rising body just
   // clear of the carpet.
@@ -324,6 +344,42 @@
     P[j * 3] += fx * e * 0.5; P[j * 3 + 1] += fy * e * 0.5; P[j * 3 + 2] += fz * e * 0.5;
     P[a * 3] -= fx * e * 0.25; P[a * 3 + 1] -= fy * e * 0.25; P[a * 3 + 2] -= fz * e * 0.25;
     P[b * 3] -= fx * e * 0.25; P[b * 3 + 1] -= fy * e * 0.25; P[b * 3 + 2] -= fz * e * 0.25;
+  }
+
+  // Closest points of segments a–b and c–e in P: out = [s, t, distance], s along a–b, t along c–e.
+  const CL = new Float64Array(3);
+  function segClosest(P, a, b, c, e, out) {
+    a *= 3; b *= 3; c *= 3; e *= 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[e] - P[c], vy = P[e + 1] - P[c + 1], vz = P[e + 2] - P[c + 2];
+    const wx = P[a] - P[c], wy = P[a + 1] - P[c + 1], wz = P[a + 2] - P[c + 2];
+    const A = ux * ux + uy * uy + uz * uz, B = ux * vx + uy * vy + uz * vz, Cc = vx * vx + vy * vy + vz * vz;
+    const D = ux * wx + uy * wy + uz * wz, E = vx * wx + vy * wy + vz * wz, den = A * Cc - B * B;
+    let s = den > 1e-12 ? clamp((B * E - Cc * D) / den, 0, 1) : 0;
+    let t = Cc > 1e-12 ? (B * s + E) / Cc : 0;
+    if (t < 0) { t = 0; s = A > 1e-12 ? clamp(-D / A, 0, 1) : 0; } else if (t > 1) { t = 1; s = A > 1e-12 ? clamp((B - D) / A, 0, 1) : 0; }
+    out[0] = s; out[1] = t;
+    out[2] = Math.hypot(wx + ux * s - vx * t, wy + uy * s - vy * t, wz + uz * s - vz * t);
+  }
+  // His limbs out of each other: each capsule pair too near is pushed apart along the line
+  // between its closest points, the push shared over the four joints by how near each end is.
+  function apartSelf(r) {
+    const P = r.P, S = r.self;
+    for (let i = 0; i < S.length; i += 5) {
+      const a = S[i] * 3, b = S[i + 1] * 3, c = S[i + 2] * 3, e = S[i + 3] * 3;
+      segClosest(P, S[i], S[i + 1], S[i + 2], S[i + 3], CL);
+      const s = CL[0], t = CL[1], d = CL[2], lo = S[i + 4];
+      if (d >= lo || d < 1e-9) continue;
+      const nx = (P[a] + (P[b] - P[a]) * s - P[c] - (P[e] - P[c]) * t) / d;
+      const ny = (P[a + 1] + (P[b + 1] - P[a + 1]) * s - P[c + 1] - (P[e + 1] - P[c + 1]) * t) / d;
+      const nz = (P[a + 2] + (P[b + 2] - P[a + 2]) * s - P[c + 2] - (P[e + 2] - P[c + 2]) * t) / d;
+      const k = (lo - d) / ((1 - s) * (1 - s) + s * s + (1 - t) * (1 - t) + t * t);
+      const ka = k * (1 - s), kb = k * s, kc = k * (1 - t), ke = k * t;
+      P[a] += nx * ka; P[a + 1] += ny * ka; P[a + 2] += nz * ka;
+      P[b] += nx * kb; P[b + 1] += ny * kb; P[b + 2] += nz * kb;
+      P[c] -= nx * kc; P[c + 1] -= ny * kc; P[c + 2] -= nz * kc;
+      P[e] -= nx * ke; P[e + 1] -= ny * ke; P[e + 2] -= nz * ke;
+    }
   }
 
   // Floors, ceilings and walls: each ball, and the middles of the long bones, kept out.
