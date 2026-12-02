@@ -1,6 +1,7 @@
 /* Free-roam settings in the lab HUD (H): render quality, view distance, look speed and
    direction, tilt to look, vibration, plain rooms, VHS, animations, breadcrumbs, the map trail, the sketch
-   map, people in the halls and noclip. Each choice except noclip and tilt is remembered per browser. */
+   map, people in the halls, the Sleeper on the map and noclip. Each choice except noclip and tilt is
+   remembered per browser. */
 'use strict';
 (function (win) {
   function install(S) {
@@ -49,6 +50,7 @@
       f.trail.checked = !!S.trailOn();
       f.sketch.checked = !!S.sketchOn();
       f.people.checked = !!S.peopleOn();
+      f.sleepermap.checked = !!S.sleeperMapOn();
       f.wholemap.checked = !!S.wholeMapOn();
       f.noclip.checked = !!state.noclip;
       f.look.value = String(aim.speed);
@@ -86,6 +88,7 @@
       } else if (t.name === 'crumbs') setCrumbs(t.checked);
       else if (t.name === 'trail') S.setTrail(t.checked);
       else if (t.name === 'people') S.setPeople(t.checked);
+      else if (t.name === 'sleepermap') S.setSleeperMap(t.checked);
       else if (t.name === 'sketch') setSketch(t.checked);
       else if (t.name === 'wholemap') S.setWholeMap(t.checked);
       else if (t.name === 'noclip') setNoclip(t.checked);

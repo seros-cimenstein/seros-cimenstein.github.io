@@ -4,7 +4,9 @@
    dotted (its own setting) with an x where a point of it was eaten. A fan of sight rays across the
    view (the renderer's own trace, so walls stop them) marks the floor cells you have looked
    at, up to the view distance; only those are inked. When a chunk re-collapses, its new plan
-   is drawn over a ghost of the old one. */
+   is drawn over a ghost of the old one. With "Sleeper on the map" (Settings), the Sleeper
+   (16-people.js) is a blue pencil dot with a heading tick wherever he is on your storey, seen
+   or not; past the sheet's edge, a hollow dot on the edge points the way to him. */
 'use strict';
 (function (win) {
   function install(S) {
@@ -19,11 +21,12 @@
     const PAD = 0.5;           // metres of margin around each chunk's drawing, for edge strokes
     const RAYS = 96;           // sight rays across the view per look
     const NEAR = 2.5;          // metres around the body that count as seen without looking
-    const INK = '#3b3934', PAPER = '#efe7d0', RED = '#b8322a';
+    const INK = '#3b3934', PAPER = '#efe7d0', RED = '#b8322a', BLUE = '#2f5f9a';
     // 'storey:pcx:cz' -> { hash, img, ghost, s, pcx, cz, mask (cells seen), shown, dirty }
     const sheets = new Map();
-    let on = true, dpr = 1, lastKey = '', lastDraw = 0, pending = false;
+    let on = true, dpr = 1, lastKey = '', lastDraw = 0, pending = false, track = false;
     try { on = localStorage.getItem('level0-sketch') !== 'off'; } catch (e) { /* private mode */ }
+    try { track = localStorage.getItem('level0-sleepermap') === 'on'; } catch (e) { /* private mode */ }
 
     // Deterministic wobble: the same wall is drawn with the same hand every time.
     const rnd = (a, b, k) => {
@@ -599,6 +602,31 @@
       g.fillText(bm + ' m', 16 + bl, SIZE - 8);
       g.font = '15px "Clark Hand", "Comic Sans MS", cursive';
       g.fillText(title, 10, 20);
+      // The Sleeper, when tracked and on this storey: a blue pencil dot with a tick along his
+      // heading. Off the sheet, a hollow dot on its edge, towards him. Drawn last, so the label
+      // patches never cover him.
+      const sl = track && S.sleeperAt();
+      if (sl && A.storeyFromY(sl.y + 1.5) === s) {
+        const m = SIZE / 2 - 8;
+        let X = sl.x * vp + ox - SIZE / 2, Z = sl.z * vp + oz - SIZE / 2;
+        const k = Math.max(Math.abs(X), Math.abs(Z)) / m, out = k > 1;
+        if (out) { X /= k; Z /= k; }
+        X += SIZE / 2; Z += SIZE / 2;
+        g.strokeStyle = BLUE;
+        g.fillStyle = BLUE;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.arc(X, Z, out ? 3.5 : 4, 0, Math.PI * 2);
+        if (out) { g.fillStyle = PAPER; g.fill(); g.stroke(); }
+        else {
+          g.fill();
+          const a = sl.yaw * DEG;
+          g.beginPath();
+          g.moveTo(X + Math.sin(a) * 4, Z + Math.cos(a) * 4);
+          g.lineTo(X + Math.sin(a) * 9, Z + Math.cos(a) * 9);
+          g.stroke();
+        }
+      }
     }
 
     // Called from syncTrail every roaming frame; looks and draws a few times a second at most,
@@ -606,7 +634,9 @@
     function syncSketch(force) {
       const r = state.roam;
       if (!on || !r) return;
-      const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (r.ey * 2 | 0) + ',' + S.trail.length + ',' + S.eaten.length + ',' + S.trailOn();
+      const sl = track && S.sleeperAt();
+      const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (r.ey * 2 | 0) + ',' + S.trail.length + ',' + S.eaten.length + ',' + S.trailOn() +
+        (sl ? ',' + (sl.x * 4 | 0) + ',' + (sl.z * 4 | 0) + ',' + (sl.yaw / 15 | 0) : '');
       const now = performance.now();
       if (!force && key === lastKey) return;
       if (!force && now - lastDraw < 90) {
@@ -662,6 +692,15 @@
       if (state.roam && on) syncSketch(true);
     }
 
+    // Sleeper on the map (Settings): show where he is. Turning it on also unfolds the map if
+    // it was put away, since there is nowhere else to show him.
+    function setSleeperMap(want) {
+      track = !!want;
+      try { localStorage.setItem('level0-sleepermap', track ? 'on' : 'off'); } catch (e) { /* private mode */ }
+      if (track && !on) setSketch(true);
+      else if (state.roam && on) syncSketch(true);
+    }
+
     // The font may arrive after the first sheet; redraw with Clark's letters then.
     // The chunks' UP and DN are inked into their sheets, so those are redrawn too.
     if (document.fonts && document.fonts.load) {
@@ -673,7 +712,7 @@
     }
 
     Object.assign(S, { sketchOn: () => on, setSketch, toggleSketch, syncSketch, showSketch, resetSketch,
-      wholeMapOn: () => whole, setWholeMap });
+      wholeMapOn: () => whole, setWholeMap, sleeperMapOn: () => track, setSleeperMap });
   }
   (win.WorldParts || (win.WorldParts = {}))['14-sketch'] = install;
 })(window);

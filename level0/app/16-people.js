@@ -106,10 +106,12 @@
       p.goalT = roll(6, 15);
     }
 
+    // His body for the renderer, and his dot on the sketch map (moving even while you stand still).
     function show() {
       const w = p.w;
       L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, w.x, p.feet, w.z, w.yawDeg, body, w.pose));
       state.stale = true;
+      S.syncSketch();
     }
 
     function clearPeople() {
@@ -118,6 +120,7 @@
       p = null;
       L.figureClear(SLOT);
       state.stale = true;
+      S.syncSketch();   // off the map too
     }
 
     let left = '';   // why he last left, for the people tools
@@ -233,7 +236,15 @@
       return { x: p.w.x, z: p.w.z, feet: p.feet, yaw: p.w.yawDeg, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps };
     }
 
-    Object.assign(S, { stepPeople, peopleBusy, clearPeople, peopleOn: () => on, setPeople, peopleTool });
+    // Where he is, for the sketch map's tracker (14-sketch.js); null while he is away.
+    const at = { x: 0, z: 0, y: 0, yaw: 0 };
+    function sleeperAt() {
+      if (!p) return null;
+      at.x = p.w.x; at.z = p.w.z; at.y = p.feet; at.yaw = p.w.yawDeg;
+      return at;
+    }
+
+    Object.assign(S, { stepPeople, peopleBusy, clearPeople, peopleOn: () => on, setPeople, peopleTool, sleeperAt });
     return function link() { ({ requestFrame, syncSettings } = S); };
   }
   (win.WorldParts || (win.WorldParts = {}))['16-people'] = install;
