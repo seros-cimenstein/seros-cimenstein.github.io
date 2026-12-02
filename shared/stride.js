@@ -12,8 +12,10 @@
 
    Stride.create(recipe, seed, T) → walker; Stride.reset(w, x, z, heading) stands it;
    Stride.step(w, dt, input) moves it (input: speed m/s, run 0..1, goal heading in radians
-   or NaN, solid(x, z) optional for walls). After a step w.x, w.z and w.yawDeg place the root
-   and w.pose holds body-local joint positions and rotations for
+   or NaN, solid(x, z) optional for walls, push(x, z, r) optional: a circle of radius r pushed
+   out of the walls, returning [x, z], for walls a point test cannot find). The body keeps
+   w.side clear of walls and the arms give way near them. After a step w.x, w.z and w.yawDeg
+   place the root and w.pose holds body-local joint positions and rotations for
    Figure.place(recipe, w.x, floorY, w.z, w.yawDeg, out, w.pose). */
 (function () {
   'use strict';
@@ -33,6 +35,8 @@
   const LEG = [[13, 14, 15, 16], [17, 18, 19, 20]]; // hip, knee, ankle, ball of the foot
   const SGN = [1, -1];
   const HEEL = 0.06; // support point: this far behind the ball of the foot
+  // Eight unit directions on the floor: the four sides, then the four corners.
+  const PROBE = [1, 0, -1, 0, 0, 1, 0, -1, 0.7071, 0.7071, -0.7071, 0.7071, 0.7071, -0.7071, -0.7071, -0.7071];
 
   // xorshift32 over w.rs, as in gait.js; roughly normal draws from three uniforms.
   function rand(w) {
@@ -97,12 +101,15 @@
       feet: [foot(), foot()],
       px: 0, pz: 0, pushTx: 0, pushTz: 0, pushNext: 0,
       pelY: rest[PEL * 3 + 1], lf: 0, lr: 0, drop: 0, twist: 0,
-      arm: [0, 0], armV: [0, 0], flail: [0, 0], flailW: [1, 1], stumbleT: 0,
+      arm: [0, 0], armV: [0, 0], flail: [0, 0], flailW: [1, 1], guard: [1, 1], stumbleT: 0,
       hp: 0, hpv: 0, hr: 0, hrv: 0, look: 0, lookT: 0, lookNext: 0, avx: 0, avz: 0,
       steps: 0, stumbles: 0, footfall: 0, stumbleNow: 0, turn: 0, over: 0, inp: null,
       pose: { names: NAMES, pos: new Float64Array(NAMES.length * 3), rot: new Float64Array(NAMES.length * 9) },
       m: new Float64Array(9 * 8), fz: new Float64Array(2),
     };
+    // How far a hanging arm reaches out from his middle, fur and all, plus room for a drunk
+    // lean and twist to carry it further: the walls are kept this far off.
+    w.side = Math.max(0.3, Math.hypot(rest[ARM[0][3] * 3], rest[ARM[0][3] * 3 + 2]) + 0.15);
     // Who this walker is, drawn once: cadence, arm swing, toe-out, step width, lift, a limp.
     w.me = {
       cad: 0.95 + 0.1 * rand(w), arm: 0.85 + 0.3 * rand(w), toe: 0.06 + 0.08 * rand(w),
@@ -260,11 +267,24 @@
     }
     w.px += (w.pushTx - w.px) * Math.min(1, h * 4); w.pz += (w.pushTz - w.pz) * Math.min(1, h * 4);
     let ax = w.px, az = w.pz;
-    // A shoulder that meets a wall is shoved off it.
-    if (inp.solid) {
-      for (let k = 0; k < 4; k++) {
-        const dx = k === 0 ? 1 : k === 1 ? -1 : 0, dz = k === 2 ? 1 : k === 3 ? -1 : 0;
-        if (inp.solid(w.x + dx * 0.3, w.z + dz * 0.3)) { ax -= dx * 6; az -= dz * 6; w.vx -= dx * Math.max(0, w.vx * dx) * 0.5; w.vz -= dz * Math.max(0, w.vz * dz) * 0.5; }
+    // A shoulder or a hanging arm that meets a wall is shoved off it. With inp.push (a circle
+    // pushed out of the walls, for worlds of thin wall slabs) the shove runs along the push;
+    // else along each of 8 probes that finds solid().
+    if (inp.push) {
+      const q = inp.push(w.x, w.z, w.side + 0.1), dx = q[0] - w.x, dz = q[1] - w.z, d = Math.hypot(dx, dz);
+      if (d > 1e-9) {
+        const nx = -dx / d, nz = -dz / d;
+        ax -= nx * 6; az -= nz * 6;
+        const vn = w.vx * nx + w.vz * nz;
+        if (vn > 0) { w.vx -= nx * vn * 0.5; w.vz -= nz * vn * 0.5; }
+      }
+    } else if (inp.solid) {
+      for (let k = 0; k < 8; k++) {
+        const dx = PROBE[k * 2], dz = PROBE[k * 2 + 1];
+        if (!inp.solid(w.x + dx * w.side, w.z + dz * w.side)) continue;
+        ax -= dx * 6; az -= dz * 6;
+        const vn = w.vx * dx + w.vz * dz;
+        if (vn > 0) { w.vx -= dx * vn * 0.5; w.vz -= dz * vn * 0.5; }
       }
     }
     const om2 = w.omega * w.omega, fs = w.feet[w.stance], fo = w.feet[1 - w.stance];
@@ -273,6 +293,26 @@
     const vs = Math.hypot(w.vx, w.vz), cap = Math.max(0.6, 1.25 * (+inp.speed || 0));
     if (vs > cap) { const b = 4 * (vs - cap) / vs; ax -= b * w.vx; az -= b * w.vz; }
     w.vx += ax * h; w.vz += az * h; w.x += w.vx * h; w.z += w.vz * h;
+    // And never nearer than that: whatever the shove could not stop is pushed straight back out.
+    if (inp.push) {
+      const q = inp.push(w.x, w.z, w.side), dx = q[0] - w.x, dz = q[1] - w.z, d = Math.hypot(dx, dz);
+      if (d > 1e-9) {
+        const nx = -dx / d, nz = -dz / d;
+        w.x = q[0]; w.z = q[1];
+        const vn = w.vx * nx + w.vz * nz;
+        if (vn > 0) { w.vx -= nx * vn; w.vz -= nz * vn; }
+      }
+    } else if (inp.solid) {
+      for (let k = 0; k < 8; k++) {
+        const dx = PROBE[k * 2], dz = PROBE[k * 2 + 1];
+        if (!inp.solid(w.x + dx * w.side, w.z + dz * w.side)) continue;
+        let lo = 0, hi = w.side;
+        for (let i = 0; i < 6; i++) { const mid = (lo + hi) / 2; if (inp.solid(w.x + dx * mid, w.z + dz * mid)) hi = mid; else lo = mid; }
+        w.x -= dx * (w.side - lo); w.z -= dz * (w.side - lo);
+        const vn = w.vx * dx + w.vz * dz;
+        if (vn > 0) { w.vx -= dx * vn; w.vz -= dz * vn; }
+      }
+    }
     // A planted foot the leg can no longer reach comes up, whatever the phase.
     const far = legReach(w);
     if (fo.down && footFar(w, fo, 1 - w.stance) > far) lift(w, fo);
@@ -419,11 +459,14 @@
     hang(w, WAI, PEL, PEL); hang(w, CHE, WAI, WAI); hang(w, NEC, CHE, CHE); hang(w, HEA, NEC, NEC);
 
     // Arms swing against the legs, lag on a spring, and fling out when he loses his balance.
+    // Near a wall an arm gives way: it blends toward a tucked pose (no swing, held in at the
+    // side, forearm a little forward) just as far as it must to stay out of the wall, at once,
+    // and swings free again over a fraction of a second once there is room.
     if (dt > 0) w.stumbleT = Math.max(0, w.stumbleT - dt);
     const stride = Math.max(0.25, Math.abs(w.cur.L) + 0.1);
     const amp = lerp(0.32, 0.55, w.run) * w.me.arm * w.cur.arm;
+    const walls = w.inp && (w.inp.push || w.inp.solid) ? w.inp : null;
     for (let s = 0; s < 2; s++) {
-      const sh = ARM[s][0], el = ARM[s][1], wr = ARM[s][2], ha = ARM[s][3];
       const phiT = amp * clamp((fz[1 - s] - fz[s]) / stride, -1.2, 1.2);
       if (dt > 0) {
         w.armV[s] += (60 * (phiT - w.arm[s]) - 2 * 0.7 * Math.sqrt(60) * w.armV[s]) * dt;
@@ -433,11 +476,26 @@
         w.flail[s] += (flT - w.flail[s]) * Math.min(1, dt * 6);
       } else w.arm[s] = phiT;
       const phi = w.arm[s], abd = 0.07 + w.flail[s];
-      euler(m, 0, 0, -phi, SGN[s] * abd); mul(R, CHE * 9, m, 0, R, sh * 9);
       const bend = lerp(0.22, 1.35, w.run) + 0.25 * Math.max(0, phi) + 0.3 * w.flail[s];
-      euler(m, 0, 0, -bend, 0); mul(R, sh * 9, m, 0, R, el * 9);
-      R.copyWithin(wr * 9, el * 9, el * 9 + 9); R.copyWithin(ha * 9, el * 9, el * 9 + 9);
-      hang(w, sh, CHE, CHE); hang(w, el, sh, sh); hang(w, wr, el, el); hang(w, ha, wr, el);
+      // guard 1 swings free, 0 is the tuck. It eases down as a wall comes within a hand's
+      // breadth (EASE) and back up at 3 a second; only a wall it did not see coming drops it
+      // further at once. The body keeps w.side from walls, so the tuck always fits.
+      let g = 1;
+      if (walls) {
+        let gs = 1;
+        for (;;) {
+          armAt(w, s, lerp(TUCK_PHI, phi, gs), lerp(TUCK_ABD, abd, gs), lerp(TUCK_BEND, bend, gs));
+          if (gs <= 0 || armClear(w, s, walls, EASE)) break;
+          gs = Math.max(0, gs - 0.125);
+        }
+        const was = dt > 0 ? w.guard[s] : gs;
+        g = w.guard[s] = gs < was ? Math.max(gs, was - dt * 4) : Math.min(gs, was + dt * 3);
+      }
+      for (;;) {
+        armAt(w, s, lerp(TUCK_PHI, phi, g), lerp(TUCK_ABD, abd, g), lerp(TUCK_BEND, bend, g));
+        if (!walls || g <= 0 || armClear(w, s, walls, 0)) break;
+        g = Math.max(0, g - 0.125);
+      }
     }
 
     // Legs: two-bone IK from the hip to the ankle, the knee toward the foot's heading.
@@ -467,6 +525,34 @@
       legBone(w, hip, kn, fyl);
       legBone(w, kn, an, fyl);
     }
+  }
+
+  // The tucked arm a wall leaves him: no swing, held in at the side, hanging straight. EASE is
+  // how far ahead of a wall the arm starts to give way.
+  const TUCK_PHI = 0, TUCK_ABD = -0.06, TUCK_BEND = 0.15, EASE = 0.15;
+  function armAt(w, s, phi, abd, bend) {
+    const R = w.pose.rot, m = w.m;
+    const sh = ARM[s][0], el = ARM[s][1], wr = ARM[s][2], ha = ARM[s][3];
+    euler(m, 0, 0, -phi, SGN[s] * abd); mul(R, CHE * 9, m, 0, R, sh * 9);
+    euler(m, 0, 0, -bend, 0); mul(R, sh * 9, m, 0, R, el * 9);
+    R.copyWithin(wr * 9, el * 9, el * 9 + 9); R.copyWithin(ha * 9, el * 9, el * 9 + 9);
+    hang(w, sh, CHE, CHE); hang(w, el, sh, sh); hang(w, wr, el, el); hang(w, ha, wr, el);
+  }
+  // Elbow, wrist and mitt, each grown by its plush and fur (the mitt also by its reach past the
+  // joint, which points forward once the forearm comes up) plus `more`: all out of the walls?
+  // With inp.push, a circle the push leaves where it is; else a ring of 8 solid() samples.
+  const ARM_R = [0.08, 0.085, 0.115];
+  function armClear(w, s, inp, more) {
+    const P = w.pose.pos, c = Math.cos(w.yaw), sn = Math.sin(w.yaw);
+    for (let j = 1; j < 4; j++) {
+      const q = ARM[s][j] * 3, lx = P[q], lz = P[q + 2];
+      const x = w.x + lx * c + lz * sn, z = w.z - lx * sn + lz * c, r = ARM_R[j - 1] + more;
+      if (inp.push) {
+        const p = inp.push(x, z, r);
+        if (Math.abs(p[0] - x) + Math.abs(p[1] - z) > 1e-6) return false;
+      } else for (let k = 0; k < 8; k++) if (inp.solid(x + PROBE[k * 2] * r, z + PROBE[k * 2 + 1] * r)) return false;
+    }
+    return true;
   }
 
   const Stride = { NAMES, create, reset, step, pose };

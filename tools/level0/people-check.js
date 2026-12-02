@@ -28,6 +28,7 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
 }
 const fmt = (v, d = 3) => (+v).toFixed(d);
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 // Body-local point j of the pose, in world x/z.
 function world(w, j, out) {
@@ -37,11 +38,12 @@ function world(w, j, out) {
 }
 
 // Walks one walker for `seconds`, recording what the checks need.
-function walk({ recipe = Figure.SLEEPER, seed = 1, T = 0.85, speed = 1.1, run = 0, seconds = 60, goal = 0, solid = null } = {}) {
+function walk({ recipe = Figure.SLEEPER, seed = 1, T = 0.85, speed = 1.1, run = 0, seconds = 60, goal = 0, solid = null, push = null } = {}) {
   const w = Stride.create(recipe, seed, T);
   Stride.reset(w, 0, 0, 0);
-  const inp = { speed, run, goal, solid };
-  const r = { w, slide: 0, reach: 0, fell: 0, flight: 0, double: 0, frames: 0, turns: [], track: [], wall: 0, bone: 0 };
+  const inp = { speed, run, goal, solid, push };
+  const r = { w, slide: 0, reach: 0, fell: 0, flight: 0, double: 0, frames: 0, turns: [], track: [], wall: 0, bone: 0, arm: 0 };
+  const out = {}, armShapes = recipe.shapes.map((s, i) => (/^(sh|el|wr|ha)[RL]$/.test(s[0]) ? i : -1)).filter((i) => i >= 0);
   const prev = [[0, 0, 0], [0, 0, 0]], cur = [0, 0, 0], ank = [0, 0, 0];
   const wasDown = [false, false], sup = [[NaN, NaN], [NaN, NaN]];
   const n = Math.round(seconds / DT);
@@ -75,6 +77,21 @@ function walk({ recipe = Figure.SLEEPER, seed = 1, T = 0.85, speed = 1.1, run = 
     const fs0 = w.feet[w.stance];
     if (fs0.down) r.fell = Math.max(r.fell, Math.hypot(w.x - w.sx, w.z - w.sz));
     if (solid) for (let s = 0; s < 2; s++) if (solid(w.feet[s].x, w.feet[s].z) || solid(w.x, w.z)) r.wall++;
+    // Arms: every arm shape's ends, grown by their radius and the fur, stay out of the walls.
+    if (solid) {
+      Figure.place(recipe, w.x, 0, w.z, w.yawDeg, out, w.pose);
+      const P = out.prims;
+      let hit = false;
+      for (const i of armShapes) {
+        for (let e = 0; e < 2 && !hit; e++) {
+          const k = i * Figure.STRIDE, x = P[k + e * 3], z = P[k + e * 3 + 2], rad = P[k + 6 + e] + 0.023;
+          hit = solid(x + rad, z) || solid(x - rad, z) || solid(x, z + rad) || solid(x, z - rad) ||
+            solid(x + rad * 0.7, z + rad * 0.7) || solid(x - rad * 0.7, z + rad * 0.7) || solid(x + rad * 0.7, z - rad * 0.7) || solid(x - rad * 0.7, z - rad * 0.7);
+        }
+        if (hit) break;
+      }
+      if (hit) r.arm++;
+    }
   }
   r.dist = Math.hypot(w.x, w.z);
   r.speed = r.dist / seconds;
@@ -129,16 +146,41 @@ for (const T of [0.15, 0.85]) {
   check(`run at T ${T}: legs reach the planted ankles`, r.reach <= 0.02, `${fmt(r.reach * 100, 2)} cm`);
 }
 
-// A 1.6 m corridor along +z: neither the body nor a foot enters the walls.
+// Walls two ways: solid() point samples alone, and push() (a circle pushed out of the walls,
+// as Level 0 gives for its wall slabs) alongside solid().
+const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
+
+// A 1.6 m corridor along +z: neither the body, a foot nor an arm enters the walls.
 {
   const solid = (x) => Math.abs(x) > 0.8;
-  let wall = 0, far = 0;
-  for (let seed = 1; seed <= 6; seed++) {
-    const r = walk({ seed, T: 0.85, speed: 1.1, seconds: 40, solid });
-    wall += r.wall; far = Math.max(far, r.w.z);
+  const push = (x, z, r) => [clamp(x, -0.8 + r, 0.8 - r), z];
+  for (const [mode, sol, pu] of modes(solid, push)) {
+    let wall = 0, arm = 0, far = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const r = walk({ seed, T: 0.85, speed: 1.1, seconds: 40, solid: sol, push: pu });
+      wall += r.wall; arm += r.arm; far = Math.max(far, r.w.z);
+    }
+    check(`drunk in a corridor (${mode}): stays out of the walls`, wall === 0, `${wall} frames in a wall`);
+    check(`drunk in a corridor (${mode}): arms stay out of the walls`, arm === 0, `${arm} frames with an arm in a wall`);
+    check(`drunk in a corridor (${mode}): gets down it`, far > 15, `furthest ${fmt(far, 1)} m`);
   }
-  check('drunk in a corridor: stays out of the walls', wall === 0, `${wall} frames in a wall`);
-  check('drunk in a corridor: gets down it', far > 15, `furthest ${fmt(far, 1)} m`);
+}
+
+// A 3 m room, walked into its walls over and over (goal straight at one, then the next):
+// swinging and flailing arms never go into a wall ahead, beside or in a corner.
+{
+  const solid = (x, z) => Math.abs(x) > 1.5 || Math.abs(z) > 1.5;
+  const push = (x, z, r) => [clamp(x, -1.5 + r, 1.5 - r), clamp(z, -1.5 + r, 1.5 - r)];
+  for (const [mode, sol, pu] of modes(solid, push)) {
+    let arm = 0, frames = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      for (const goal of [0, 0.8, 2.4, -1.9]) {
+        const r = walk({ seed, T: 0.85, speed: 1.1, seconds: 12, solid: sol, goal, push: pu });
+        arm += r.arm; frames += r.frames;
+      }
+    }
+    check(`drunk in a small room (${mode}): arms stay out of the walls`, arm === 0, `${arm} of ${frames} frames with an arm in a wall`);
+  }
 }
 
 // Figure.place takes the pose: every shape point finite, the head frame follows the head.

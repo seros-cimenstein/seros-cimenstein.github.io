@@ -35,21 +35,35 @@
     let wait = roll(40, 90);            // seconds of walking until he may come; then 2 to 4 min
     let p = null, lastT = 0, timer = 0, manual = false;
     const body = {};
-    const inp = { speed: 0.9, run: 0, goal: NaN, solid: (x, z) => L.isSolid(x, z) };
+    // Walls at his level: cells solid on that storey, and the deep maze's 0.45 m wall slabs,
+    // which have no cell of their own: a point inside one is within 0.25 of a face, so a
+    // circle of 0.25 there is moved (segPush flags only what it could not push clear). And
+    // guardrails, for his body.
+    const wallAt = (x, z, feet) => {
+      if (L.isSolid(x, z, feet)) return true;
+      const q = L.segPush(x, z, 0.25, feet, 1.75, 0.35);
+      return q[2] === 1 || Math.abs(q[0] - x) + Math.abs(q[1] - z) > 1e-6;
+    };
+    const inp = { speed: 0.9, run: 0, goal: NaN,
+      solid: (x, z) => wallAt(x, z, p.feet),
+      push: (x, z, r) => {
+        const q = L.segPush(x, z, r, p.feet, 1.75, 0.35);
+        return L.propPush(q[0], q[1], r, p.feet + 0.05, p.feet + 1.75);
+      } };
 
     // In the picture: inside the frame's width (plus a body's breadth), within 30 m, and
-    // nothing solid in between.
-    function inView(x, z) {
+    // nothing solid in between, eye to chest.
+    function inView(x, z, feet) {
       const dx = x - cam.eye[0], dz = z - cam.eye[2], d2 = dx * dx + dz * dz;
       if (d2 > 30 * 30) return false;
       const half = Math.atan2(state.view.w * 0.5, state.view.f) * R2D + 40 / Math.sqrt(d2 + 1);
       if (d2 > 1.5 && Math.abs(wrap(Math.atan2(dx, dz) * R2D - cam.yaw)) > half) return false;
-      return L.visible(cam.eye[0], cam.eye[2], x, z);
+      return L.visible3(cam.eye[0], cam.eye[1], cam.eye[2], x, feet + 1.3, z);
     }
 
     // A room-sized bit of floor at your level, nobody looking at it.
     function open(x, z, feet) {
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (L.isSolid(x + i * 0.7, z + j * 0.7)) return false;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (wallAt(x + i * 0.7, z + j * 0.7, feet)) return false;
       const sup = L.supportAt(x, z, feet + 0.3);
       return !sup.solid && Math.abs(sup.floorY - feet) < 0.3 && sup.ceilY - sup.floorY > 2.1;
     }
@@ -63,7 +77,7 @@
         for (let n = 0; n < 60; n++) {
           const a = Math.random() * TAU, d = roll(NEAR, FAR);
           const cx = Math.floor(r.x + Math.sin(a) * d) + 0.5, cz = Math.floor(r.z + Math.cos(a) * d) + 0.5;
-          if (!open(cx, cz, feet) || inView(cx, cz)) continue;
+          if (!open(cx, cz, feet) || inView(cx, cz, feet)) continue;
           if (!force && L.lampFieldAt(cx, cz, feet + 1.5).depth < DEPTH) continue;
           x = cx; z = cz; break;
         }
@@ -84,10 +98,10 @@
     }
 
     // Open floor ahead of (x, z) along heading a, up to 12 m.
-    function freeRun(x, z, a) {
+    function freeRun(x, z, a, feet) {
       const s = Math.sin(a), c = Math.cos(a);
       let d = 0.5;
-      while (d < 12 && !L.isSolid(x + s * d, z + c * d)) d += 0.5;
+      while (d < 12 && !wallAt(x + s * d, z + c * d, feet)) d += 0.5;
       return d;
     }
 
@@ -100,7 +114,7 @@
       for (let i = 0; i < 12; i++) {
         const a = i / 12 * TAU + roll(-0.2, 0.2), off = Math.abs(wrap((a - toYou) * R2D));
         if (off < (near ? 100 : 60)) continue;
-        const score = freeRun(w.x, w.z, a) * roll(0.6, 1.4) * (1 + 0.5 * Math.abs(Math.sin(a - toYou)));
+        const score = freeRun(w.x, w.z, a, p.feet) * roll(0.6, 1.4) * (1 + 0.5 * Math.abs(Math.sin(a - toYou)));
         if (score > best) { best = score; g = a; }
       }
       inp.goal = g;
@@ -162,7 +176,7 @@
       if (Math.abs(sup.floorY - p.feet) > 0.5) { leave('drop'); return; }
       p.feet = sup.floorY;
       show();
-      p.near = inView(w.x, w.z);
+      p.near = inView(w.x, w.z, p.feet);
       if (p.seen || p.near) p.unseen = 0; else p.unseen += dt;
       if (!p.seen && !p.near) {
         if (d > GONE) { leave('far'); return; }
@@ -257,7 +271,7 @@
       for (let n = 0; n < 120; n++) {
         const a = Math.random() * TAU, d = roll(5, 7);
         const x = w.x + Math.sin(a) * d, z = w.z + Math.cos(a) * d;
-        if (!open(x, z, p.feet) || !L.visible(x, z, w.x, w.z)) continue;
+        if (!open(x, z, p.feet) || !L.visible3(x, p.feet + 1.5, z, w.x, p.feet + 1.3, w.z)) continue;
         S.roamTo(x, z, Math.atan2(w.x - x, w.z - z) * R2D, 0, p.feet);
         p.age = 0; p.unseen = 0;
         pickGoal();
