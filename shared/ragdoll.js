@@ -2,24 +2,26 @@
    allocated per step. A walker who steps off an edge goes limp: his 21 joints become points
    with mass (Verlet at 120 Hz), held at their bone lengths, a stiff trunk, and joint ranges
    (knees and elbows bend one way only), and fall under gravity onto whatever floor is under
-   them, sliding off walls and ceilings. His limbs, trunk and head are capsules that never
-   pass through one another. Once he lies still he stays down a moment, then gets
-   up the way his body lies: face down he pushes up onto hands and knees, kneels, puts one
-   foot forward and stands; on his back or side he rolls onto his front first; sitting or
-   crouched he squats and stands. Getting up is the same points pulled toward a moving
-   target pose, so floors and walls still stop them, and every rise is timed and shaped a
-   little differently.
+   them, sliding off walls and ceilings. His limbs, trunk and head are full-volume capsules
+   (plush core plus fur) that never crush into one another. Once he lies still he stays down
+   a moment — longer when really wasted — then gets up the way his body lies: face down he
+   pushes up onto hands and knees (sometimes crawling a few strides across the carpet, or
+   sagging back down once before heaving up), kneels, puts one foot forward and stands; on
+   his back or side he rolls onto his front first; sitting or crouched he squats and stands.
+   Getting up is the same points pulled toward a moving target pose, so floors and walls still
+   stop them, and every rise is timed and shaped differently.
 
    Ragdoll.create(recipe, seed) → r. Ragdoll.start(r, w, floorY, trip) takes a Stride walker's
-   pose and momentum; trip > 0 trips him where he stands (the feet stop, the body goes on
-   over them, about trip m/s more at the head). Ragdoll.step(r, dt, world) moves it;
-   world.ground(x, y, z, out) writes the floor under (x, z) below height y into out[0] and the
-   ceiling into out[1]; world.push(x, y, z, rad) returns [x, z], a ball at that height pushed
-   out of the walls.
+   pose, momentum and drunkenness w.T; trip > 0 trips him where he stands (the feet stop, the
+   body goes on over them, about trip m/s more at the head). Ragdoll.step(r, dt, world) moves
+   it; world.ground(x, y, z, out) writes the floor under (x, z) below height y into out[0] and
+   the ceiling into out[1]; world.push(x, y, z, rad) returns [x, z], a ball at that height
+   pushed out of the walls.
    r.state: 'fall', 'lie' (stunned), 'rise', then 'up' (r.ax, r.az, r.ayaw, r.floor: where and
    which way he stands; Stride.reset(w, r.ax, r.az, r.ayaw) takes over); back to 'fall' if the
-   floor goes from under him while he lies or gets up. r.way: how he gets
-   up, from how he lay ('prone', 'back', 'side' or 'upright'). r.impact: the
+   floor goes from under him while he lies, crawls or gets up. r.way: how he gets up, from
+   how he lay ('prone', 'back', 'side' or 'upright'). r.crawling: true while crawling on
+   hands and knees; r.crawlStep: 1 on a step where a crawl stride plants. r.impact: the
    hardest landing speed of the last step (m/s). Figure.place(recipe, r.x, r.y, r.z, 0, out,
    r.pose) draws him. */
 (function () {
@@ -44,15 +46,19 @@
     0.09, 0.075, 0.06, 0.05, 0.09, 0.075, 0.06, 0.05];
   // Bones whose middles also meet the floor (long ones: trunk, thighs, shins, arms).
   const MID = [PEL, CHE, 13, 14, 14, 15, 17, 18, 18, 19, 5, 6, 6, 7, 9, 10, 10, 11];
-  // His own body as capsules [a, b, radius, part] (plush core, no fur), kept out of each other
-  // part against part: trunk (spine, shoulder yoke, both flanks), head, each arm, each leg.
+  // His own body as full-volume capsules [a, b, radius, part, s0] (plush core plus fur shell),
+  // kept out of each other part against part. s0 > 0 starts a proximal limb capsule clear of
+  // its socket so thighs and upper arms still collide at full radius against the trunk and
+  // flanks without shrinking the clearance to the socket distance.
   const SEG = [
-    PEL, WAI, 0.13, 0, WAI, CHE, 0.14, 0, CHE, NEC, 0.10, 0, NEC, HEA, 0.08, 0, 5, 9, 0.11, 0, 5, 13, 0.08, 0, 9, 17, 0.08, 0,
-    HEA, HEA, 0.075, 5, // small enough that the head still bows past the shoulder yoke
-    5, 6, 0.055, 1, 6, 7, 0.046, 1, 7, 8, 0.056, 1,
-    9, 10, 0.055, 2, 10, 11, 0.046, 2, 11, 12, 0.056, 2,
-    13, 14, 0.078, 3, 14, 15, 0.06, 3, 15, 16, 0.055, 3,
-    17, 18, 0.078, 4, 18, 19, 0.06, 4, 19, 20, 0.055, 4,
+    PEL, WAI, 0.148, 0, 0, WAI, CHE, 0.158, 0, 0, CHE, NEC, 0.115, 0, 0,
+    5, 9, 0.122, 0, 0, 13, 17, 0.105, 0, 0,
+    5, 13, 0.112, 0, 0.18, 9, 17, 0.112, 0, 0.18,
+    HEA, HEA, 0.110, 5, 0, NEC, HEA, 0.092, 5, 0.25,
+    5, 6, 0.072, 1, 0.35, 6, 7, 0.068, 1, 0, 7, 8, 0.078, 1, 0,
+    9, 10, 0.072, 2, 0.35, 10, 11, 0.068, 2, 0, 11, 12, 0.078, 2, 0,
+    13, 14, 0.094, 3, 0.35, 14, 15, 0.080, 3, 0, 15, 16, 0.082, 3, 0,
+    17, 18, 0.094, 4, 0.35, 18, 19, 0.080, 4, 0, 19, 20, 0.082, 4, 0,
   ];
 
   /* ---------- rotations, row-major, as in stride.js ---------- */
@@ -97,23 +103,26 @@
   const KEY = {
     //       y     z      pitch spin  waist chest neck  armR: phi abd bend   armL           legR: flex abd knee ankle   legL
     stand:  [0.828, -0.01, 0.00, 0, 0.00, 0.00, 0.00, 0.05, 0.07, 0.22, 0.05, 0.07, 0.22, 0.00, 0.03, 0.02, 0.00, 0.00, 0.03, 0.02, 0.00],
-    prone:  [0.15, 0.00, 1.50, 0, 0.00, 0.00, -0.30, 0.00, 0.35, 0.20, 0.00, 0.35, 0.20, 0.00, 0.08, 0.15, 1.20, 0.00, 0.08, 0.15, 1.20],
-    fours:  [0.48, -0.20, 1.35, 0, 0.00, 0.00, -0.35, 1.35, 0.10, 0.15, 1.35, 0.10, 0.15, 1.35, 0.06, 1.50, 1.30, 1.35, 0.06, 1.50, 1.30],
-    kneel:  [0.48, -0.20, 0.15, 0, 0.00, 0.00, 0.00, 0.30, 0.12, 0.50, 0.30, 0.12, 0.50, 0.15, 0.05, 1.50, 1.30, 0.15, 0.05, 1.50, 1.30],
-    lunge:  [0.50, -0.15, 0.30, 0, 0.05, 0.00, -0.10, 0.70, 0.10, 0.90, 0.30, 0.12, 0.50, 1.80, 0.08, 1.50, 0.00, 0.30, 0.05, 1.50, 1.30],
-    rise:   [0.72, -0.05, 0.35, 0, 0.05, 0.00, -0.10, 0.45, 0.10, 0.70, 0.30, 0.10, 0.50, 0.75, 0.06, 0.80, -0.05, -0.15, 0.05, 0.55, 0.60],
-    back:   [0.15, 0.00, 1.50, PI, 0.00, 0.00, 0.25, -0.10, 0.30, 0.30, -0.10, 0.30, 0.30, 0.10, 0.08, 0.20, 0.30, 0.10, 0.08, 0.20, 0.30],
-    side:   [0.20, 0.00, 1.50, PI / 2, 0.20, 0.20, 0.20, 0.60, 0.10, 1.00, 0.60, 0.10, 1.00, 0.60, 0.05, 0.90, 0.30, 0.60, 0.05, 0.90, 0.30],
-    squat:  [0.45, 0.00, 0.55, 0, 0.10, 0.10, -0.20, 0.70, 0.15, 0.40, 0.70, 0.15, 0.40, 1.95, 0.15, 2.20, -0.80, 1.95, 0.15, 2.20, -0.80],
+    prone:  [0.16, 0.00, 1.50, 0, 0.00, 0.00, -0.30, 0.00, 0.35, 0.20, 0.00, 0.35, 0.20, 0.00, 0.10, 0.15, 1.20, 0.00, 0.10, 0.15, 1.20],
+    fours:  [0.48, -0.18, 1.35, 0, 0.00, 0.00, -0.35, 1.35, 0.14, 0.15, 1.35, 0.14, 0.15, 1.35, 0.10, 1.50, 1.30, 1.35, 0.10, 1.50, 1.30],
+    crawlR: [0.45, -0.16, 1.38, -0.09, 0.04, 0.04, -0.28, 1.76, 0.16, 0.20, 1.00, 0.15, 0.35, 1.02, 0.12, 1.25, 1.25, 1.66, 0.12, 1.65, 1.35],
+    crawlL: [0.45, -0.16, 1.38,  0.09, 0.04, 0.04, -0.28, 1.00, 0.15, 0.35, 1.76, 0.16, 0.20, 1.66, 0.12, 1.65, 1.35, 1.02, 0.12, 1.25, 1.25],
+    sag:    [0.30, -0.18, 1.46, 0, 0.06, 0.06, -0.10, 1.15, 0.22, 1.05, 1.15, 0.22, 1.05, 1.15, 0.12, 1.40, 1.30, 1.15, 0.12, 1.40, 1.30],
+    kneel:  [0.48, -0.18, 0.15, 0, 0.00, 0.00, 0.00, 0.30, 0.14, 0.50, 0.30, 0.14, 0.50, 0.15, 0.08, 1.50, 1.30, 0.15, 0.08, 1.50, 1.30],
+    lunge:  [0.50, -0.14, 0.30, 0, 0.05, 0.00, -0.10, 0.70, 0.14, 0.85, 0.30, 0.14, 0.50, 1.75, 0.10, 1.50, 0.00, 0.30, 0.08, 1.50, 1.30],
+    rise:   [0.72, -0.05, 0.35, 0, 0.05, 0.00, -0.10, 0.45, 0.12, 0.65, 0.30, 0.12, 0.50, 0.75, 0.08, 0.80, -0.05, -0.15, 0.08, 0.55, 0.60],
+    back:   [0.16, 0.00, 1.50, PI, 0.00, 0.00, 0.25, -0.10, 0.35, 0.30, -0.10, 0.35, 0.30, 0.10, 0.10, 0.20, 0.30, 0.10, 0.10, 0.20, 0.30],
+    side:   [0.21, 0.00, 1.50, PI / 2, 0.15, 0.15, 0.15, 0.55, 0.16, 0.90, 0.55, 0.16, 0.90, 0.55, 0.08, 0.85, 0.30, 0.55, 0.08, 0.85, 0.30],
+    squat:  [0.46, 0.00, 0.50, 0, 0.08, 0.08, -0.20, 0.70, 0.18, 0.40, 0.70, 0.18, 0.40, 1.80, 0.16, 2.05, -0.75, 1.80, 0.16, 2.05, -0.75],
   };
-  // Seconds to reach each pose from the one before.
+  // Seconds to reach each pose from the one before (base; scaled by r.pace).
   const SEQ = {
     prone: [['prone', 0.6], ['fours', 0.9], ['kneel', 0.8], ['lunge', 0.7], ['rise', 0.7], ['stand', 0.8]],
     back: [['back', 0.5], ['side', 0.8], ['prone', 0.7], ['fours', 0.9], ['kneel', 0.8], ['lunge', 0.7], ['rise', 0.7], ['stand', 0.8]],
     side: [['side', 0.5], ['prone', 0.6], ['fours', 0.9], ['kneel', 0.8], ['lunge', 0.7], ['rise', 0.7], ['stand', 0.8]],
     upright: [['squat', 0.8], ['stand', 0.9]],
   };
-  const MAXK = 8;
+  const MAXK = 20;
 
   function create(recipe, seed, stand) {
     const rest = new Float64Array(N * 3);
@@ -127,36 +136,50 @@
     for (const set of [[PEL, 13, 17, WAI], [CHE, 5, 9, NEC]]) {
       for (let i = 0; i < set.length; i++) for (let k = i + 1; k < set.length; k++) if (PARENT[set[k]] !== set[i]) fix(set[i], set[k]);
     }
-    range(PEL, CHE, 0.86, 1.0);            // the spine bends forward, hardly back
-    range(13, 5, 0.84, 1.04); range(17, 9, 0.84, 1.04); range(13, 9, 0.9, 1.04); range(17, 5, 0.9, 1.04);
-    range(CHE, HEA, 0.92, 1.02); range(5, HEA, 0.9, 1.08); range(9, HEA, 0.9, 1.08); // the head lolls, never into the chest or a shoulder
-    range(PEL, HEA, 0.8, 1.0);
+    range(PEL, CHE, 0.90, 1.0);            // the spine bends forward, hardly back, never squashes
+    range(13, 5, 0.88, 1.04); range(17, 9, 0.88, 1.04); range(13, 9, 0.92, 1.04); range(17, 5, 0.92, 1.04);
+    range(CHE, HEA, 0.95, 1.02); range(5, HEA, 0.93, 1.06); range(9, HEA, 0.93, 1.06); // the head lolls, never into the chest or a shoulder
+    range(PEL, HEA, 0.86, 1.0);
     for (let s = 0; s < 2; s++) {
       const [sh, el, wr, ha] = ARM[s], [hip, kn, an, ft] = LEG[s];
-      range(sh, wr, 0.3, 1.0); range(el, ha, 0.92, 1.04);
-      range(hip, an, 0.35, 1.0); range(kn, ft, 0.85, 1.06);
-      range(ARM[s][0], kn, 0.32, 1.12);     // a thigh folds up only so far, and back hardly at all
-      range(LEG[1 - s][0], kn, 0.85, 1.35); // and spreads only so far
-      range(CHE, el, 0.6, 1.6);
+      range(sh, wr, 0.48, 1.0); range(el, ha, 0.92, 1.04);
+      range(hip, an, 0.46, 1.0); range(kn, ft, 0.85, 1.06);
+      range(ARM[s][0], kn, 0.50, 1.12);     // a thigh folds up only so far, never stuffing knees into the chest
+      range(LEG[1 - s][0], kn, 0.88, 1.35); // and knees stay apart rather than crossing under the pelvis
+      range(CHE, el, 0.78, 1.65);           // elbows stay outside the ribcage
+      range(PEL, kn, 0.86, 1.08);
     }
-    // Capsule pairs from different parts that share no joint, each kept at least its radii
-    // apart, or as near as they sit standing if that is nearer (a shoulder on the chest).
+    // Capsule pairs from different parts: skip pairs sharing an un-inset joint, and keep every
+    // other pair at least its full plush+fur radii apart (or rest distance if slightly nearer).
     const S = [];
-    for (let i = 0; i < SEG.length; i += 4) for (let k = i + 4; k < SEG.length; k += 4) {
-      const a = SEG[i], b = SEG[i + 1], c = SEG[k], e = SEG[k + 1];
-      if (SEG[i + 3] === SEG[k + 3] || a === c || a === e || b === c || b === e) continue;
-      segClosest(rest, a, b, c, e, CL);
-      S.push(a, b, c, e, Math.min(CL[2], SEG[i + 2] + SEG[k + 2]));
+    for (let i = 0; i < SEG.length; i += 5) for (let k = i + 5; k < SEG.length; k += 5) {
+      const a = SEG[i], b = SEG[i + 1], ra = SEG[i + 2], pa = SEG[i + 3], sa0 = SEG[i + 4];
+      const c = SEG[k], e = SEG[k + 1], rc = SEG[k + 2], pc = SEG[k + 3], tc0 = SEG[k + 4];
+      if (pa === pc) continue;
+      if ((sa0 === 0 && (a === c || a === e)) || b === c || b === e || (tc0 === 0 && (c === a || c === b))) continue;
+      // Head/neck against chest-neck is held by the neck range constraints above.
+      if ((pa === 5 && (a === NEC || c === NEC)) || (pc === 5 && (a === NEC || c === NEC))) continue;
+      segClosest(rest, a, b, sa0, c, e, tc0, CL);
+      let lo = Math.min(CL[2], ra + rc);
+      if (stand) { segClosest(stand, a, b, sa0, c, e, tc0, CL); lo = Math.min(lo, CL[2]); }
+      S.push(a, b, sa0, c, e, tc0, lo);
     }
+    // Mix the seed so small sequential seeds (1, 2, 3...) do not start with near-zero draws.
+    let rs = ((seed >>> 0) ^ 0x9e3779b9) >>> 0;
+    rs = Math.imul(rs ^ (rs >>> 16), 0x85ebca6b) >>> 0;
+    rs = Math.imul(rs ^ (rs >>> 13), 0xc2b2ae35) >>> 0;
+    rs = (rs ^ (rs >>> 16)) >>> 0;
     // The rest frame of each trunk part: its right and up, for turning particles into rotations.
     const frames = new Float64Array(4 * 9);
     const r = {
-      recipe, rest, cons: new Float64Array(C), self: new Float64Array(S), rs: (seed >>> 0) || 0x6d2b79f5, stand: stand || null,
+      recipe, rest, cons: new Float64Array(C), self: new Float64Array(S), rs: rs || 0x6d2b79f5, stand: stand || null,
       P: new Float64Array(N * 3), Q: new Float64Array(N * 3), T: new Float64Array(N * 3),
-      M: new Float64Array(MAXK * NP), dur: new Float64Array(MAXK), nk: 0, kt: 0, ki: 0,
+      M: new Float64Array(MAXK * NP), dur: new Float64Array(MAXK), stepZ: new Float64Array(MAXK), stepY: new Float64Array(MAXK),
+      kind: new Uint8Array(MAXK), nk: 0, kt: 0, ki: 0,
       kp: new Float64Array(NP), kp0: new Float64Array(NP), kr: new Float64Array(N * 9), m: new Float64Array(27),
       g: new Float64Array(2), frames, contact: new Uint8Array(N),
       state: 'up', t: 0, still: 0, wait: 0, impact: 0, tFall: 0,
+      drunk: 0.7, wasted: 0, pace: 1, crawled: 0, faltered: 0, crawling: false, crawlStep: 0,
       x: 0, y: 0, z: 0, gy: 0, ax: 0, az: 0, ayaw: 0, floor: 0, way: '', air: 0, near: 0,
       pose: { names: NAMES, pos: new Float64Array(N * 3), rot: new Float64Array(N * 9) },
     };
@@ -211,7 +234,13 @@
       r.Q[j * 3] = x - (w.vx + tx) * k * H; r.Q[j * 3 + 1] = y; r.Q[j * 3 + 2] = z - (w.vz + tz) * k * H;
     }
     r.state = 'fall'; r.t = 0; r.still = 0; r.tFall = 0; r.impact = 0; r.gy = floorY; r.air = 0;
-    r.wait = 1 + 1.5 * rand(r);
+    r.crawling = false; r.crawlStep = 0; r.crawled = 0; r.faltered = 0;
+    // How wasted this fall is: higher drunkenness makes long stunned waits and heavy slow rises
+    // much more likely, while still varying every time.
+    r.drunk = clamp(((w && w.T != null ? w.T : 0.85) - 0.5) / 0.5, 0, 1);
+    r.wasted = rand(r) < 0.25 + 0.35 * r.drunk ? 1 : 0;
+    r.wait = r.wasted ? 2.4 + 2.4 * rand(r) : 0.9 + 1.2 * rand(r);
+    r.pace = r.wasted ? 1.45 + 0.60 * rand(r) : 0.90 + 0.35 * rand(r);
     r.contact.fill(0);
     output(r);
   }
@@ -263,7 +292,23 @@
     }
   }
 
+  // Open floor ahead of (x, z) along heading a at knee/chest height: how far (up to 1.4 m) a
+  // crawling body fits without being pushed by a wall or stepping over a drop.
+  function crawlRoom(world, x, floor, z, a) {
+    const s = Math.sin(a), c = Math.cos(a), g = [0, 0];
+    for (let d = 0.45; d <= 1.35; d += 0.45) {
+      const px = x + s * d, pz = z + c * d;
+      const q = world.push(px, floor + 0.45, pz, 0.45);
+      if (Math.hypot(q[0] - px, q[1] - pz) > 0.08) return d - 0.45;
+      world.ground(px, floor + 0.45, pz, g);
+      if (g[0] < floor - 0.4) return d - 0.45;
+    }
+    return 1.35;
+  }
+
   // How he lies decides the way up, and where he will stand: at his pelvis, facing his head.
+  // Drunk, he sometimes crawls a few hands-and-knees strides across the carpet first, and when
+  // really wasted he moves slowly and may sag back down once before heaving himself up.
   function plan(r, world) {
     const P = r.P, F = r.frames, m = r.m;
     trunkFrame(r, P, PEL, m, 0);
@@ -287,33 +332,108 @@
     r.ax = P[0]; r.az = P[2];
     world.ground(r.ax, P[1] + 0.3, r.az, r.g);
     r.floor = r.g[0];
-    // Each pose and its timing a little his own this time.
-    r.nk = seq.length;
-    for (let k = 0; k < seq.length; k++) {
-      const src = KEY[seq[k][0]], o = k * NP;
-      for (let i = 0; i < NP; i++) r.M[o + i] = src[i];
-      if (seq[k][0] !== 'stand') for (let i = 4; i < NP; i++) r.M[o + i] *= 0.9 + 0.2 * rand(r);
-      if (seq[k][0] === 'back' || seq[k][0] === 'side') r.M[o + 3] *= spin < 0 ? -1 : 1;
-      r.dur[k] = seq[k][1] * (0.8 + 0.5 * rand(r));
+    // Stand clear of any wall he landed right against, provided the cleared spot still has floor.
+    const cq = world.push(r.ax, r.floor + 1.0, r.az, 0.36);
+    if (cq[0] !== r.ax || cq[1] !== r.az) {
+      world.ground(cq[0], P[1] + 0.3, cq[1], r.g);
+      if (Math.abs(r.g[0] - r.floor) < 0.3) { r.ax = cq[0]; r.az = cq[1]; r.floor = r.g[0]; }
     }
-    r.ki = 0; r.kt = 0;
+    // Build this rise's key sequence: optional crawl after 'fours', optional wasted sag.
+    const planKeys = [];
+    let nCrawl = 0, falter = 0, crawlYaw = 0;
+    if (seq !== SEQ.upright) {
+      const wantCrawl = rand(r) < 0.28 + 0.30 * r.drunk;
+      if (wantCrawl) {
+        let bestRoom = crawlRoom(world, r.ax, r.floor, r.az, r.ayaw), bestOff = 0;
+        if (bestRoom < 0.85) {
+          for (const off of [0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+            const rm = crawlRoom(world, r.ax, r.floor, r.az, r.ayaw + off);
+            if (rm > bestRoom + 0.1) { bestRoom = rm; bestOff = off; }
+          }
+        }
+        if (bestRoom >= 0.45) {
+          const maxN = bestRoom >= 1.3 ? 4 : bestRoom >= 0.85 ? 3 : 2;
+          nCrawl = Math.min(maxN, 2 + Math.floor(rand(r) * 3));
+          crawlYaw = bestOff;
+        }
+      }
+      if (r.wasted && nCrawl <= 2 && rand(r) < 0.50) falter = 1;
+    }
+    r.crawled = nCrawl; r.faltered = falter;
+    for (let k = 0; k < seq.length; k++) {
+      const name = seq[k][0], baseDur = seq[k][1];
+      planKeys.push([name, baseDur, 0, 0, 0]);
+      if (name === 'fours') {
+        if (nCrawl > 0) {
+          let side = rand(r) < 0.5 ? 0 : 1;
+          for (let c = 0; c < nCrawl; c++) {
+            const turnStep = (c === 0 ? crawlYaw * 0.6 : c === 1 ? crawlYaw * 0.4 : 0) + (rand(r) - 0.5) * 0.22;
+            planKeys.push([side ? 'crawlL' : 'crawlR', 0.72 + 0.22 * rand(r), 0.32 + 0.08 * rand(r), turnStep, 1]);
+            side = 1 - side;
+          }
+          planKeys.push(['fours', 0.60, 0, 0, 0]);
+        }
+        if (falter) {
+          planKeys.push(['sag', 0.80 + 0.30 * rand(r), 0, 0, 0]);
+          planKeys.push(['fours', 0.85, 0, 0, 0]);
+        }
+      }
+    }
+    // Each pose and its timing a little his own this time, scaled by how wasted he is.
+    r.nk = Math.min(MAXK, planKeys.length);
+    for (let k = 0; k < r.nk; k++) {
+      const [name, baseDur, dz, dy, knd] = planKeys[k];
+      const src = KEY[name], o = k * NP;
+      for (let i = 0; i < NP; i++) r.M[o + i] = src[i];
+      if (name !== 'stand') for (let i = 4; i < NP; i++) r.M[o + i] *= 0.9 + 0.2 * rand(r);
+      if (name === 'back' || name === 'side') r.M[o + 3] *= spin < 0 ? -1 : 1;
+      const slow = knd === 1 ? 0.75 + 0.30 * r.pace : name === 'stand' ? 0.80 + 0.20 * r.pace : r.pace;
+      r.dur[k] = baseDur * slow * (0.88 + 0.28 * rand(r));
+      r.stepZ[k] = dz; r.stepY[k] = dy; r.kind[k] = knd;
+    }
+    r.ki = 0; r.kt = 0; r.crawling = false;
     // The first pose starts from how he lies now: key "−1" is his present spin and lean.
     for (let i = 0; i < NP; i++) r.kp[i] = r.M[i];
     if (seq !== SEQ.upright) r.kp[3] = spin;
   }
 
-  function keyPose(r, dt) {
+  function keyPose(r, dt, world) {
+    const prevKi = r.ki;
     r.kt += dt;
     while (r.ki < r.nk - 1 && r.kt >= r.dur[r.ki]) { r.kt -= r.dur[r.ki]; r.ki++; }
-    const a = r.ki === 0 ? null : (r.ki - 1) * NP, b = r.ki * NP;
-    const t = smooth(r.kt / r.dur[r.ki]);
+    if (r.ki !== prevKi && (r.kind[prevKi] === 1 || r.kind[r.ki] === 1)) r.crawlStep = 1;
+    const k = r.ki, dur = r.dur[k];
+    const u = clamp(r.kt / dur, 0, 1);
+    r.crawling = r.kind[k] === 1;
+    // Crawling advances the anchor along his heading with a natural stride surge, steered clear
+    // of walls and following gentle slopes (a real drop makes him fall again).
+    if (r.stepZ[k] > 0 || r.stepY[k] !== 0) {
+      const ds = 6 * u * (1 - u) * (dt / dur);
+      r.ayaw += r.stepY[k] * ds;
+      if (r.stepZ[k] > 0) {
+        const sy = Math.sin(r.ayaw), cy = Math.cos(r.ayaw);
+        const nx = r.ax + sy * r.stepZ[k] * ds, nz = r.az + cy * r.stepZ[k] * ds;
+        const q = world.push(nx, r.floor + 0.45, nz, 0.46);
+        const blocked = Math.hypot(q[0] - nx, q[1] - nz);
+        r.ax = q[0]; r.az = q[1];
+        if (blocked > 0.01) {
+          // Ease heading away from a wall he crawled into.
+          const cross = sy * (q[1] - nz) - cy * (q[0] - nx);
+          r.ayaw += (cross >= 0 ? 1 : -1) * Math.min(0.04, blocked * 1.5);
+        }
+        world.ground(r.ax, r.P[1] + 0.35, r.az, r.g);
+        if (r.g[0] > r.floor - 0.35 && r.g[0] < r.floor + 0.35) r.floor = r.g[0];
+      }
+    }
+    const a = k === 0 ? null : (k - 1) * NP, b = k * NP;
+    const t = smooth(u);
     for (let i = 0; i < NP; i++) r.kp[i] = lerp(a === null ? r.kp0[i] : r.M[a + i], r.M[b + i], t);
   }
 
   /* ---------- one 120 Hz substep ---------- */
   function sub(r, world) {
     const P = r.P, Q = r.Q, rising = r.state === 'rise';
-    const damp = r.state === 'fall' ? 0.999 : 0.98;
+    const damp = r.state === 'fall' ? (r.near ? 0.988 : 0.999) : 0.98;
     for (let j = 0; j < N; j++) {
       const o = j * 3;
       for (let k = 0; k < 3; k++) {
@@ -329,9 +449,9 @@
       const k = (1 - Math.exp(-H * 16)) * smooth(r.t / 0.4), T = r.T;
       for (let i = 0; i < N * 3; i++) { const d = (T[i] - P[i]) * k; P[i] += d; Q[i] += d + (P[i] - Q[i] - d) * 0.5; }
     }
-    // Bones and floors take turns, so a joint snapped out of the floor drags its bones along.
+    // Bones, self-volume and floors take turns so limbs never crush into the body even against a wall.
     r.near = 0;
-    for (let it = 0; it < 4; it++) { solve(r); solve(r); apartSelf(r); collide(r, world); }
+    for (let it = 0; it < 4; it++) { solve(r); apartSelf(r); solve(r); apartSelf(r); collide(r, world); }
   }
   // Any joint on (or within 3 cm of) a floor this substep: muscles hold a rising body just
   // clear of the carpet.
@@ -366,39 +486,53 @@
     P[b * 3] -= fx * e * 0.25; P[b * 3 + 1] -= fy * e * 0.25; P[b * 3 + 2] -= fz * e * 0.25;
   }
 
-  // Closest points of segments a–b and c–e in P: out = [s, t, distance], s along a–b, t along c–e.
+  // Closest points of sub-segments [sa0..1] along a–b and [tc0..1] along c–e in P:
+  // out = [s, t, distance], where s is the full parameter along a–b and t along c–e.
   const CL = new Float64Array(3);
-  function segClosest(P, a, b, c, e, out) {
+  function segClosest(P, a, b, sa0, c, e, tc0, out) {
     a *= 3; b *= 3; c *= 3; e *= 3;
-    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
-    const vx = P[e] - P[c], vy = P[e + 1] - P[c + 1], vz = P[e + 2] - P[c + 2];
-    const wx = P[a] - P[c], wy = P[a + 1] - P[c + 1], wz = P[a + 2] - P[c + 2];
+    const ax = P[a] + (P[b] - P[a]) * sa0, ay = P[a + 1] + (P[b + 1] - P[a + 1]) * sa0, az = P[a + 2] + (P[b + 2] - P[a + 2]) * sa0;
+    const cx = P[c] + (P[e] - P[c]) * tc0, cy = P[c + 1] + (P[e + 1] - P[c + 1]) * tc0, cz = P[c + 2] + (P[e + 2] - P[c + 2]) * tc0;
+    const ux = P[b] - ax, uy = P[b + 1] - ay, uz = P[b + 2] - az;
+    const vx = P[e] - cx, vy = P[e + 1] - cy, vz = P[e + 2] - cz;
+    const wx = ax - cx, wy = ay - cy, wz = az - cz;
     const A = ux * ux + uy * uy + uz * uz, B = ux * vx + uy * vy + uz * vz, Cc = vx * vx + vy * vy + vz * vz;
-    const D = ux * wx + uy * wy + uz * wz, E = vx * wx + vy * wy + vz * wz, den = A * Cc - B * B;
-    let s = den > 1e-12 ? clamp((B * E - Cc * D) / den, 0, 1) : 0;
-    let t = Cc > 1e-12 ? (B * s + E) / Cc : 0;
-    if (t < 0) { t = 0; s = A > 1e-12 ? clamp(-D / A, 0, 1) : 0; } else if (t > 1) { t = 1; s = A > 1e-12 ? clamp((B - D) / A, 0, 1) : 0; }
-    out[0] = s; out[1] = t;
-    out[2] = Math.hypot(wx + ux * s - vx * t, wy + uy * s - vy * t, wz + uz * s - vz * t);
+    const D = ux * wx + uy * wy + uz * wz, E = vx * wx + vy * wy + vz * wz;
+    let sp, tp;
+    if (A <= 1e-12 && Cc <= 1e-12) { sp = 0; tp = 0; }
+    else if (A <= 1e-12) { sp = 0; tp = clamp(E / Cc, 0, 1); }
+    else if (Cc <= 1e-12) { tp = 0; sp = clamp(-D / A, 0, 1); }
+    else {
+      const den = A * Cc - B * B;
+      sp = den > 1e-12 ? clamp((B * E - Cc * D) / den, 0, 1) : 0;
+      tp = (B * sp + E) / Cc;
+      if (tp < 0) { tp = 0; sp = clamp(-D / A, 0, 1); }
+      else if (tp > 1) { tp = 1; sp = clamp((B - D) / A, 0, 1); }
+    }
+    out[0] = sa0 + (1 - sa0) * sp; out[1] = tc0 + (1 - tc0) * tp;
+    out[2] = Math.hypot(wx + ux * sp - vx * tp, wy + uy * sp - vy * tp, wz + uz * sp - vz * tp);
   }
-  // His limbs out of each other: each capsule pair too near is pushed apart along the line
-  // between its closest points, the push shared over the four joints by how near each end is.
+  // His limbs and trunk out of each other: each capsule pair too near is pushed apart along the
+  // line between its closest points, the push shared over the joints by how near each end is.
   function apartSelf(r) {
     const P = r.P, S = r.self;
-    for (let i = 0; i < S.length; i += 5) {
-      const a = S[i] * 3, b = S[i + 1] * 3, c = S[i + 2] * 3, e = S[i + 3] * 3;
-      segClosest(P, S[i], S[i + 1], S[i + 2], S[i + 3], CL);
-      const s = CL[0], t = CL[1], d = CL[2], lo = S[i + 4];
+    for (let i = 0; i < S.length; i += 7) {
+      const ia = S[i], ib = S[i + 1], sa0 = S[i + 2], ic = S[i + 3], ie = S[i + 4], tc0 = S[i + 5], lo = S[i + 6];
+      segClosest(P, ia, ib, sa0, ic, ie, tc0, CL);
+      const s = CL[0], t = CL[1], d = CL[2];
       if (d >= lo || d < 1e-9) continue;
+      const a = ia * 3, b = ib * 3, c = ic * 3, e = ie * 3;
       const nx = (P[a] + (P[b] - P[a]) * s - P[c] - (P[e] - P[c]) * t) / d;
       const ny = (P[a + 1] + (P[b + 1] - P[a + 1]) * s - P[c + 1] - (P[e + 1] - P[c + 1]) * t) / d;
       const nz = (P[a + 2] + (P[b + 2] - P[a + 2]) * s - P[c + 2] - (P[e + 2] - P[c + 2]) * t) / d;
-      const k = (lo - d) / ((1 - s) * (1 - s) + s * s + (1 - t) * (1 - t) + t * t);
-      const ka = k * (1 - s), kb = k * s, kc = k * (1 - t), ke = k * t;
+      const wa = ia === ib ? 1 : (1 - s), wb = ia === ib ? 0 : s;
+      const wc = ic === ie ? 1 : (1 - t), we = ic === ie ? 0 : t;
+      const k = (lo - d) / (wa * wa + wb * wb + wc * wc + we * we);
+      const ka = k * wa, kb = k * wb, kc = k * wc, ke = k * we;
       P[a] += nx * ka; P[a + 1] += ny * ka; P[a + 2] += nz * ka;
-      P[b] += nx * kb; P[b + 1] += ny * kb; P[b + 2] += nz * kb;
+      if (wb > 0) { P[b] += nx * kb; P[b + 1] += ny * kb; P[b + 2] += nz * kb; }
       P[c] -= nx * kc; P[c + 1] -= ny * kc; P[c + 2] -= nz * kc;
-      P[e] -= nx * ke; P[e + 1] -= ny * ke; P[e + 2] -= nz * ke;
+      if (we > 0) { P[e] -= nx * ke; P[e + 1] -= ny * ke; P[e + 2] -= nz * ke; }
     }
   }
 
@@ -470,11 +604,11 @@
 
   function step(r, dt, world) {
     if (r.state === 'up') return;
-    r.impact = 0;
+    r.impact = 0; r.crawlStep = 0;
     const n = Math.max(1, Math.round(dt / H));
     for (let i = 0; i < n; i++) {
       r.t += H;
-      if (r.state === 'rise') { keyPose(r, H); fk(r, r.kp); }
+      if (r.state === 'rise') { keyPose(r, H, world); fk(r, r.kp); }
       sub(r, world);
       if (r.state === 'fall') {
         r.tFall += H;
@@ -484,9 +618,8 @@
         r.still = v / H < 0.25 && down ? r.still + H : 0;
         if (r.still > 0.5) { r.state = 'lie'; r.t = 0; }
       } else if ((r.air = touching(r) ? 0 : r.air + H) > 0.1) {
-        // Lying or getting up, and the floor went from under him (the building moves when
-        // nobody looks): limp again.
-        r.state = 'fall'; r.still = 0; r.tFall = 0; r.air = 0;
+        // Lying, crawling or getting up, and the floor went from under him: limp again.
+        r.state = 'fall'; r.still = 0; r.tFall = 0; r.air = 0; r.crawling = false;
       } else if (r.state === 'lie') {
         if (r.t > r.wait) {
           plan(r, world);
@@ -496,7 +629,7 @@
       } else if (r.state === 'rise' && r.ki === r.nk - 1 && r.kt >= r.dur[r.ki]) {
         let e = 0;
         for (let j = 0; j < N * 3; j++) e = Math.max(e, Math.abs(r.T[j] - r.P[j]));
-        if (e < 0.04 || r.kt > r.dur[r.ki] + 1.5) { r.state = 'up'; break; }
+        if (e < 0.04 || r.kt > r.dur[r.ki] + 1.5) { r.state = 'up'; r.crawling = false; break; }
       }
     }
     output(r);

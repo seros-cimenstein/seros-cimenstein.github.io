@@ -204,16 +204,21 @@ const modes = (solid, push) => [['solid', solid, null], ['push', solid, push]];
 }
 
 // Limbs out of each other: every drawn shape of a leg, an arm, the trunk and head, against
-// every shape of another part (legs against each other, arms against the trunk, legs and the
-// other arm), sunk no deeper than they sit standing, plus a tolerance for plush on plush.
+// every shape of another part (legs against each other and the trunk, arms against the trunk,
+// legs, head and the other arm, head against the trunk and limbs), sunk no deeper than they
+// sit standing, plus a tolerance for plush on plush.
 const LIMB = (() => {
   const R = Figure.SLEEPER, S = Figure.STRIDE;
   const part = (n) => (/^(hip|kn|an|ft)R$/.test(n) ? 'legR' : /^(hip|kn|an|ft)L$/.test(n) ? 'legL'
-    : /^(sh|el|wr|ha)R$/.test(n) ? 'armR' : /^(sh|el|wr|ha)L$/.test(n) ? 'armL' : 'trunk');
+    : /^(sh|el|wr|ha)R$/.test(n) ? 'armR' : /^(sh|el|wr|ha)L$/.test(n) ? 'armL'
+    : /^(head|neck)$/.test(n) ? 'head' : 'trunk');
   const g = R.shapes.map((s) => (part(s[0]) === 'trunk' ? part(s[2]) : part(s[0])));
-  const WANT = new Set(['legR|legL', 'armR|trunk', 'armL|trunk', 'armR|legR', 'armR|legL', 'armL|legL', 'armL|legR', 'armR|armL']);
   const pairs = [];
-  for (let i = 0; i < g.length; i++) for (let j = 0; j < g.length; j++) if (WANT.has(g[i] + '|' + g[j])) pairs.push(i, j, g[i] === 'legR' && g[j] === 'legL' ? 1 : 0);
+  for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+    if (g[i] === g[j]) continue;
+    const legs = (g[i] === 'legR' && g[j] === 'legL') || (g[i] === 'legL' && g[j] === 'legR') ? 1 : 0;
+    pairs.push(i, j, legs);
+  }
   // How far shapes i and j sink into each other (radii less the distance; sampled along i).
   function sink(P, i, j) {
     const a = i * S, b = j * S;
@@ -290,7 +295,7 @@ const LIMB = (() => {
       const r = Ragdoll.create(Figure.SLEEPER, seed, stand), C = r.cons, g = new Float64Array(2);
       Ragdoll.start(r, w, 0);
       let t = 0;
-      for (; r.state !== 'up' && t < 15; t += DT) {
+      for (; r.state !== 'up' && t < 25; t += DT) {
         Ragdoll.step(r, DT, ragWorld);
         LIMB(Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose).prims, limb);
         for (let j = 0; j < 21; j++) {
@@ -319,7 +324,7 @@ const LIMB = (() => {
       walked = Math.min(walked, w.steps - s0);
     }
     const tag = `fall ${-LOW} m`;
-    check(`${tag}: all 12 land and get up within 15 s`, notUp === 0, `${notUp} not up, slowest ${fmt(worstT, 1)} s`);
+    check(`${tag}: all 12 land and get up within 25 s`, notUp === 0, `${notUp} not up, slowest ${fmt(worstT, 1)} s`);
     check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
     check(`${tag}: bones keep their length (≤ 5 cm, landing frames)`, bone < 0.05, `${fmt(bone * 100, 1)} cm`);
     check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
@@ -349,7 +354,7 @@ const LIMB = (() => {
     const r = Ragdoll.create(Figure.SLEEPER, seed, sw.pose.pos.slice());
     Ragdoll.start(r, w, 0);
     let was = 'fall', drops = 0;
-    for (let t = 0; r.state !== 'up' && t < 30; t += DT) {
+    for (let t = 0; r.state !== 'up' && t < 45; t += DT) {
       Ragdoll.step(r, DT, world2);
       if (r.state === 'fall' && was !== 'fall') refell++;
       // First drop while he lies, the second halfway up.
@@ -421,7 +426,8 @@ const LIMB = (() => {
     };
     const push = (x, z, r) => [Math.min(x, WALL - r), z];
     const ways = new Set(), limb = [0, 0], body = {};
-    let notUp = 0, worstT = 0, under = 0, through = -1, walked = Infinity;
+    let notUp = 0, fastT = Infinity, worstT = 0, under = 0, through = -1, walked = Infinity, jump = 0;
+    let crawled = 0, maxCrawlDist = 0, wasted = 0;
     for (let seed = 1; seed <= 12; seed++) {
       const w = Stride.create(Figure.SLEEPER, seed, 0.95);
       Stride.reset(w, 0, 0, 0);
@@ -430,9 +436,11 @@ const LIMB = (() => {
       for (let t = 0; t < 3; t += DT) Stride.step(w, DT, inp);
       const r = Ragdoll.create(Figure.SLEEPER, seed, stand);
       Ragdoll.start(r, w, 0, 1);
-      let t = 0;
-      for (; r.state !== 'up' && t < 15; t += DT) {
+      let t = 0, wasC = false, cx0 = 0, cz0 = 0;
+      for (; r.state !== 'up' && t < 25; t += DT) {
         Ragdoll.step(r, DT, ragWorld);
+        if (r.crawling && !wasC) { wasC = true; cx0 = r.x; cz0 = r.z; }
+        if (wasC && !r.crawling) { maxCrawlDist = Math.max(maxCrawlDist, Math.hypot(r.x - cx0, r.z - cz0)); wasC = false; }
         LIMB(Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose).prims, limb);
         for (let j = 0; j < 21; j++) {
           under = Math.min(under, r.P[j * 3 + 1]);
@@ -440,19 +448,29 @@ const LIMB = (() => {
         }
       }
       if (r.state !== 'up') { notUp++; continue; }
-      worstT = Math.max(worstT, t);
+      fastT = Math.min(fastT, t); worstT = Math.max(worstT, t);
       ways.add(r.way);
+      if (r.crawled > 0) crawled++;
+      if (r.wasted) wasted++;
       Stride.reset(w, r.ax, r.az, r.ayaw);
+      const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), P = w.pose.pos;
+      for (let j = 0; j < 21; j++) {
+        const x = r.ax + P[j * 3] * c + P[j * 3 + 2] * s, z = r.az - P[j * 3] * s + P[j * 3 + 2] * c;
+        jump = Math.max(jump, Math.hypot(x - r.P[j * 3], r.floor + P[j * 3 + 1] - r.P[j * 3 + 1], z - r.P[j * 3 + 2]));
+      }
       const s0 = w.steps;
       inp.goal = Math.PI;
       for (let k = 0; k < 120; k++) Stride.step(w, DT, inp);
       walked = Math.min(walked, w.steps - s0);
     }
     const tag = walled ? 'tripped beside a wall' : 'tripped in the open';
-    check(`${tag}: all 12 go down and get up within 15 s`, notUp === 0, `${notUp} not up, slowest ${fmt(worstT, 1)} s`);
+    check(`${tag}: all 12 go down and get up within 25 s`, notUp === 0, `${notUp} not up, ${fmt(fastT, 1)} to ${fmt(worstT, 1)} s`);
+    check(`${tag}: rise pace varies (wasted slow vs brisk, spread ≥ 5 s)`, wasted >= 2 && wasted <= 10 && worstT - fastT >= 5, `${wasted}/12 wasted, ${fmt(fastT, 1)} to ${fmt(worstT, 1)} s`);
+    check(`${tag}: sometimes crawls a bit before standing`, crawled >= 2 && maxCrawlDist >= 0.6, `${crawled}/12 crawled, furthest ${fmt(maxCrawlDist, 2)} m`);
     check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
     if (walled) check(`${tag}: no joint through the wall`, through <= 0.005, `${fmt(through * 100, 1)} cm past its face`);
     check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
+    check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
     check(`${tag}: goes down more than one way`, ways.size >= 2, [...ways].join(', '));
     check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
   }

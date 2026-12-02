@@ -221,6 +221,7 @@
       p.thudT -= dt;
       const d = Math.hypot(r.x - rag.x, r.z - rag.z);
       if (rag.impact > 2.5 && p.thudT <= 0) { footfall(d, rag.x, rag.z, rag.gy, Math.min(2.2, rag.impact / 3)); p.thudT = 0.3; }
+      else if (rag.crawlStep && p.thudT <= 0) { footfall(d, rag.x, rag.z, rag.gy, 0.55); p.thudT = 0.35; }
       // Down a shaft with no floor for 5 s: gone.
       if (rag.state === 'fall' && rag.tFall > 5) { leave('fell'); return; }
       if (rag.state === 'up') {
@@ -343,7 +344,8 @@
       if (!p) { requestFrame(); return { left }; }
       requestFrame();
       const a = locate();
-      return { x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps, down: p.down ? rag.state : '', T: p.w.T };
+      return { x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps,
+        down: p.down ? rag.state : '', crawling: p.down ? !!rag.crawling : false, pace: p.down ? rag.pace : 1, T: p.w.T };
     }
 
     // Where he is, for the sketch map's tracker (14-sketch.js); null while he is away. Down,
