@@ -10,10 +10,12 @@
    target pose, so floors and walls still stop them, and every rise is timed and shaped a
    little differently.
 
-   Ragdoll.create(recipe, seed) → r. Ragdoll.start(r, w, floorY) takes a Stride walker's pose
-   and momentum. Ragdoll.step(r, dt, world) moves it; world.ground(x, y, z, out) writes the
-   floor under (x, z) below height y into out[0] and the ceiling into out[1];
-   world.push(x, y, z, rad) returns [x, z], a ball at that height pushed out of the walls.
+   Ragdoll.create(recipe, seed) → r. Ragdoll.start(r, w, floorY, trip) takes a Stride walker's
+   pose and momentum; trip > 0 trips him where he stands (the feet stop, the body goes on
+   over them, about trip m/s more at the head). Ragdoll.step(r, dt, world) moves it;
+   world.ground(x, y, z, out) writes the floor under (x, z) below height y into out[0] and the
+   ceiling into out[1]; world.push(x, y, z, rad) returns [x, z], a ball at that height pushed
+   out of the walls.
    r.state: 'fall', 'lie' (stunned), 'rise', then 'up' (r.ax, r.az, r.ayaw, r.floor: where and
    which way he stands; Stride.reset(w, r.ax, r.az, r.ayaw) takes over); back to 'fall' if the
    floor goes from under him while he lies or gets up. r.way: how he gets
@@ -186,14 +188,27 @@
     out[o + 6] = rz; out[o + 7] = uz; out[o + 8] = fz;
   }
 
-  // Takes over a walker: its joints in the world, moving as its body was.
-  function start(r, w, floorY) {
+  // Takes over a walker: its joints in the world, moving as its body was. Tripped, the feet
+  // stop and the body tips on over them: mostly the way he was going, now and then off to
+  // one side or back, never at the same angle or speed twice.
+  function start(r, w, floorY, trip = 0) {
     const P = w.pose.pos, c = Math.cos(w.yaw), s = Math.sin(w.yaw);
+    let tx = 0, tz = 0, top = 0;
+    if (trip > 0) {
+      let dx = w.vx, dz = w.vz;
+      const sp = Math.hypot(dx, dz);
+      if (sp < 0.2) { dx = s; dz = c; } else { dx /= sp; dz /= sp; }
+      const u = rand(r), a = (u < 0.55 ? 0 : u < 0.85 ? (rand(r) < 0.5 ? 0.5 : -0.5) * PI : PI) + (rand(r) - 0.5) * 0.8;
+      const ca = Math.cos(a), sa = Math.sin(a), v = trip * (1 + rand(r));
+      tx = (dx * ca + dz * sa) * v; tz = (dz * ca - dx * sa) * v;
+      top = P[HEA * 3 + 1];
+    }
     for (let j = 0; j < N; j++) {
       const lx = P[j * 3], ly = P[j * 3 + 1], lz = P[j * 3 + 2];
       const x = w.x + lx * c + lz * s, z = w.z - lx * s + lz * c, y = floorY + ly;
+      const k = top ? clamp(ly / top, 0, 1) : 1;
       r.P[j * 3] = x; r.P[j * 3 + 1] = y; r.P[j * 3 + 2] = z;
-      r.Q[j * 3] = x - w.vx * H; r.Q[j * 3 + 1] = y; r.Q[j * 3 + 2] = z - w.vz * H;
+      r.Q[j * 3] = x - (w.vx + tx) * k * H; r.Q[j * 3 + 1] = y; r.Q[j * 3 + 2] = z - (w.vz + tz) * k * H;
     }
     r.state = 'fall'; r.t = 0; r.still = 0; r.tFall = 0; r.impact = 0; r.gy = floorY; r.air = 0;
     r.wait = 1 + 1.5 * rand(r);
@@ -231,6 +246,11 @@
       hang(r, Lg[2], Lg[1], Lg[1]); turn(r, Lg[2], Lg[1], 0, kp[g + 3], 0);
       hang(r, Lg[3], Lg[2], Lg[2]);
     }
+    // However this rise's spread of the keys came out, the pose rests on the floor: never held
+    // up clear of it (a body that touches nothing has lost its floor and goes limp).
+    let lift = Infinity;
+    for (let j = 0; j < N; j++) lift = Math.min(lift, T[j * 3 + 1] - RAD[j] - r.floor);
+    if (lift > 0) for (let j = 0; j < N; j++) T[j * 3 + 1] -= lift;
     // The last stretch ends on the walker's own standing pose (r.stand), so he walks off
     // from exactly where getting up left him.
     if (r.stand && r.ki === r.nk - 1) {

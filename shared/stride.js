@@ -16,7 +16,10 @@
    out of the walls, returning [x, z], for walls a point test cannot find). The body keeps
    w.side clear of walls and the arms give way near them. After a step w.x, w.z and w.yawDeg
    place the root and w.pose holds body-local joint positions and rotations for
-   Figure.place(recipe, w.x, floorY, w.z, w.yawDeg, out, w.pose). */
+   Figure.place(recipe, w.x, floorY, w.z, w.yawDeg, out, w.pose). Stride.drift(w, lo, hi)
+   lets T wander between lo and hi on two waves (reset() keeps it going). Very drunk, a
+   stumble now and then takes him down: w.fallNow is 1 after that step, and the caller lets
+   him fall (shared/ragdoll.js). */
 (function () {
   'use strict';
 
@@ -103,7 +106,9 @@
       pelY: rest[PEL * 3 + 1], lf: 0, lr: 0, drop: 0, twist: 0,
       arm: [0, 0], armV: [0, 0], flail: [0, 0], flailW: [1, 1], guard: [1, 1], stumbleT: 0,
       hp: 0, hpv: 0, hr: 0, hrv: 0, look: 0, lookT: 0, lookNext: 0, avx: 0, avz: 0,
-      steps: 0, stumbles: 0, footfall: 0, stumbleNow: 0, turn: 0, over: 0, inp: null,
+      steps: 0, stumbles: 0, footfall: 0, stumbleNow: 0, fallNow: 0, turn: 0, over: 0, inp: null, heat: null,
+      // Falls and drift draw from their own stream, so the walk itself is the seed's walk.
+      fs: { rs: (((seed >>> 0) ^ 0x5bd1e995) >>> 0) || 0x9e3779b9 },
       pose: { names: NAMES, pos: new Float64Array(NAMES.length * 3), rot: new Float64Array(NAMES.length * 9) },
       m: new Float64Array(9 * 8), fz: new Float64Array(2),
     };
@@ -121,6 +126,33 @@
 
   // Temperature spreads, set at the sober (0.15) and drunk (0.85) ends of docs/PEOPLE.md's table.
   const byT = (w, sober, drunk) => Math.max(0, sober + (drunk - sober) * (w.T - 0.15) / 0.7);
+
+  // Drunk, but not evenly: T wanders between lo and hi as two waves, a slow one that rises
+  // and falls over 2 to 4 minutes and a quick one over 20 to 50 s. Each half-wave draws its
+  // own length and height as it crosses the middle, so T never jumps and never repeats.
+  function drift(w, lo, hi) {
+    const f = w.fs;
+    w.heat = { mid: (lo + hi) / 2, half: (hi - lo) / 2, ph: [rand(f) * TAU, rand(f) * TAU], amp: [0, 0], per: [0, 0] };
+    wave(w, 0); wave(w, 1);
+    heat(w, 0);
+  }
+  function wave(w, k) {
+    const h = w.heat, f = w.fs;
+    h.per[k] = k ? 20 + 30 * rand(f) : 120 + 120 * rand(f);
+    h.amp[k] = h.half * (k ? 0.1 + 0.15 * rand(f) : 0.5 + 0.25 * rand(f));
+  }
+  function heat(w, dt) {
+    const h = w.heat;
+    let T = h.mid;
+    for (let k = 0; k < 2; k++) {
+      const was = Math.floor(h.ph[k] / PI);
+      h.ph[k] += dt * TAU / h.per[k];
+      if (h.ph[k] >= TAU) h.ph[k] -= TAU;
+      if (Math.floor(h.ph[k] / PI) !== was) wave(w, k);
+      T += h.amp[k] * Math.sin(h.ph[k]);
+    }
+    w.T = clamp(T, 0, 1);
+  }
 
   function reset(w, x, z, heading) {
     w.t = 0; w.x = x; w.z = z; w.vx = 0; w.vz = 0; w.yaw = heading;
@@ -274,6 +306,10 @@
       other.scuff = 0.3;
       w.stumbleT = 0.7; w.stumbles++; w.stumbleNow = 1;
       w.flailW[0] = 0.5 + rand(w); w.flailW[1] = 0.5 + rand(w);
+      // And very drunk, now and then he does not catch it: more often the hotter he is, and
+      // running; never in his first few steps (just up off the floor, he goes carefully).
+      const k = (w.T - 0.6) / 0.25;
+      if (k > 0 && w.steps > 6 && rand(w.fs) < 0.035 * Math.pow(k, 1.6) * (1 + w.run)) w.fallNow = 1;
     }
   }
 
@@ -375,7 +411,8 @@
   }
 
   function step(w, dt, inp) {
-    w.footfall = 0; w.stumbleNow = 0; w.inp = inp;
+    w.footfall = 0; w.stumbleNow = 0; w.fallNow = 0; w.inp = inp;
+    if (w.heat) heat(w, dt);
     const n = Math.max(1, Math.ceil(dt / 0.005)), h = dt / n;
     for (let i = 0; i < n; i++) sub(w, h, inp);
     pose(w, dt);
@@ -578,7 +615,7 @@
     return true;
   }
 
-  const Stride = { NAMES, create, reset, step, pose };
+  const Stride = { NAMES, create, reset, step, pose, drift };
   if (typeof window !== 'undefined') window.Stride = Stride;
   if (typeof module !== 'undefined') module.exports = Stride;
 })();

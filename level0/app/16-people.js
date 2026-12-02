@@ -9,7 +9,9 @@
    "Take me to the Sleeper" (Settings) calls him if he is away and puts you a few metres from him.
    If the floor drops away under him (a hole, a pit, a shaft) he falls limp (shared/ragdoll.js)
    onto whatever is below, with a thud, lies there a moment and gets up the way he landed,
-   then walks on from there. A shaft with no bottom in sight takes him for good.
+   then walks on from there. A shaft with no bottom in sight takes him for good. How drunk he
+   is drifts up and down while he is out (Stride.drift), and at his drunkest a stumble now and
+   then trips him flat on his own floor, the same fall.
 
    Seen means drawn: the renderer counts his pixels (L.figureSeen), so a pillar or a wall in
    the way hides him as it hides the picture. While he is on screen the loop keeps running
@@ -39,10 +41,35 @@
     let p = null, lastT = 0, timer = 0, manual = false;
     let rag = null;                     // his limp body, made once (shared/ragdoll.js)
     const body = {};
+    // A ball of radius r at height y pushed out of the solid cells around it, as [x, z] (cq).
+    const cq = [0, 0];
+    function cellPush(x, z, r, y) {
+      for (let it = 0; it < 2; it++) {
+        let moved = false;
+        const cx = Math.floor(x), cz = Math.floor(z);
+        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+          if (!L.isSolid(i, j, y)) continue;
+          const px = x < i ? i : x > i + 1 ? i + 1 : x, pz = z < j ? j : z > j + 1 ? j + 1 : z;
+          const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
+          if (d >= r) continue;
+          if (d > 1e-9) { x += dx / d * (r - d); z += dz / d * (r - d); }
+          else {
+            const l = x - i, rr = i + 1 - x, t = z - j, b = j + 1 - z, m = Math.min(l, rr, t, b);
+            if (m === l) x = i - r; else if (m === rr) x = i + 1 + r; else if (m === t) z = j - r; else z = j + 1 + r;
+          }
+          moved = true;
+        }
+        if (!moved) break;
+      }
+      cq[0] = x; cq[1] = z;
+      return cq;
+    }
+
     // Walls at his level: cells solid on that storey, and the deep maze's 0.45 m wall slabs,
     // which have no cell of their own: a point inside one is within 0.25 of a face, so a
     // circle of 0.25 there is moved (segPush flags only what it could not push clear). And
-    // guardrails, for his body.
+    // guardrails, for his body. His body is pushed out of all three: solid cells too, or a
+    // drunk lurch would carry him into one.
     const wallAt = (x, z, feet) => {
       if (L.isSolid(x, z, feet)) return true;
       const q = L.segPush(x, z, 0.25, feet, 1.75, 0.35);
@@ -51,7 +78,8 @@
     const inp = { speed: 0.9, run: 0, goal: NaN,
       solid: (x, z) => wallAt(x, z, p.feet),
       push: (x, z, r) => {
-        const q = L.segPush(x, z, r, p.feet, 1.75, 0.35);
+        const c = cellPush(x, z, r, p.feet);
+        const q = L.segPush(c[0], c[1], r, p.feet, 1.75, 0.35);
         return L.propPush(q[0], q[1], r, p.feet + 0.05, p.feet + 1.75);
       } };
 
@@ -75,24 +103,8 @@
         out[1] = s.solid || s.ceilY <= y ? Infinity : s.ceilY;
       },
       push(x, y, z, r) {
-        for (let it = 0; it < 2; it++) {
-          let moved = false;
-          const cx = Math.floor(x), cz = Math.floor(z);
-          for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
-            if (!L.isSolid(i, j, y)) continue;
-            const px = x < i ? i : x > i + 1 ? i + 1 : x, pz = z < j ? j : z > j + 1 ? j + 1 : z;
-            const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
-            if (d >= r) continue;
-            if (d > 1e-9) { x += dx / d * (r - d); z += dz / d * (r - d); }
-            else {
-              const l = x - i, rr = i + 1 - x, t = z - j, b = j + 1 - z, m = Math.min(l, rr, t, b);
-              if (m === l) x = i - r; else if (m === rr) x = i + 1 + r; else if (m === t) z = j - r; else z = j + 1 + r;
-            }
-            moved = true;
-          }
-          if (!moved) break;
-        }
-        const q = L.segPush(x, z, r, y - r, 2 * r, 0.05);
+        const c = cellPush(x, z, r, y);
+        const q = L.segPush(c[0], c[1], r, y - r, 2 * r, 0.05);
         return L.propPush(q[0], q[1], r, y - r, y + r);
       },
     };
@@ -120,6 +132,7 @@
       }
       if (Number.isNaN(x)) return false;
       const w = window.Stride.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0, 0.85);
+      window.Stride.drift(w, 0.62, 1.0);
       if (!rag && window.Ragdoll) {
         // He gets up into the walker's own standing pose, so the walk picks up without a jump.
         const sw = window.Stride.create(window.Figure.SLEEPER, 1, 0.85);
@@ -244,14 +257,11 @@
       // The building closed over him: he is not there any more. The floor went from under
       // him: he falls.
       if (sup.solid) { leave('wall'); return; }
-      if (sup.floorY < p.feet - 0.5 && rag) {
-        window.Ragdoll.start(rag, w, p.feet);
-        p.down = true; p.thudT = 0; p.unseen = 0;
-        show();
-        return;
-      }
+      if (sup.floorY < p.feet - 0.5 && rag) { fall(0); return; }
       if (Math.abs(sup.floorY - p.feet) > 0.5) { leave('drop'); return; }
       p.feet = sup.floorY;
+      // A stumble he did not catch: down on his own floor.
+      if (w.fallNow && rag) { fall(1); return; }
       show();
       p.near = inView(w.x, w.z, p.feet + 1.3);
       if (p.seen || p.near) p.unseen = 0; else p.unseen += dt;
@@ -261,6 +271,13 @@
         if (Math.abs(p.feet - (r.ey - r.eyeH)) > 2) { leave('storey'); return; }
       }
       if (w.footfall) footfall(d, w.x, w.z, p.feet, w.stumbleNow ? 1.6 : 1);
+    }
+
+    // Limp from here: the floor went from under him (trip 0), or he tripped (trip 1).
+    function fall(trip) {
+      window.Ragdoll.start(rag, p.w, p.feet, trip);
+      p.down = true; p.thudT = 0; p.unseen = 0;
+      show();
     }
 
     // How many of his pixels the frames since the last look drew (none drawn: no news).
@@ -311,7 +328,7 @@
     //   { at: [x, z, yaw] }    put him down there, heading yaw degrees
     //   { manual, tick, dt }   manual stops real time; tick steps him n frames of dt seconds
     //   { clear: true }        take him away
-    // Returns { x, z, feet, yaw, seen, near, age, steps } while he is out (seen: the frames
+    // Returns { x, z, feet, yaw, seen, near, age, steps, down, T } while he is out (seen: the frames
     // drawn since the last call showed him), else { left } (why he went).
     function peopleTool(o = {}) {
       if (o.on !== undefined) { on = !!o.on; if (!on) clearPeople(); }
@@ -326,7 +343,7 @@
       if (!p) { requestFrame(); return { left }; }
       requestFrame();
       const a = locate();
-      return { x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps, down: p.down ? rag.state : '' };
+      return { x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps, down: p.down ? rag.state : '', T: p.w.T };
     }
 
     // Where he is, for the sketch map's tracker (14-sketch.js); null while he is away. Down,

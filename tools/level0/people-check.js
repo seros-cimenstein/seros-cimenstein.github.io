@@ -362,5 +362,101 @@ const LIMB = (() => {
   check('floor drops under him lying and rising: falls again, up on the floor below', ok === 6 && refell === 12, `${ok} of 6 up on the floor below, ${refell} of 12 falls again`);
 }
 
+// How drunk he is drifts (Stride.drift): between its bounds, over most of them, smoothly, and
+// differently for each seed.
+{
+  let lo = 1, hi = 0, rate = 0, apart = 0;
+  const runs = [];
+  for (let seed = 1; seed <= 8; seed++) {
+    const w = Stride.create(Figure.SLEEPER, seed, 0.85);
+    Stride.drift(w, 0.62, 1.0);
+    Stride.reset(w, 0, 0, 0);
+    const inp = { speed: 0.9, run: 0, goal: NaN, solid: null }, Ts = [];
+    let was = w.T;
+    for (let t = 0; t < 600; t += DT) {
+      Stride.step(w, DT, inp);
+      lo = Math.min(lo, w.T); hi = Math.max(hi, w.T);
+      rate = Math.max(rate, Math.abs(w.T - was) / DT); was = w.T;
+      Ts.push(w.T);
+    }
+    runs.push(Ts);
+  }
+  for (let i = 0; i < runs[0].length; i++) apart = Math.max(apart, Math.abs(runs[0][i] - runs[1][i]));
+  check('drift: T stays between 0.62 and 1.0 and spans most of it', lo >= 0.62 && hi <= 1.0 && lo < 0.68 && hi > 0.94, `${fmt(lo)} to ${fmt(hi)} over 8 × 10 min`);
+  check('drift: T never jumps (≤ 0.03 a second)', rate <= 0.03, `${fmt(rate, 4)} a second`);
+  check('drift: another seed drifts differently', apart > 0.1, `max apart ${fmt(apart)}`);
+}
+
+// Very drunk, a stumble now and then takes him down: never sober, rarely at the low end,
+// about once every 1 to 4 minutes at 0.85, more often at his drunkest.
+{
+  const rate = (T) => {
+    let falls = 0, time = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = Stride.create(Figure.SLEEPER, seed, T);
+      Stride.reset(w, 0, 0, 0);
+      const inp = { speed: 0.9, run: 0, goal: NaN, solid: null };
+      for (let t = 0; t < 300; t += DT) { Stride.step(w, DT, inp); falls += w.fallNow; time += DT; }
+    }
+    return falls / time * 60;
+  };
+  const r15 = rate(0.15), r62 = rate(0.62), r85 = rate(0.85), r100 = rate(1.0);
+  check('falls on his own: never sober, rarely at T 0.62', r15 === 0 && r62 < 0.1, `${fmt(r15, 2)} and ${fmt(r62, 2)} a minute`);
+  check('falls on his own: now and then at T 0.85 (every 1 to 4 min)', r85 >= 0.25 && r85 <= 1, `${fmt(r85, 2)} a minute`);
+  check('falls on his own: more often at T 1.0', r100 > r85 * 1.5, `${fmt(r100, 2)} a minute`);
+}
+
+// Tripped on his own floor, out in the open and beside a wall (the plane x = 0.6): down, up
+// and on, no joint through the floor or the wall, limbs out of each other, and more than one
+// way down.
+{
+  const WALL = 0.6;
+  const sw = Stride.create(Figure.SLEEPER, 1, 0.85);
+  Stride.reset(sw, 0, 0, 0);
+  const stand = sw.pose.pos.slice();
+  for (const walled of [false, true]) {
+    const ragWorld = {
+      ground(x, y, z, out) { out[0] = 0; out[1] = 2.6; },
+      push(x, y, z, r) { return [walled ? Math.min(x, WALL - r) : x, z]; },
+    };
+    const push = (x, z, r) => [Math.min(x, WALL - r), z];
+    const ways = new Set(), limb = [0, 0], body = {};
+    let notUp = 0, worstT = 0, under = 0, through = -1, walked = Infinity;
+    for (let seed = 1; seed <= 12; seed++) {
+      const w = Stride.create(Figure.SLEEPER, seed, 0.95);
+      Stride.reset(w, 0, 0, 0);
+      // Beside the wall he drifts over against it first.
+      const inp = { speed: 0.9, run: 0, goal: walled ? 0.5 : 0, solid: null, push: walled ? push : null };
+      for (let t = 0; t < 3; t += DT) Stride.step(w, DT, inp);
+      const r = Ragdoll.create(Figure.SLEEPER, seed, stand);
+      Ragdoll.start(r, w, 0, 1);
+      let t = 0;
+      for (; r.state !== 'up' && t < 15; t += DT) {
+        Ragdoll.step(r, DT, ragWorld);
+        LIMB(Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose).prims, limb);
+        for (let j = 0; j < 21; j++) {
+          under = Math.min(under, r.P[j * 3 + 1]);
+          if (walled) through = Math.max(through, r.P[j * 3] - WALL);
+        }
+      }
+      if (r.state !== 'up') { notUp++; continue; }
+      worstT = Math.max(worstT, t);
+      ways.add(r.way);
+      Stride.reset(w, r.ax, r.az, r.ayaw);
+      const s0 = w.steps;
+      inp.goal = Math.PI;
+      for (let k = 0; k < 120; k++) Stride.step(w, DT, inp);
+      walked = Math.min(walked, w.steps - s0);
+    }
+    const tag = walled ? 'tripped beside a wall' : 'tripped in the open';
+    check(`${tag}: all 12 go down and get up within 15 s`, notUp === 0, `${notUp} not up, slowest ${fmt(worstT, 1)} s`);
+    check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
+    if (walled) check(`${tag}: no joint through the wall`, through <= 0.005, `${fmt(through * 100, 1)} cm past its face`);
+    check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
+    check(`${tag}: goes down more than one way`, ways.size >= 2, [...ways].join(', '));
+    check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
+  }
+}
+
 console.log(fails ? `PEOPLE FAIL: ${fails} of ${passes + fails} checks` : `PEOPLE ok: ${passes} checks`);
 process.exit(fails ? 1 : 0);
