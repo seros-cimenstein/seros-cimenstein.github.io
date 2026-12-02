@@ -182,13 +182,14 @@ The ways up and down are marked as an architect marks them. A stair gets a line 
 | Sketch map (`level0-sketch`) | on · off | same as **P** |
 | Show the whole map (`level0-wholemap`) | off · on | the sketch map inks every settled chunk in reach, not only what you have seen |
 | Sleeper on the map (`level0-sleepermap`) | off · on | the Sleeper is a blue dot with a heading tick on the sketch map while he is out on your storey, seen or not; off the sheet, a hollow dot on its edge points to him. Turning it on also shows the sketch map |
+| Take me to the Sleeper (button) | — | calls the Sleeper now if he is away (anywhere in roam, ignoring his timer and the core-rooms rule; turns People in the halls on if it was off), then puts you 5–7 m from him on his floor, facing him with a clear line of sight, and closes the HUD |
 | Noclip | on · off | same as **N**; not kept |
 | Look speed (`level0-look`), Invert (`level0-invert`) | 0.4–2.5× · on/off | touch drag, mouse and tilt |
 | Tilt phone to look | on · off | gyroscope look (phones only); not kept, since iOS asks every visit |
 | Vibration (`level0-haptics`) | on · off | short buzzes on jump, crouch, hard landings, auto-run (phones that vibrate) |
 | Plain rooms (`level0-plain`) | on · off | on: a room once seen keeps its plan; off: unseen rooms may change (see Plain rooms) |
 
-**Noclip** (**N**) flies along the view at 3.5 m/s (9 with Shift), Space up and C down, through walls and slabs but never below storey 0's floor. Turning it off drops the body where it is, pushed out of any wall.
+**Noclip** (**N**) flies along the view at 3.5 m/s (9 with Shift), Space up and C down, through walls and slabs, up or down without limit: the storeys below the ground floor (-1, -2, ...) are as real as those above. Turning it off drops the body where it is, pushed out of any wall.
 
 ### People
 

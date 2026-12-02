@@ -231,8 +231,8 @@
       const f = bodyIn.f, s = bodyIn.s, u = (held.has('Space') ? 1 : 0) - (held.has('KeyC') ? 1 : 0);
       r.x += (Math.sin(yr) * cp * f + Math.cos(yr) * s) * sp;
       r.z += (Math.cos(yr) * cp * f - Math.sin(yr) * s) * sp;
-      // Feet never below the ground storey's floor level: the building has no storey under it.
-      r.ey = Math.max(r.eyeH, r.ey + (Math.sin(pr) * f + u) * sp);
+      // No floor stops it: storeys run on below the ground floor (-1, -2, ...) as they do above.
+      r.ey += (Math.sin(pr) * f + u) * sp;
     }
 
     // Moving until the body has settled too: the nod after a stop and a landing play out, and
@@ -789,7 +789,7 @@
 
     Object.assign(S, {
       held, syncField, syncFlicker, stopFlicker, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam,
-      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo, setVhs, setNoclip, aim, buzz,
+      keyStep, turn, startRoam, buildGrain, exitRoam, roamTo, setVhs, setNoclip, setRoamHud, aim, buzz,
     });
     return function link() {
       ({ toggleCrumbs, toggleSketch, syncSettings, showSketch, syncPhone } = S);

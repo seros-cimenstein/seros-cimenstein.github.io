@@ -6,6 +6,7 @@
    through the walls. He leaves when he is far and unseen, when he has been out a while and
    nobody is looking, or when the building re-collapses under him. Never in the tour; never
    under ?bench unless a tool asks (__l0.people). Setting: "People in the halls", on by default.
+   "Take me to the Sleeper" (Settings) calls him if he is away and puts you a few metres from him.
 
    Seen means drawn: the renderer counts his pixels (L.figureSeen), so a pillar or a wall in
    the way hides him as it hides the picture. While he is on screen the loop keeps running
@@ -244,7 +245,28 @@
       return at;
     }
 
-    Object.assign(S, { stepPeople, peopleBusy, clearPeople, peopleOn: () => on, setPeople, peopleTool, sleeperAt });
+    // "Take me to the Sleeper" (Settings): if he is away he comes now (his timer and the
+    // core-rooms rule waived, People in the halls turned on), then you are put 5 to 7 m from
+    // him on his floor, facing him with nothing in between. False if no spot was found.
+    function meetSleeper() {
+      if (!state.roam || !window.Stride || !window.Figure) return false;
+      if (!on) setPeople(true);
+      for (let n = 0; n < 4 && !p; n++) spawn(true);
+      if (!p) return false;
+      const w = p.w;
+      for (let n = 0; n < 120; n++) {
+        const a = Math.random() * TAU, d = roll(5, 7);
+        const x = w.x + Math.sin(a) * d, z = w.z + Math.cos(a) * d;
+        if (!open(x, z, p.feet) || !L.visible(x, z, w.x, w.z)) continue;
+        S.roamTo(x, z, Math.atan2(w.x - x, w.z - z) * R2D, 0, p.feet);
+        p.age = 0; p.unseen = 0;
+        pickGoal();
+        return true;
+      }
+      return false;
+    }
+
+    Object.assign(S, { stepPeople, peopleBusy, clearPeople, peopleOn: () => on, setPeople, peopleTool, sleeperAt, meetSleeper });
     return function link() { ({ requestFrame, syncSettings } = S); };
   }
   (win.WorldParts || (win.WorldParts = {}))['16-people'] = install;

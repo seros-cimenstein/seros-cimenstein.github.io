@@ -106,6 +106,12 @@
       syncSettings();
     });
     f.sweep.addEventListener('click', () => { clearTrail(); canvas.focus({ preventScroll: true }); });
+    // Take me to the Sleeper: there and facing him, with the HUD out of the way.
+    f.meet.addEventListener('click', () => {
+      if (S.meetSleeper()) { $('hud-settings').open = false; S.setRoamHud(false); }
+      else S.notice('No room for him here. Walk on a little and try again.');
+      canvas.focus({ preventScroll: true });
+    });
     // Opening the sheet always shows the current values.
     $('hud-settings').addEventListener('toggle', syncSettings);
 
