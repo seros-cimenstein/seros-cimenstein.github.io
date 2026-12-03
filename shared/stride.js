@@ -33,6 +33,33 @@
   const LEG = [[13, 14, 15, 16], [17, 18, 19, 20]]; // hip, knee, ankle, ball of the foot
   const SGN = [1, -1];
   const HEEL = 0.06; // support point: this far behind the ball of the foot
+  // Legs out of each other. A landing ankle keeps STEP_GAP on its own side of the planted one
+  // when the feet land side by side, and may land CROSS_SLOPE across per metre fore or aft of it
+  // (never past CROSS_MAX); a crossover is carried at most CARRY past it, and a catch lands
+  // CATCH_W out. SWING_GAP: what a passing swing ankle keeps beside the planted one within
+  // SWING_NEAR along the body; FOOT_GAP: what a swinging shoe (support point to FOOT_LEN ahead)
+  // keeps from the planted shoe. KNEE_OUT: how much further the knees point out as the feet close
+  // in across the body; KNEE_ORDER: how far the feet must cross before the knees may too.
+  const STEP_GAP = 0.13, CROSS_SLOPE = 0.47, CROSS_MAX = 0.3, CARRY = 0.45, CATCH_W = 0.25;
+  const SWING_GAP = 0.2, SWING_NEAR = 0.32, FOOT_LEN = 0.11, FOOT_GAP = 0.11;
+  const KNEE_OUT = 0.9, KNEE_ORDER = 0.15;
+  const gapAt = (along) => STEP_GAP - CROSS_SLOPE * along;
+  // Distance between two floor segments (a-b, c-d), clamped to their ends.
+  function seg2(ax, az, bx, bz, cx, cz, dx, dz) {
+    const ux = bx - ax, uz = bz - az, vx = dx - cx, vz = dz - cz, wx = ax - cx, wz = az - cz;
+    const A = ux * ux + uz * uz, B = ux * vx + uz * vz, C = vx * vx + vz * vz, D = ux * wx + uz * wz, E = vx * wx + vz * wz;
+    const den = A * C - B * B;
+    let s = den > 1e-12 ? clamp((B * E - C * D) / den, 0, 1) : 0, t = (B * s + E) / C;
+    if (t < 0) { t = 0; s = clamp(-D / A, 0, 1); } else if (t > 1) { t = 1; s = clamp((B - D) / A, 0, 1); }
+    return Math.hypot(wx + ux * s - vx * t, wz + uz * s - vz * t);
+  }
+  // Safety-net capsules: thigh, shin and foot per leg (radii include fur and smooth-union
+  // bulk), which knee each segment may move (-1: none), and the opposite-leg pairs tested.
+  const LEG_SEG = [[13, 14], [14, 15], [17, 18], [18, 19], [15, 16], [19, 20]];
+  const LEG_SEG_R = [0.098, 0.084, 0.098, 0.084, 0.084, 0.084];
+  const LEG_SEG_KNEE = [14, 14, 18, 18, -1, -1];
+  const LEG_PAIRS = [[0, 2], [0, 3], [0, 5], [1, 2], [1, 3], [1, 5], [4, 2], [4, 3]];
+  const CL = new Float64Array(3);
 
   // xorshift32 over w.rs, as in gait.js; roughly normal draws from three uniforms.
   function rand(w) {
@@ -123,6 +150,23 @@
       recovery: { t: 0, pos: new Float64Array(NAMES.length * 3), rot: new Float64Array(NAMES.length * 9) },
       jointV: new Float64Array(NAMES.length * 3), prev: new Float64Array(NAMES.length * 3),
     });
+    // Opposite-leg plush capsules for the knee safety net, each pair's clearance capped by the
+    // standing skeleton so a rest pose is never pushed open.
+    w.legPairs = null;
+    if (recipe.kind === 'sleeper') {
+      const pairs = [];
+      for (const [i, k] of LEG_PAIRS) {
+        const a = LEG_SEG[i], b = LEG_SEG[k];
+        segClosest(rest, a[0], a[1], b[0], b[1], CL);
+        pairs.push(a[0], a[1], b[0], b[1], Math.min(LEG_SEG_R[i] + LEG_SEG_R[k], CL[2]), LEG_SEG_KNEE[i], LEG_SEG_KNEE[k]);
+      }
+      w.legPairs = new Float64Array(pairs);
+    }
+    w.oppHipMin = new Float64Array(2);
+    for (let s = 0; s < 2; s++) {
+      const k = LEG[s][1] * 3, h = LEG[1 - s][0] * 3;
+      w.oppHipMin[s] = 0.9 * Math.hypot(rest[k] - rest[h], rest[k + 1] - rest[h + 1], rest[k + 2] - rest[h + 2]);
+    }
     return w;
   }
 
@@ -235,6 +279,23 @@
     const fx = Math.sin(n.th), fz = Math.cos(n.th), rx = fz, rz = -fx;
     const a = n.L * Ts / n.T / (e2 - 1), b = SGN[side] * n.W / (e2 + 1);
     let tx = tdx - a * fx + b * rx + w.etaX, tz = tdz - a * fz + b * rz + w.etaZ;
+    // Light floor: side by side, the landing ankle keeps STEP_GAP on its own side of the planted
+    // one; the further fore or aft it lands, the further across it may go (a drunk crossover, legs
+    // passing in depth). One that would land too far across for where it lands is carried on
+    // past the planted foot, as a real crossover goes in front. Only one past CROSS_MAX is moved
+    // out sideways: a sideways shove feeds the body's sway and every later step comes out wider.
+    {
+      const st = w.feet[w.stance], own = SGN[side], cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
+      const along = (tx - st.x) * sy + (tz - st.z) * cy, lat = own * ((tx - st.x) * cy - (tz - st.z) * sy);
+      if (lat < gapAt(Math.abs(along))) {
+        const reachTo = Math.min(CARRY, (STEP_GAP - lat) / CROSS_SLOPE);
+        const move = (along < -0.02 ? -reachTo : reachTo) - along;
+        tx += move * sy; tz += move * cy;
+      }
+      // A catch is thrown out wide: the tripped walker lands it at least CATCH_W on its own side.
+      const out = w.balance === 'trip' ? Math.max(0, CATCH_W - lat) : Math.max(0, -CROSS_MAX - lat);
+      tx += out * own * cy; tz -= out * own * sy;
+    }
     const hx = cx + Math.cos(w.yaw) * SGN[side] * w.hipHalf, hz = cz - Math.sin(w.yaw) * SGN[side] * w.hipHalf;
     const dx = tx - hx, dz = tz - hz, d = Math.hypot(dx, dz), reach = legReach(w);
     w.over = d > reach ? d - reach : 0;
@@ -370,6 +431,20 @@
       const u = clamp((w.t - fo.lt) / Math.max(1e-3, w.stepStart + T - fo.lt), 0, 1), s = smooth(u);
       fo.x = fo.lx + (fo.tx - fo.lx) * s; fo.z = fo.lz + (fo.tz - fo.lz) * s;
       fo.yaw = fo.lyaw + wrapPi(fo.tyaw - fo.lyaw) * s;
+      // The swing goes round the planted leg: where the straight path passes the planted
+      // ankle closer than SWING_GAP on the swing's own side, it bows out; and a turning shoe
+      // that would brush the planted one is eased out too. Both ends of the swing stay put.
+      {
+        const own = SGN[1 - w.stance], brx = Math.cos(w.yaw), brz = -Math.sin(w.yaw);
+        const dx = fo.x - fs.x, dz = fo.z - fs.z;
+        const lat = own * (dx * brx + dz * brz), along = dx * Math.sin(w.yaw) + dz * Math.cos(w.yaw);
+        const near = 1 - smooth(Math.abs(along) / SWING_NEAR);
+        let bow = Math.max(0, SWING_GAP - lat) * Math.min(1, 3 * near * Math.sin(PI * u));
+        const shoe = seg2(fo.x, fo.z, fo.x + Math.sin(fo.yaw) * FOOT_LEN, fo.z + Math.cos(fo.yaw) * FOOT_LEN,
+          fs.x, fs.z, fs.x + Math.sin(fs.yaw) * FOOT_LEN, fs.z + Math.cos(fs.yaw) * FOOT_LEN);
+        bow += Math.max(0, FOOT_GAP - shoe) * Math.min(1, 3 * Math.sin(PI * u));
+        if (bow > 0) { fo.x += bow * own * brx; fo.z += bow * own * brz; }
+      }
       fo.h = lerp(0.06, 0.15, w.run) * w.cur.lift * fo.scuff * Math.pow(Math.sin(PI * u), 0.8);
       fo.pitch = u < 0.8 ? lerp(fo.lpitch, -0.2, smooth(u / 0.8)) : lerp(-0.2, 0, (u - 0.8) / 0.2);
     }
@@ -604,7 +679,13 @@
       }
     }
 
-    // Legs: two-bone IK from the hip to the ankle, the knee toward the foot's heading.
+    // Legs: two-bone IK from the hip to the ankle, the knee toward the foot's heading. As the
+    // feet close in across the body from his standing width (and less so the further apart fore
+    // and aft), both knees point further out, as a drunk's do, so the thighs bow apart.
+    const f0 = w.feet[0], f1 = w.feet[1], sep0 = 2 * w.hipHalf, cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
+    const sepX = (f0.x - f1.x) * cy - (f0.z - f1.z) * sy, sepZ = (f0.x - f1.x) * sy + (f0.z - f1.z) * cy;
+    const inward = smooth((sep0 - sepX) / sep0) * (1 - smooth(Math.abs(sepZ) / 0.5));
+    const splay = 0.15 + KNEE_OUT * inward;
     for (let s = 0; s < 2; s++) {
       const hip = LEG[s][0], kn = LEG[s][1], an = LEG[s][2];
       R.copyWithin(hip * 9, PEL * 9, PEL * 9 + 9);
@@ -620,7 +701,7 @@
       }
       const ux = dx / d, uy = dy / d, uz = dz / d;
       const fyl = wrapPi(w.feet[s].yaw - w.yaw);
-      let px = Math.sin(fyl) + SGN[s] * 0.15, py = 0, pz = Math.cos(fyl);
+      let px = Math.sin(fyl) + SGN[s] * splay, py = 0, pz = Math.cos(fyl);
       const pu = px * ux + py * uy + pz * uz;
       px -= pu * ux; py -= pu * uy; pz -= pu * uz;
       const pl = Math.hypot(px, py, pz) || 1;
@@ -628,9 +709,118 @@
       P[kn * 3] = P[hip * 3] + ux * a + px / pl * hh;
       P[kn * 3 + 1] = P[hip * 3 + 1] + uy * a + py / pl * hh;
       P[kn * 3 + 2] = P[hip * 3 + 2] + uz * a + pz / pl * hh;
-      legBone(w, hip, kn, fyl);
-      legBone(w, kn, an, fyl);
     }
+    // Safety net: whatever still sinks one leg's plush into the other moves only the knees, so
+    // hips, footfalls and bone lengths stay exactly where the walk put them.
+    legClear(w);
+    for (let s = 0; s < 2; s++) {
+      const fyl = wrapPi(w.feet[s].yaw - w.yaw);
+      legBone(w, LEG[s][0], LEG[s][1], fyl);
+      legBone(w, LEG[s][1], LEG[s][2], fyl);
+    }
+  }
+
+  // Closest points on two segments; out = [s, t, distance]. No allocation per pose.
+  function segClosest(P, ia, ib, ic, id, out) {
+    const a = ia * 3, b = ib * 3, c = ic * 3, d = id * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[d] - P[c], vy = P[d + 1] - P[c + 1], vz = P[d + 2] - P[c + 2];
+    const wx = P[a] - P[c], wy = P[a + 1] - P[c + 1], wz = P[a + 2] - P[c + 2];
+    const A = ux * ux + uy * uy + uz * uz, B = ux * vx + uy * vy + uz * vz, C = vx * vx + vy * vy + vz * vz;
+    const D = ux * wx + uy * wy + uz * wz, E = vx * wx + vy * wy + vz * wz;
+    let s = 0, t = 0;
+    if (A <= 1e-12 && C <= 1e-12) { s = 0; t = 0; }
+    else if (A <= 1e-12) t = clamp(E / C, 0, 1);
+    else if (C <= 1e-12) s = clamp(-D / A, 0, 1);
+    else {
+      const den = A * C - B * B;
+      s = den > 1e-12 ? clamp((B * E - C * D) / den, 0, 1) : 0;
+      t = (B * s + E) / C;
+      if (t < 0) { t = 0; s = clamp(-D / A, 0, 1); }
+      else if (t > 1) { t = 1; s = clamp((B - D) / A, 0, 1); }
+    }
+    out[0] = s; out[1] = t;
+    out[2] = Math.hypot(wx + ux * s - vx * t, wy + uy * s - vy * t, wz + uz * s - vz * t);
+  }
+  // Move a knee toward (tx, ty, tz) but keep it on its exact two-bone circle: hip and ankle stay.
+  function projectKnee(w, s, tx, ty, tz) {
+    const P = w.pose.pos, hip = LEG[s][0] * 3, kn = LEG[s][1] * 3, an = LEG[s][2] * 3;
+    let ux = P[an] - P[hip], uy = P[an + 1] - P[hip + 1], uz = P[an + 2] - P[hip + 2];
+    const d = Math.hypot(ux, uy, uz);
+    if (d < 1e-9) return;
+    ux /= d; uy /= d; uz /= d;
+    const L1 = w.L1[s], L2 = w.L2[s];
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), r = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    const cx = P[hip] + ux * a, cy = P[hip + 1] + uy * a, cz = P[hip + 2] + uz * a;
+    let vx = tx - cx, vy = ty - cy, vz = tz - cz;
+    const along = vx * ux + vy * uy + vz * uz;
+    vx -= along * ux; vy -= along * uy; vz -= along * uz;
+    const vl = Math.hypot(vx, vy, vz);
+    if (vl < 1e-9) return;
+    P[kn] = cx + vx / vl * r; P[kn + 1] = cy + vy / vl * r; P[kn + 2] = cz + vz / vl * r;
+  }
+  // A knee stays on its own side of the other hip; crossed thighs would make the capsule
+  // normal point further into the crossing instead of apart.
+  function kneesApart(w) {
+    const P = w.pose.pos;
+    for (let pass = 0; pass < 6; pass++) {
+      let any = false;
+      for (let s = 0; s < 2; s++) {
+        const kn = LEG[s][1] * 3, hip = LEG[1 - s][0] * 3, lo = w.oppHipMin[s];
+        const dx = P[kn] - P[hip], dy = P[kn + 1] - P[hip + 1], dz = P[kn + 2] - P[hip + 2];
+        const d = Math.hypot(dx, dy, dz);
+        if (d >= lo || d < 1e-9) continue;
+        const k = lo / d;
+        projectKnee(w, s, P[hip] + dx * k, P[hip + 1] + dy * k, P[hip + 2] + dz * k);
+        any = true;
+      }
+      if (!any) break;
+    }
+  }
+  const kneeSide = (j) => (j === LEG[0][1] ? 0 : 1);
+  function legClear(w) {
+    const pairs = w.legPairs;
+    if (!pairs) return;
+    const P = w.pose.pos, cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
+    const h0 = LEG[0][0] * 3, a0 = LEG[0][2] * 3, h1 = LEG[1][0] * 3, a1 = LEG[1][2] * 3;
+    const order = (P[h0] + P[a0] - P[h1] - P[a1]) * cy - (P[h0 + 2] + P[a0 + 2] - P[h1 + 2] - P[a1 + 2]) * sy;
+    kneesApart(w);
+    for (let pass = 0; pass < 6; pass++) {
+      let any = false;
+      for (let i = 0; i < pairs.length; i += 7) {
+        const ia = pairs[i], ib = pairs[i + 1], ic = pairs[i + 2], id = pairs[i + 3], lo = pairs[i + 4];
+        const ja = pairs[i + 5], jb = pairs[i + 6];
+        if (ja < 0 && jb < 0) continue;
+        segClosest(P, ia, ib, ic, id, CL);
+        const s = CL[0], t = CL[1], d = CL[2];
+        if (d >= lo || d < 1e-9) continue;
+        const a = ia * 3, b = ib * 3, c = ic * 3, e = id * 3;
+        let nx = (P[a] + (P[b] - P[a]) * s - P[c] - (P[e] - P[c]) * t) / d;
+        const ny = (P[a + 1] + (P[b + 1] - P[a + 1]) * s - P[c + 1] - (P[e + 1] - P[c + 1]) * t) / d;
+        let nz = (P[a + 2] + (P[b + 2] - P[a + 2]) * s - P[c + 2] - (P[e + 2] - P[c + 2]) * t) / d;
+        // Segment a is always leg 0's. Its knee belongs on the side the leg's own line (hip to
+        // ankle) runs past the other's, the rest order unless the feet are crossed past
+        // KNEE_ORDER; a normal pointing across that order would push the knees through each
+        // other, so its sideways part is turned back.
+        const side = nx * cy - nz * sy;
+        if (side * (order + KNEE_ORDER * SGN[0]) < 0) { nx -= 2 * side * cy; nz += 2 * side * sy; }
+        // Each side's share goes to its knee, weighted by how near the contact is to it.
+        const wa = ja < 0 ? 0 : Math.max(0.25, ja === ia ? 1 - s : s);
+        const wb = jb < 0 ? 0 : Math.max(0.25, jb === ic ? 1 - t : t);
+        const push = (lo - d) * 0.5 / (wa * wa + wb * wb);
+        if (ja >= 0) {
+          const oa = ja * 3, ka = push * wa;
+          projectKnee(w, kneeSide(ja), P[oa] + nx * ka, P[oa + 1] + ny * ka, P[oa + 2] + nz * ka);
+        }
+        if (jb >= 0) {
+          const ob = jb * 3, kb = push * wb;
+          projectKnee(w, kneeSide(jb), P[ob] - nx * kb, P[ob + 1] - ny * kb, P[ob + 2] - nz * kb);
+        }
+        any = true;
+      }
+      if (!any) break;
+    }
+    kneesApart(w);
   }
 
   const PROBE = [1, 0, -1, 0, 0, 1, 0, -1, 0.7071, 0.7071, -0.7071, 0.7071, 0.7071, -0.7071, -0.7071, -0.7071];
