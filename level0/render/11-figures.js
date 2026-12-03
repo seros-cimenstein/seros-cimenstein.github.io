@@ -15,11 +15,11 @@
     const { WW, CENTER_LI, wLayers, windowState, sampleMap, TONE, TINT_LUT, FOG_RES, FOG_N, FOG_LUT } = S;
     const FIG_MAX = 4, PRIM_MAX = 64, PS = 32, STRIDE = 9, XF = 12;
     const SKIN = 0, HEAD = 1, HAIR = 2, SHIRT = 3, TROUSERS = 4, SHOE = 5, SLEEVE = 6, TEE = 7, SCARF = 8;
-    const FUR = 9, FUR_HEAD = 10;
-    const MATS = 11;
+    const FUR = 9, FUR_HEAD = 10, APPLE = 11;
+    const MATS = 12;
     const K = 0.022;            // smooth union width for Seref, metres
     const K_FUR = 0.024;        // smooth union width for the Sleeper's plush body
-    const FUR_MAX = 0.029;      // max fur shell thickness over the inner core, metres
+    const FUR_MAX = 0.021;      // max fur shell thickness over the inner core, metres
     const FIG = { n: 0 };       // bodies shown; the floor shading skips all of this at 0
 
     // Precomputed 32x32x32 tileable 3D value noise table for fast per-pixel fur and wear.
@@ -53,7 +53,7 @@
     for (let i = 0; i < FIG_MAX; i++) {
       figs.push({ on: false, n: 0, P: new Float64Array(PRIM_MAX * PS), frame: new Float64Array(12),
         box: new Float64Array(6), pal: new Float64Array(MATS * 3), glasses: false,
-        kind: 'seref', k: K, px: 0, drawn: false });
+        kind: 'seref', k: K, apple: -1, px: 0, drawn: false });
     }
 
     // Shape slots: 0-2 a, 3-5 b, 6 r1, 7 r2, 8 material, 9-11 b - a, 12 |b - a|², 13 r1 - r2,
@@ -67,12 +67,14 @@
       const pad = isFur ? kUnion + FUR_MAX : kUnion;
       const srcN = Math.min(PRIM_MAX, body.n), src = body.prims, P = F.P, box = F.box;
       box[0] = box[1] = box[2] = Infinity; box[3] = box[4] = box[5] = -Infinity;
+      F.apple = -1;
       let dst = 0;
       for (let i = 0; i < srcN; i++) {
         const s = i * STRIDE;
         const k = dst * PS;
         dst++;
         for (let j = 0; j < 9; j++) P[k + j] = src[s + j];
+        if (isFur && P[k + 8] === APPLE) F.apple = k;
         const bx = P[k + 3] - P[k], by = P[k + 4] - P[k + 1], bz = P[k + 5] - P[k + 2];
         const l2 = Math.max(1e-10, bx * bx + by * by + bz * bz), rr = P[k + 6] - P[k + 7];
         P[k + 9] = bx; P[k + 10] = by; P[k + 11] = bz; P[k + 12] = l2; P[k + 13] = rr;
@@ -123,6 +125,7 @@
       const kk = (rr > 0 ? 1 : rr < 0 ? -1 : 0) * rr * rr * x2;
       if ((zz > 0 ? 1 : zz < 0 ? -1 : 0) * a2 * z2 > kk) return Math.sqrt(x2 + z2) * il2 - P[k + 7];
       if ((yy > 0 ? 1 : yy < 0 ? -1 : 0) * a2 * y2 < kk) return Math.sqrt(x2 + y2) * il2 - P[k + 6];
+      if (a2 <= 0) return rr >= 0 ? Math.sqrt(x2 + y2) * il2 - P[k + 6] : Math.sqrt(x2 + z2) * il2 - P[k + 7];
       return (Math.sqrt(x2 * a2 * il2) + yy * rr) * il2 - P[k + 6];
     }
 
@@ -151,6 +154,31 @@
         d = (d < di ? d : di) - (h > 0 ? h * h * 0.25 / kUnion : 0);
       }
       return d;
+    }
+
+    // The apple stays a crisp solid, not part of the fur union. Both its shape and stem
+    // use the same posed head frame as the crown, including roll when he falls.
+    let appleStem = false;
+    function appleField(P, k, x, y, z) {
+      const qx = x - P[k], qy = y - P[k + 1], qz = z - P[k + 2];
+      const lx = P[k + 23] * qx + P[k + 26] * qy + P[k + 29] * qz;
+      const ly = P[k + 24] * qx + P[k + 27] * qy + P[k + 30] * qz;
+      const lz = P[k + 25] * qx + P[k + 28] * qy + P[k + 31] * qz;
+      const r = P[k + 6], r2 = lx * lx + lz * lz;
+      const taper = 1 + 0.14 * Math.max(-1, Math.min(0.55, ly / r));
+      const dimple = 0.009 * Math.exp(-r2 * 7000) * Math.max(0, Math.min(1, ly / (r * 0.55)));
+      const lobe = 0.0015 * Math.cos(5 * Math.atan2(lz, lx)) * Math.min(1, r2 / (r * r * 0.36));
+      const ay = ly * 1.13 + dimple;
+      const fruit = 0.8 * (Math.sqrt(r2 / (taper * taper) + ay * ay) - r - lobe);
+
+      const base = r * 0.52;
+      const ux = P[k + 24] * base, uy = P[k + 27] * base, uz = P[k + 30] * base;
+      const sx = P[k + 9] - ux, sy = P[k + 10] - uy, sz = P[k + 11] - uz;
+      const dx = qx - ux, dy = qy - uy, dz = qz - uz;
+      const s = Math.max(0, Math.min(1, (dx * sx + dy * sy + dz * sz) / (sx * sx + sy * sy + sz * sz)));
+      const stem = Math.hypot(dx - sx * s, dy - sy * s, dz - sz * s) - 0.0024;
+      appleStem = stem < fruit;
+      return appleStem ? stem : fruit;
     }
 
     // Cheap value noise for cloth folds and hair strands.
@@ -539,8 +567,7 @@
       col[0] = r; col[1] = g; col[2] = b;
     }
 
-    // Wear on the Sleeper's fur, in body coordinates: damp from the carpet soaked up from the feet
-    // in a ragged tide line (0..1), and a matted bald patch on his left shoulder (0..1).
+    // Short fur picks up a faint damp line at the feet and a scuff at the left shoulder.
     const ss01 = (a, b, v) => { const t = (v - a) / (b - a); return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); };
     let wearPatch = 0;
     // A world point on shape k back to the body at rest (a_rest + Rᵀ (p − a)), into restX/Y/Z,
@@ -556,166 +583,230 @@
       wearPatch = 0;
       const nLow = fnoise(bx * 14 + 2.1, by * 9 + 1.4, bz * 14 + 4.7) - 0.5;
       let damp = 0;
-      if (by < 0.46) {
-        const tide = 0.30 + 0.09 * nLow;
-        damp = 1 - ss01(tide - 0.16, tide + 0.02, by);
+      if (by < 0.23) {
+        const tide = 0.17 + 0.055 * nLow;
+        damp = 1 - ss01(tide - 0.12, tide + 0.02, by);
       }
       if (by > 1.36) {
         const pdx = bx + 0.215, pdy = by - 1.460, pdz = bz + 0.030;
         const pd = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz) + 0.022 * nLow;
-        wearPatch = 0.75 * (1 - ss01(0.034, 0.052, pd));
+        wearPatch = 0.32 * (1 - ss01(0.028, 0.049, pd));
       }
       return damp;
     }
 
-    // Trace one pixel for the Sleeper: solid plush core inside a volumetric fur shell.
-    function traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy) {
-      const out = T.px, depth = T.depth;
-      const P = F.P, fr = F.frame;
-      if (picked === 0) return;
+    function shadeApple(F, x, y, z, dx, dy, dz, t, wox, woz, L) {
+      const P = F.P, k = F.apple, d = appleField(P, k, x, y, z), stem = appleStem;
+      const e = 0.0006 + t * 0.0003;
+      let nx = appleField(P, k, x + e, y, z) - d;
+      let ny = appleField(P, k, x, y + e, z) - d;
+      let nz = appleField(P, k, x, y, z + e) - d;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
 
-      let tStart = t1;
-      for (let i = 0; i < picked; i++) {
-        const k = pick[i];
-        const ocx = P[k + 16] - ex, ocy = P[k + 17] - ey, ocz = P[k + 18] - ez;
-        const tc = ocx * dx + ocy * dy + ocz * dz, R = P[k + 19];
-        const sr = Math.sqrt(Math.max(0, R * R - (ocx * ocx + ocy * ocy + ocz * ocz - tc * tc)));
-        if (tc - sr < tStart) tStart = tc - sr;
+      toRest(P, k, x, y, z);
+      const lx = restX - P[k + 20], ly = restY - P[k + 21], lz = restZ - P[k + 22];
+      const mottle = fnoise(lx * 65 + 1.3, ly * 42, lz * 65 + 2.7);
+      const gold = ss01(-0.014, 0.028, 0.65 * lx + 0.30 * ly + (mottle - 0.5) * 0.036);
+      const rim = ss01(-0.013, 0.015, ly);
+      const floor = sampleMap(L.floor, x - wox, z - woz);
+      const side = 0.74 * sampleMap(L.light, x - wox, z - woz);
+      const top = 0.10 + 0.95 * floor, under = 0.30 * floor;
+      const lit = ny >= 0 ? side + (top - side) * ny : side + (under - side) * -ny;
+      const hl = Math.hypot(dx, 0.92 - dy, dz) || 1;
+      const spec = stem ? 0 : 0.19 * floor * Math.pow(Math.max(0, (-nx * dx + ny * (0.92 - dy) - nz * dz) / hl), 26);
+      const pal = F.pal, c = APPLE * 3, skin = lit * (0.64 + 0.36 * rim);
+      col[0] = stem ? lit * 0.20 : skin * (pal[c] + 0.10 * gold) + spec;
+      col[1] = stem ? lit * 0.116 : skin * (pal[c + 1] + 0.19 * gold) + 0.90 * spec;
+      col[2] = stem ? lit * 0.052 : skin * (pal[c + 2] + 0.072 * gold) + 0.80 * spec;
+    }
+
+    // Solid fruit and core share the world depth limit. Trace fur only up to the fruit;
+    // short fibres in front still soften the join without obscuring its outline.
+    function traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, tStart, appStart, f, invF, wox, woz, L, vx, vy) {
+      const out = T.px, depth = T.depth;
+      const P = F.P, fr = F.frame, kA = F.apple;
+      let appleT = Infinity;
+      if (appStart < t1) {
+        let ta = Math.max(t0, appStart, 0.02);
+        for (let s = 0; s < 27 && ta < t1; s++) {
+          const d = appleField(P, kA, ex + dx * ta, ey + dy * ta, ez + dz * ta);
+          if (d < 0.0002 + ta * invF * 0.15) { appleT = ta; t1 = ta; break; }
+          ta += d;
+        }
       }
 
       let t = Math.max(t0, tStart, 0.02);
       const tol = 0.3 * invF;
-      let hit = false, minQ = Infinity, minT = 0, dEnvHit = 0;
-      for (let s = 0; s < 42; s++) {
-        const d = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
-        if (d < 0.0004 + t * tol) { hit = true; dEnvHit = d; break; }
-        const q = d / t;
-        if (q < minQ) { minQ = q; minT = t; }
-        t += d;
-        if (t > t1) break;
-      }
-      if (!hit) {
-        // Grazing the outermost fur tips within a pixel: trace the shell from the closest pass.
-        if (1 - minQ * f / 0.7 <= 0.02) return;
-        t = minT;
-        dEnvHit = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
-      }
-      // The shape the ray met: the fur below is looked up in its bone's rest frame.
-      const kN = near;
-
       let accR = 0, accG = 0, accB = 0, accA = 0, finalT = t;
-      const hx0 = ex + dx * t, hy0 = ey + dy * t, hz0 = ez + dz * t;
-      const dBody0 = dEnvHit + FUR_MAX;
-      const e = 0.0014 + t * 0.0007;
-      let nx = fieldK(P, hx0 + e, hy0, hz0, K_FUR) - dBody0;
-      let ny = fieldK(P, hx0, hy0 + e, hz0, K_FUR) - dBody0;
-      let nz = fieldK(P, hx0, hy0, hz0 + e, K_FUR) - dBody0;
-      const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-      nx /= nl; ny /= nl; nz /= nl;
 
-      // Crease shade once at entry.
-      const o1 = fieldK(P, hx0 + nx * 0.042, hy0 + ny * 0.042, hz0 + nz * 0.042, K_FUR);
-      let ao = 1 - 7.5 * Math.max(0, 0.042 - o1);
-      if (ao < 0.34) ao = 0.34;
+      // Peel past a grazing edge to keep the body behind an arm or chin solid.
+      for (let pass = 0; pass < 3 && picked > 0 && accA < 0.985 && t < t1; pass++) {
+        let hit = false, minQ = Infinity, minT = 0, dEnvHit = 0;
+        const maxSteps = pass === 0 ? 42 : 24;
+        for (let s = 0; s < maxSteps; s++) {
+          const d = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
+          if (d < 0.0004 + t * tol) { hit = true; dEnvHit = d; break; }
+          const q = d / t;
+          if (q < minQ) { minQ = q; minT = t; }
+          t += d;
+          if (t > t1) break;
+        }
+        if (!hit) {
+          // Grazing the outermost fur tips within a pixel: trace the shell from the closest pass.
+          if (pass > 0 || 1 - minQ * f / 0.7 <= 0.02) break;
+          t = minT;
+          dEnvHit = fieldK(P, ex + dx * t, ey + dy * t, ez + dz * t, K_FUR) - FUR_MAX;
+        }
+        // The shape the ray met: the fur below is looked up in its bone's rest frame.
+        const kN = near;
+        if (accA <= 0) finalT = t;
 
-      // Room bake lighting once at entry (varies smoothly over metres).
-      const lx = hx0 - wox, lz = hz0 - woz;
-      const fl = sampleMap(L.floor, lx, lz), wl = sampleMap(L.light, lx, lz);
-      const gx = sampleMap(L.floor, lx + 0.35, lz) - sampleMap(L.floor, lx - 0.35, lz);
-      const gz = sampleMap(L.floor, lx, lz + 0.35) - sampleMap(L.floor, lx, lz - 0.35);
-      const gl = Math.sqrt(gx * gx + gz * gz);
-      const ldx = gl > 1e-6 ? gx / gl : 0, ldz = gl > 1e-6 ? gz / gl : 0;
-      const side = wl * (gl > 1e-6 ? 0.74 + 0.3 * Math.min(1, gl * 3) * (nx * ldx + nz * ldz) : 0.74);
-      const top = 0.1 + 0.95 * fl, under = 0.3 * fl;
-      let baseLit = ny >= 0 ? side + (top - side) * ny : side + (under - side) * -ny;
-      baseLit *= ao * (0.82 + 0.18 * Math.min(1, (hy0 - fr[1]) / 1.2));
+        const hx0 = ex + dx * t, hy0 = ey + dy * t, hz0 = ez + dz * t;
+        const dBody0 = dEnvHit + FUR_MAX;
+        const e = 0.0014 + t * 0.0007;
+        let nx = fieldK(P, hx0 + e, hy0, hz0, K_FUR) - dBody0;
+        let ny = fieldK(P, hx0, hy0 + e, hz0, K_FUR) - dBody0;
+        let nz = fieldK(P, hx0, hy0, hz0 + e, K_FUR) - dBody0;
+        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
 
-      const facing = Math.max(0, -(nx * dx + ny * dy + nz * dz));
-      const foot = t * invF;
-      const mip = Math.max(0, Math.min(1, 1 - foot * 75));
-      const bodyR = F.pal[FUR * 3], bodyG = F.pal[FUR * 3 + 1], bodyB = F.pal[FUR * 3 + 2];
+        // Crease shade once at entry.
+        const o1 = fieldK(P, hx0 + nx * 0.042, hy0 + ny * 0.042, hz0 + nz * 0.042, K_FUR);
+        let ao = 1 - 7.5 * Math.max(0, 0.042 - o1);
+        if (ao < 0.34) ao = 0.34;
 
-      // Rest-frame normal across and forward, for the hair's droop.
-      const lnx = P[kN + 23] * nx + P[kN + 26] * ny + P[kN + 29] * nz;
-      const lnz = P[kN + 25] * nx + P[kN + 28] * ny + P[kN + 31] * nz;
-      const grazing = facing < 0.36;
-      const steps = foot > 0.008 ? 3 : (grazing ? 7 : 4);
-      const pathEst = grazing ? 0.080 : Math.max(0.016, Math.min(0.080, dBody0 / Math.max(0.35, facing)));
-      const ds = pathEst / steps;
+        // Room bake lighting once at entry (varies smoothly over metres).
+        const lx = hx0 - wox, lz = hz0 - woz;
+        const fl = sampleMap(L.floor, lx, lz), wl = sampleMap(L.light, lx, lz);
+        const gx = sampleMap(L.floor, lx + 0.35, lz) - sampleMap(L.floor, lx - 0.35, lz);
+        const gz = sampleMap(L.floor, lx, lz + 0.35) - sampleMap(L.floor, lx, lz - 0.35);
+        const gl = Math.sqrt(gx * gx + gz * gz);
+        const ldx = gl > 1e-6 ? gx / gl : 0, ldz = gl > 1e-6 ? gz / gl : 0;
+        const side = wl * (gl > 1e-6 ? 0.74 + 0.3 * Math.min(1, gl * 3) * (nx * ldx + nz * ldz) : 0.74);
+        const top = 0.1 + 0.95 * fl, under = 0.3 * fl;
+        let baseLit = ny >= 0 ? side + (top - side) * ny : side + (under - side) * -ny;
+        baseLit *= ao * (0.82 + 0.18 * Math.min(1, (hy0 - fr[1]) / 1.2));
 
-      // Wear once near mid-shell per pixel: it varies over centimetres, not across the fur depth.
-      let damp, patch, onHead, onMitt;
-      {
-        const bm = Math.min(pathEst * 0.45, Math.max(0, t1 - t));
-        const mx = hx0 + dx * bm, my = hy0 + dy * bm, mz = hz0 + dz * bm;
-        toRest(P, kN, mx, my, mz);
-        const mbx = restX, mby = restY, mbz = restZ;
-        onHead = ss01(1.50, 1.56, mby);
-        onMitt = mby < 0.90 && Math.abs(mbx) > 0.19 ? 1 : 0;
-        damp = wearAt(mbx, mby, mbz);
-        patch = wearPatch;
-      }
-      // Damp fur darkens to a dingy yellow-grey and clumps; the bald patch is grey felt.
-      const wetK = damp * 0.70;
-      const tipR = bodyR + (0.62 - bodyR) * wetK, tipG = bodyG + (0.57 - bodyG) * wetK, tipB = bodyB + (0.44 - bodyB) * wetK;
-      const colR = tipR + (0.50 - tipR) * patch, colG = tipG + (0.49 - tipG) * patch, colB = tipB + (0.47 - tipB) * patch;
-      const furLen = (0.0230 - 0.0050 * onHead + 0.0025 * onMitt) * (1 - 0.30 * damp) * (1 - 0.72 * patch);
-      const stepOpacity = grazing ? 0.72 : 0.75;
+        const facing = Math.max(0, Math.min(1, -(nx * dx + ny * dy + nz * dz)));
+        const foot = t * invF;
+        const mip = Math.max(0, Math.min(1, 1 - foot * 75));
 
-      let ts = t, dCur = dBody0;
-      for (let si = 0; si < steps; si++) {
-        const tm = ts + ds * 0.5;
-        if (tm > t1) break;
-        const x = ex + dx * tm, y = ey + dy * tm, z = ez + dz * tm;
-        if (grazing) {
-          dCur = fieldK(P, x, y, z, K_FUR);
-          if (si > 0 && dCur > FUR_MAX + 0.002) break;
-        } else {
-          dCur = dBody0 - (si + 0.5) * ds * facing;
+        // Rest-frame normal across and forward, for the hair's droop.
+        const lnx = P[kN + 23] * nx + P[kN + 26] * ny + P[kN + 29] * nz;
+        const lnz = P[kN + 25] * nx + P[kN + 28] * ny + P[kN + 31] * nz;
+        const grazing = !hit || facing < 0.36;
+        const exactShell = grazing || appleT < Infinity;
+        const steps = grazing ? (foot > 0.008 ? 5 : 7) : (foot > 0.008 ? 3 : 4);
+        const pathEst = grazing ? 0.070 : Math.max(0.013, Math.min(0.070, dBody0 / Math.max(0.35, facing)));
+        const ds = pathEst / steps;
+
+        // Shorten and darken the coat around the fruit in its rest-space crown, not in world
+        // coordinates, so the stain cannot slide down the face when the head tilts.
+        const onHead = P[kN + 8] === FUR_HEAD;
+        let damp, patch, onMitt, stain = 0;
+        {
+          const bm = Math.min(pathEst * 0.45, Math.max(0, t1 - t));
+          const mx = hx0 + dx * bm, my = hy0 + dy * bm, mz = hz0 + dz * bm;
+          toRest(P, kN, mx, my, mz);
+          const mbx = restX, mby = restY, mbz = restZ;
+          if (onHead && kA >= 0 && mby > P[kA + 21] - 0.12) {
+            const ax = mbx - P[kA + 20], ay = mby - P[kA + 21], az = mbz - P[kA + 22];
+            const rag = 0.022 * (fnoise(ax * 41 + 1.5, ay * 38, az * 41 + 0.7) - 0.5);
+            const edge = Math.hypot(ax * 1.03, ay * 0.80, az * 0.94) + 0.10 * az + rag;
+            stain = 0.96 * (1 - ss01(0.046, 0.101, edge));
+          }
+          onMitt = mby < 0.90 && Math.abs(mbx) > 0.19 ? 1 : 0;
+          damp = wearAt(mbx, mby, mbz);
+          patch = wearPatch;
+        }
+        const m = (onHead ? FUR_HEAD : FUR) * 3;
+        const wear = 0.32 * damp + 0.38 * patch, pal = F.pal;
+        const r = pal[m] + (0.64 - pal[m]) * wear;
+        const g = pal[m + 1] + (0.62 - pal[m + 1]) * wear;
+        const b = pal[m + 2] + (0.57 - pal[m + 2]) * wear;
+        const colR = r + (0.30 - r) * stain, colG = g + (0.040 - g) * stain, colB = b + (0.034 - b) * stain;
+        const furLen = (onHead ? 0.015 : (onMitt ? 0.020 : 0.016)) * (1 - 0.14 * damp - 0.42 * patch - 0.63 * stain);
+        const stepOpacity = grazing ? 0.77 : 0.82;
+
+        let ts = t, dCur = dBody0, exited = false;
+        for (let si = 0; si < steps; si++) {
+          const tm = ts + ds * 0.5;
+          if (tm > t1) break;
+          const x = ex + dx * tm, y = ey + dy * tm, z = ez + dz * tm;
+          if (exactShell) {
+            dCur = fieldK(P, x, y, z, K_FUR);
+            if (si > 0 && dCur > FUR_MAX + 0.002) { exited = true; break; }
+          } else {
+            dCur = dBody0 - (si + 0.5) * ds * facing;
+          }
+
+          if (dCur <= 0) {
+            // Reached the undercoat: fill what is left with the shaded root colour.
+            const rem = 1 - accA, lRoot = baseLit * 0.57;
+            accR += rem * colR * lRoot; accG += rem * colG * lRoot; accB += rem * colB * lRoot;
+            accA = 1;
+            finalT = tm;
+            break;
+          }
+
+          if (dCur < furLen) {
+            const u = dCur / furLen;
+            // Body frame for the 3D strand lookup; strands droop softly with gravity.
+            toRest(P, kN, x, y, z);
+            const bx = restX, by = restY, bz = restZ;
+            const wx = bx - lnx * 0.006 * u * u, wy = by + 0.009 * u * u, wz = bz - lnz * 0.006 * u * u;
+            const nFine = fnoise(wx * 300, wy * 102, wz * 300);
+            const nMid = fnoise(wx * 162 + 3.1, wy * 91 + 1.7, wz * 162 + 5.3);
+            const midMip = Math.max(0, 1 - foot * 43);
+            const strand = 0.5 + (nFine - 0.5) * mip * 0.43 + (nMid - 0.5) * midMip * 0.57;
+            // Soft tuft shadow: plush, not grainy.
+            const nLit = fnoise(wx * 162 + 3.1 + ldx * 0.35, wy * 91 + 1.92, wz * 162 + 5.3 + ldz * 0.35);
+            const tuftShade = Math.max(0.82, Math.min(1.08, 0.95 + 0.34 * (nMid - nLit) * midMip));
+
+            // Wispy tips at the outer shell, dense plush below.
+            const tipBand = 0.10 + Math.min(0.22, foot * 26);
+            const tCenter = u * (0.81 - 0.10 * damp - 0.10 * stain);
+            let rho = ss01(tCenter - tipBand, tCenter + tipBand, strand);
+            if (u < 0.22) rho = Math.max(rho, 1 - u / 0.22);
+            if (foot > 0.007) rho = Math.min(1, rho + (1 - rho) * Math.min(0.65, (foot - 0.007) * 65));
+
+            const stepA = rho * stepOpacity * (1 - accA);
+            if (stepA > 0.002) {
+              const depthAO = 0.66 + 0.36 * u;
+              const rim = (1 - 0.35 * damp - 0.60 * stain) * 0.10 * Math.pow(1 - facing, 1.8) * u * wl;
+              const lStep = baseLit * depthAO * tuftShade + rim;
+              accR += stepA * colR * lStep;
+              accG += stepA * colG * lStep;
+              accB += stepA * colB * lStep;
+              accA += stepA;
+              if (accA > 0.985) { accA = 1; finalT = tm; break; }
+            }
+          }
+          ts += ds;
         }
 
-        if (dCur <= 0) {
-          // Reached the undercoat: fill what is left with the shaded root colour.
-          const rem = 1 - accA, lRoot = baseLit * 0.72;
-          accR += rem * colR * 0.66 * lRoot; accG += rem * colG * 0.66 * lRoot; accB += rem * colB * 0.68 * lRoot;
-          accA = 1;
-          finalT = tm;
-          break;
-        }
-
-        if (dCur < furLen) {
-          const u = dCur / furLen;
-          // Body frame for the 3D strand lookup; strands droop softly with gravity.
-          toRest(P, kN, x, y, z);
-          const bx = restX, by = restY, bz = restZ;
-          const wx = bx - lnx * 0.010 * u * u, wy = by + 0.015 * u * u, wz = bz - lnz * 0.010 * u * u;
-          const nFine = fnoise(wx * 300, wy * 102, wz * 300);
-          const nMid = fnoise(wx * 125 + 3.1, wy * 58 + 1.7, wz * 125 + 5.3);
-          const strand = (0.5 + (nFine - 0.5) * mip) * 0.45 + nMid * 0.55;
-          // Soft tuft shadow: plush, not grainy.
-          const nLit = fnoise(wx * 125 + 3.1 + ldx * 0.35, wy * 58 + 1.92, wz * 125 + 5.3 + ldz * 0.35);
-          const tuftShade = Math.max(0.82, Math.min(1.08, 0.95 + 0.34 * (nMid - nLit)));
-
-          // Wispy tips at the outer shell, dense plush below.
-          const tipBand = 0.10 + Math.min(0.22, foot * 26);
-          const tCenter = u * (0.86 - 0.12 * damp);
-          let rho = ss01(tCenter - tipBand, tCenter + tipBand, strand);
-          if (u < 0.22) rho = Math.max(rho, 1 - u / 0.22);
-          if (foot > 0.007) rho = Math.min(1, rho + (1 - rho) * Math.min(0.65, (foot - 0.007) * 65));
-
-          const stepA = rho * stepOpacity * (1 - accA);
-          if (stepA > 0.002) {
-            const depthAO = 0.66 + 0.36 * u;
-            const rim = (1 - damp * 0.6) * 0.10 * Math.pow(1 - facing, 1.8) * u * wl;
-            const lStep = baseLit * depthAO * tuftShade + rim;
-            accR += stepA * colR * lStep;
-            accG += stepA * colG * lStep;
-            accB += stepA * colB * lStep;
-            accA += stepA;
-            if (accA > 0.985) { accA = 1; finalT = tm; break; }
+        // Solid plush core backing: a direct hit through the fur shell always meets the opaque
+        // undercoat at d = 0 (never letting walls/baseboards bleed through his body).
+        if (accA < 0.999 && hit && ts <= t1) {
+          const hitCore = !exactShell || (!exited && fieldK(P, ex + dx * ts, ey + dy * ts, ez + dz * ts, K_FUR) <= 0.003);
+          if (hitCore) {
+            const rem = 1 - accA, lRoot = baseLit * 0.57;
+            accR += rem * colR * lRoot; accG += rem * colG * lRoot; accB += rem * colB * lRoot;
+            accA = 1;
+            finalT = Math.min(t1, ts);
+            break;
           }
         }
-        ts += ds;
+        t = ts + 0.004;
+      }
+
+      if (appleT < Infinity && accA < 1) {
+        shadeApple(F, ex + dx * appleT, ey + dy * appleT, ez + dz * appleT, dx, dy, dz, appleT, wox, woz, L);
+        const rem = 1 - accA;
+        accR += rem * col[0]; accG += rem * col[1]; accB += rem * col[2];
+        accA = 1;
+        finalT = appleT;
       }
 
       if (accA <= 0.02) return;
@@ -757,6 +848,7 @@
         if (!F.on) continue;
         F.drawn = true;
         const box = F.box, P = F.P;
+        const isFur = F.kind === 'sleeper', reachPad = isFur ? K_FUR + FUR_MAX : K;
         // Screen rectangle of the box: all of it when a corner is behind the eye.
         let sx0 = Infinity, sx1 = -Infinity, sy0 = Infinity, sy1 = -Infinity, whole = false;
         for (let c = 0; c < 8 && !whole; c++) {
@@ -804,7 +896,6 @@
           for (let px = qx0; px < qx1; px++) {
             const tc0 = px >> 3, cnt = tileN[tc0], base = tc0 * PRIM_MAX;
             if (cnt === 0) continue;
-            const isFur = F.kind === 'sleeper';
             const sx = px + 0.5 - cx;
             let dx = bxr + sx * m0, dy = byr + sx * m1, dz = bzr + sx * m2;
             const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -823,8 +914,7 @@
             picked = 0;
             // Keep a shape only if the ray passes its axis within its radius (plus the blend and
             // an edge pixel); march from the nearest kept shape's bounding sphere.
-            let tStart = t1;
-            const reachPad = isFur ? K_FUR + FUR_MAX : K;
+            let tStart = t1, appStart = t1;
             for (let i = 0; i < cnt; i++) {
               const k = tileL[base + i];
               const ocx = P[k + 16] - ex, ocy = P[k + 17] - ey, ocz = P[k + 18] - ez;
@@ -833,6 +923,7 @@
               if (d2 > R * R) continue;
               const sr = Math.sqrt(R * R - d2);
               if (tc + sr < t0 || tc - sr > t1) continue;
+              if (k === F.apple) { appStart = tc - sr; continue; }
               // Closest approach of the ray (o + t u) and the axis (a + s ba).
               const wx = ex - P[k], wy = ey - P[k + 1], wz = ez - P[k + 2];
               const bax = P[k + 9], bay = P[k + 10], baz = P[k + 11];
@@ -848,7 +939,7 @@
               if (tc - sr < tStart) tStart = tc - sr;
             }
             if (isFur) {
-              traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, f, invF, wox, woz, L, vx, vy);
+              if (picked > 0 || appStart < t1) traceFur(F, T, p, px, py, ex, ey, ez, dx, dy, dz, t0, t1, tStart, appStart, f, invF, wox, woz, L, vx, vy);
               continue;
             }
             if (picked === 0) continue;
@@ -939,6 +1030,7 @@
         let d = 1e9;
         for (let i = 0; i < F.n; i++) {
           const k = i * PS;
+          if (k === F.apple) continue;
           if (P[k + 8] !== SHOE && Math.min(P[k + 1], P[k + 4]) > 0.45 + F.frame[1]) continue;
           const di = cone(P, k, x, y, z);
           if (di < d) d = di;

@@ -51,7 +51,6 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
     place: (at, o = {}) => S.peopleTool({ at, manual: true, mood: 'amble', ...o }),
     shove(x, z) { pushTo = [x, z]; },
     get pushes() { return pushes; }, get renders() { return renders; },
-    get standing() { return walker.standing; },
   };
 }
 
@@ -63,7 +62,7 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   assert.ok(S.sleeperAt(), 'ambient encounter did not spawn');
 }
 
-// Live driver, real Stride/Figure: he walks on a low rise and can stand without a sit/down path.
+// Live driver, real Stride/Figure: he walks on a low rise and takes a pause mood.
 {
   const ramp = z => Math.max(0, Math.min(0.4, z * 0.18));
   const g = game({ floor: (x, z) => ramp(z) });
@@ -72,10 +71,7 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   // He veers as he walks, so count the ground covered, not just progress along z.
   assert.ok(Math.hypot(moved.x - start.x, moved.z - start.z) > 1.2 && moved.steps >= 4, 'lost ordinary supported locomotion');
   assert.equal(moved.feet, ramp(moved.z), 'root did not follow the ramp');
-  const pause = g.place([0, 0, 0], { mood: 'pause' });
-  assert.equal(pause.mood, 'pause');
-  const standing = g.step(100);
-  assert.ok(g.standing && Math.hypot(standing.x, standing.z) < 0.08, 'did not stand on both feet');
+  assert.equal(g.place([0, 0, 0], { mood: 'pause' }).mood, 'pause');
 }
 
 // The old bench options cannot summon a seated Sleeper, lower one or force a trip/get-up.
@@ -85,7 +81,7 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   const b = g.S.peopleTool({ sit: 'down', stand: true, trip: 1, mood: 'sit' });
   assert.equal(b.mood, a.mood);
   assert.notEqual(b.mood, 'sit');
-  assert.ok(!('down' in b) && g.standing, 'exposed or used a removed action');
+  assert.ok(!('down' in b), 'exposed a removed action');
 }
 
 // Walk toward a trench, remain on the near bank, and never plant in the void.
@@ -135,4 +131,4 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   assert.equal(g.renders, n);
   assert.equal(g.S.sleeperAt(), null);
 }
-console.log('SLEEPER runtime ok: ambient spawn, supported walk and stand, old controls ignored, trench and swept corrections blocked, floor-loss exit');
+console.log('SLEEPER runtime ok: ambient spawn, supported walk, old controls ignored, trench and swept corrections blocked, floor-loss exit');

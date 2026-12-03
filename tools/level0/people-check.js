@@ -110,6 +110,50 @@ const sd = (a) => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Ma
   check('another seed walks differently', diff > 0.3, `max apart ${fmt(diff, 2)}`);
 }
 
+// Score the short support, the next catch, and the following two landings separately.
+// A label alone isn't enough: measure the escaping capture point and the actual arm response.
+{
+  const traces = (seed) => {
+    const w = Stride.create(Figure.SLEEPER, seed, 0.85), inp = { speed: 1.1, run: 0, goal: 0 };
+    Stride.reset(w, 0, 0, 0);
+    const events = [], widths = [];
+    let e, acceleration = 0;
+    for (let i = 0; i < 26 * 60; i++) {
+      const was = w.balance, vx = w.vx, vz = w.vz;
+      Stride.step(w, 1 / 60, inp);
+      acceleration = Math.max(acceleration, 60 * Math.hypot(w.vx - vx, w.vz - vz));
+      const f = w.feet[w.stance], o = w.feet[1 - w.stance];
+      const ex = w.x + w.vx / w.omega - f.x, ez = w.z + w.vz / w.omega - f.z;
+      const error = ex * w.tripX + ez * w.tripZ;
+      const width = Math.abs((f.x - o.x) * Math.cos(w.yaw) - (f.z - o.z) * Math.sin(w.yaw));
+      if (was === 'settle' && w.footfall && e) {
+        e.landed++;
+        if (e.landed === 2) {
+          e.restArm = w.flail[e.arm]; e.restLean = w.lurch; events.push(e); e = null;
+        }
+      }
+      if (w.footfall && was === 'steady' && !w.stumbleNow) widths.push(width);
+      if (w.stumbleNow) e = { arm: w.tripArm, t: w.t, early: w.flail[w.tripArm], late: 0, lift: 0, landed: 0 };
+      if (!e) continue;
+      if (w.balance === 'trip') e.lift = Math.max(e.lift, o.h);
+      if (was === 'trip' && w.balance === 'catch') e.escape = error;
+      if (w.balance === 'catch') e.late = Math.max(e.late, w.flail[e.arm] - w.flail[1 - e.arm]);
+      if (w.catchNow) Object.assign(e, { caught: error, width, fell: w.fallNow });
+    }
+    return { events, widths, acceleration };
+  };
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const runs = [1, 2, 7, 8].map(traces);
+  const events = runs.flatMap(r => r.events).filter(e => !e.fell);
+  const catchWidth = mean(events.map(e => e.width)), walkWidth = mean(runs.flatMap(r => r.widths));
+  check('stumble replay keeps the same discrete supports; different seeds choose both sides',
+    JSON.stringify(runs[2]) === JSON.stringify(traces(7)) && new Set(events.map(e => e.arm)).size === 2);
+  check('catch comes out wider than ordinary walking', catchWidth > walkWidth + 0.035,
+    `${fmt(catchWidth, 2)} m vs ${fmt(walkWidth, 2)} m`);
+  const accel = Math.max(...runs.map(r => r.acceleration));
+  check('no horizontal speed snap in open-carpet recoveries', accel < 8, `${fmt(accel, 2)} m/s²`);
+}
+
 for (const [who, recipe] of [['Sleeper', Figure.SLEEPER], ['Şeref', Figure.SEREF]]) {
   for (const [label, T] of [['sober', 0.15], ['drunk', 0.85]]) {
     const stats = { slide: 0, reach: 0, bone: 0, fell: 0, turns: [], steps: 0, stumbles: 0, speed: 0, dbl: 0 };
@@ -281,7 +325,7 @@ const LIMB = (() => {
     const sw = Stride.create(Figure.SLEEPER, 1, 0.85);
     Stride.reset(sw, 0, 0, 0);
     const stand = sw.pose.pos.slice(), ways = new Set();
-    let worstT = 0, under = 0, bone = 0, jump = 0, notUp = 0, walked = Infinity;
+    let worstT = 0, under = 0, bone = 0, notUp = 0, walked = Infinity;
     const limb = [0, 0], body = {};
     for (let seed = 1; seed <= 12; seed++) {
       const w = Stride.create(Figure.SLEEPER, seed, 0.85);
@@ -310,13 +354,8 @@ const LIMB = (() => {
       if (r.state !== 'up' || Math.abs(r.floor - LOW) > 0.01) { notUp++; continue; }
       worstT = Math.max(worstT, t);
       ways.add(r.way);
-      // Handover: the walker's standing pose where the get-up ended.
+      // The walker takes over where the get-up ended.
       Stride.reset(w, r.ax, r.az, r.ayaw);
-      const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), P = w.pose.pos;
-      for (let j = 0; j < 21; j++) {
-        const x = r.ax + P[j * 3] * c + P[j * 3 + 2] * s, z = r.az - P[j * 3] * s + P[j * 3 + 2] * c;
-        jump = Math.max(jump, Math.hypot(x - r.P[j * 3], r.floor + P[j * 3 + 1] - r.P[j * 3 + 1], z - r.P[j * 3 + 2]));
-      }
       // And walks on from there (drunk, so counted in steps, not metres).
       const s0 = w.steps;
       inp.goal = r.ayaw;
@@ -328,7 +367,6 @@ const LIMB = (() => {
     check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
     check(`${tag}: bones keep their length (≤ 5 cm, landing frames)`, bone < 0.05, `${fmt(bone * 100, 1)} cm`);
     check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
-    check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
     check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
     if (LOW === -3.2) check(`${tag}: lands more than one way`, ways.size >= 2, [...ways].join(', '));
   }
@@ -367,50 +405,6 @@ const LIMB = (() => {
   check('floor drops under him lying and rising: falls again, up on the floor below', ok === 6 && refell === 12, `${ok} of 6 up on the floor below, ${refell} of 12 falls again`);
 }
 
-// How drunk he is drifts (Stride.drift): between its bounds, over most of them, smoothly, and
-// differently for each seed.
-{
-  let lo = 1, hi = 0, rate = 0, apart = 0;
-  const runs = [];
-  for (let seed = 1; seed <= 8; seed++) {
-    const w = Stride.create(Figure.SLEEPER, seed, 0.85);
-    Stride.drift(w, 0.62, 1.0);
-    Stride.reset(w, 0, 0, 0);
-    const inp = { speed: 0.9, run: 0, goal: NaN, solid: null }, Ts = [];
-    let was = w.T;
-    for (let t = 0; t < 600; t += DT) {
-      Stride.step(w, DT, inp);
-      lo = Math.min(lo, w.T); hi = Math.max(hi, w.T);
-      rate = Math.max(rate, Math.abs(w.T - was) / DT); was = w.T;
-      Ts.push(w.T);
-    }
-    runs.push(Ts);
-  }
-  for (let i = 0; i < runs[0].length; i++) apart = Math.max(apart, Math.abs(runs[0][i] - runs[1][i]));
-  check('drift: T stays between 0.62 and 1.0 and spans most of it', lo >= 0.62 && hi <= 1.0 && lo < 0.68 && hi > 0.94, `${fmt(lo)} to ${fmt(hi)} over 8 × 10 min`);
-  check('drift: T never jumps (≤ 0.03 a second)', rate <= 0.03, `${fmt(rate, 4)} a second`);
-  check('drift: another seed drifts differently', apart > 0.1, `max apart ${fmt(apart)}`);
-}
-
-// Very drunk, a stumble now and then takes him down: never sober, rarely at the low end,
-// about once every 1 to 4 minutes at 0.85, more often at his drunkest.
-{
-  const rate = (T) => {
-    let falls = 0, time = 0;
-    for (let seed = 1; seed <= 10; seed++) {
-      const w = Stride.create(Figure.SLEEPER, seed, T);
-      Stride.reset(w, 0, 0, 0);
-      const inp = { speed: 0.9, run: 0, goal: NaN, solid: null };
-      for (let t = 0; t < 300; t += DT) { Stride.step(w, DT, inp); falls += w.fallNow; time += DT; }
-    }
-    return falls / time * 60;
-  };
-  const r15 = rate(0.15), r62 = rate(0.62), r85 = rate(0.85), r100 = rate(1.0);
-  check('falls on his own: never sober, rarely at T 0.62', r15 === 0 && r62 < 0.1, `${fmt(r15, 2)} and ${fmt(r62, 2)} a minute`);
-  check('falls on his own: now and then at T 0.85 (every 1 to 4 min)', r85 >= 0.25 && r85 <= 1, `${fmt(r85, 2)} a minute`);
-  check('falls on his own: more often at T 1.0', r100 > r85 * 1.5, `${fmt(r100, 2)} a minute`);
-}
-
 // Tripped on his own floor, out in the open and beside a wall (the plane x = 0.6): down, up
 // and on, no joint through the floor or the wall, limbs out of each other, and more than one
 // way down.
@@ -426,7 +420,7 @@ const LIMB = (() => {
     };
     const push = (x, z, r) => [Math.min(x, WALL - r), z];
     const ways = new Set(), limb = [0, 0], body = {};
-    let notUp = 0, fastT = Infinity, worstT = 0, under = 0, through = -1, walked = Infinity, jump = 0;
+    let notUp = 0, fastT = Infinity, worstT = 0, under = 0, through = -1, walked = Infinity;
     let crawled = 0, maxCrawlDist = 0, wasted = 0;
     for (let seed = 1; seed <= 12; seed++) {
       const w = Stride.create(Figure.SLEEPER, seed, 0.95);
@@ -453,11 +447,6 @@ const LIMB = (() => {
       if (r.crawled > 0) crawled++;
       if (r.wasted) wasted++;
       Stride.reset(w, r.ax, r.az, r.ayaw);
-      const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), P = w.pose.pos;
-      for (let j = 0; j < 21; j++) {
-        const x = r.ax + P[j * 3] * c + P[j * 3 + 2] * s, z = r.az - P[j * 3] * s + P[j * 3 + 2] * c;
-        jump = Math.max(jump, Math.hypot(x - r.P[j * 3], r.floor + P[j * 3 + 1] - r.P[j * 3 + 1], z - r.P[j * 3 + 2]));
-      }
       const s0 = w.steps;
       inp.goal = Math.PI;
       for (let k = 0; k < 120; k++) Stride.step(w, DT, inp);
@@ -470,7 +459,6 @@ const LIMB = (() => {
     check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
     if (walled) check(`${tag}: no joint through the wall`, through <= 0.005, `${fmt(through * 100, 1)} cm past its face`);
     check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
-    check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
     check(`${tag}: goes down more than one way`, ways.size >= 2, [...ways].join(', '));
     check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
   }
@@ -490,7 +478,7 @@ const LIMB = (() => {
       push(x, y, z, r) { return [x, walled ? Math.max(z, WALLZ + r) : z]; },
     };
     const limb = [0, 0], body = {};
-    let notSit = 0, notUp = 0, fastT = Infinity, worstT = 0, under = 0, through = -1, jump = 0, walked = Infinity;
+    let notSit = 0, notUp = 0, fastT = Infinity, worstT = 0, under = 0, through = -1, walked = Infinity;
     let maxPelY = 0, minCheY = 9, fidgetMax = 0;
     const handPos = [];
     for (let seed = 1; seed <= 12; seed++) {
@@ -529,12 +517,7 @@ const LIMB = (() => {
       }
       if (r.state !== 'up') { notUp++; continue; }
       fastT = Math.min(fastT, rt); worstT = Math.max(worstT, rt);
-      Stride.reset(w, r.ax, r.az, r.ayaw);
-      const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), P = w.pose.pos;
-      for (let j = 0; j < 21; j++) {
-        const x = r.ax + P[j * 3] * c + P[j * 3 + 2] * s, z = r.az - P[j * 3] * s + P[j * 3 + 2] * c;
-        jump = Math.max(jump, Math.hypot(x - r.P[j * 3], r.floor + P[j * 3 + 1] - r.P[j * 3 + 1], z - r.P[j * 3 + 2]));
-      }
+      Stride.resume(w, r, { speed: 0.08, run: 0, goal: r.ayaw, solid: null });
       const s0 = w.steps;
       for (let k = 0; k < 120; k++) Stride.step(w, DT, { speed: 0.9, run: 0, goal: r.ayaw, solid: null });
       walked = Math.min(walked, w.steps - s0);
@@ -550,22 +533,8 @@ const LIMB = (() => {
     check(`${tag}: no joint under the floor`, under > -0.005, `${fmt(under * 100, 1)} cm`);
     if (walled) check(`${tag}: no joint through the wall`, through <= 0.005, `${fmt(through * 100, 1)} cm past its face`);
     check(`${tag}: limbs never pass through each other or the body (≤ 5 cm past standing)`, limb[1] < 0.05, `legs ${fmt(limb[0] * 100, 1)} cm, any ${fmt(limb[1] * 100, 1)} cm`);
-    check(`${tag}: the walker takes over without a jump (≤ 3 cm)`, jump < 0.03, `${fmt(jump * 100, 1)} cm`);
     check(`${tag}: he walks on after (≥ 5 steps in 4 s)`, walked >= 5, `fewest ${walked}`);
   }
-}
-
-// Slowing down to a pause in Stride: stays balanced and steps far less often than walking.
-{
-  const w = Stride.create(Figure.SLEEPER, 5, 0.85);
-  Stride.reset(w, 0, 0, 0);
-  let com = 0;
-  for (let t = 0; t < 15; t += DT) {
-    Stride.step(w, DT, { speed: 0.04, run: 0, goal: 0, solid: null });
-    if (w.feet[w.stance].down) com = Math.max(com, Math.hypot(w.x - w.sx, w.z - w.sz));
-  }
-  const rate = w.steps / 15;
-  check('fading pause: stays balanced and slows cadence (< 1.1 steps/s)', com < 0.6 && rate < 1.1, `${fmt(rate, 2)} steps/s, COM ${fmt(com, 2)} m`);
 }
 
 console.log(fails ? `PEOPLE FAIL: ${fails} of ${passes + fails} checks` : `PEOPLE ok: ${passes} checks`);

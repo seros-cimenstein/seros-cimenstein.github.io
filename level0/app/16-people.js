@@ -272,8 +272,7 @@
       if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
       const sup = L.supportAt(x, z, feet + 0.3);
       if (!hasFloor(sup, feet)) return false;
-      const w = window.Stride.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0, 0.85, { loadBearing: true });
-      window.Stride.drift(w, 0.62, 1.0);
+      const w = window.Stride.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0, 0.85);
       const yawRad = at && at[2] !== undefined ? at[2] * DEG : NaN;
 
       p = {
@@ -290,10 +289,7 @@
       const heading = Number.isFinite(yawRad) ? yawRad : p.goalTarget;
       inp.goal = heading; p.goalTarget = heading;
       window.Stride.reset(w, x, z, heading, inp);
-      if (w.ground.lost || w.feet.some(f => inp.footSpan(x, z, f.x, f.z) < 1)) {
-        p = null;
-        return false;
-      }
+      if (w.feet.some(f => inp.solid(f.x, f.z))) { p = null; return false; }
       pickMood(opts.mood);
       // Start smoothly near his initial mood speed.
       inp.speed = p.speedGoal * roll(0.65, 1.0);
@@ -384,7 +380,6 @@
       window.Stride.step(w, dt, inp);
       const land = L.supportAt(w.x, w.z, p.feet + 0.3);
       if (!hasFloor(land, p.feet)) { leave(land.solid ? 'wall' : 'drop'); return; }
-      if (w.ground.lost) { leave('drop'); return; }
       p.feet = land.floorY;
       show();
       p.near = inView(w.x, w.z, p.feet + 1.3);
@@ -395,8 +390,8 @@
         if (Math.abs(p.feet - (r.ey - r.eyeH)) > 2) { leave('storey'); return; }
       }
       if (w.footfall) {
-        const f = w.feet[w.ground.contactSide];
-        footfall(d, f.x, f.z, f.ground, w.catchNow ? 1.55 : (0.7 + 0.5 * inp.run));
+        const f = w.feet[w.stance], sup = L.supportAt(f.x, f.z, p.feet + 0.3);
+        footfall(d, f.x, f.z, hasFloor(sup, p.feet) ? sup.floorY : p.feet, w.catchNow ? 1.55 : (0.7 + 0.5 * inp.run));
       }
     }
 

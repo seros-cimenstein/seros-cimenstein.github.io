@@ -5,10 +5,9 @@
    so he never folds flat onto himself or crushes limbs into his body even against a wall.
 
    Getting up, crawling, sitting down and resting seated are all driven by the same physics
-   solver via soft active-ragdoll PD muscles (per-part stiffness: firm on supporting limbs,
-   softer on trunk/arms, very loose on the head), continuous seeded procedural drift/sway,
-   per-joint phase lag, random mirroring and occasional wasted slips — never rigid keyframe
-   playback.
+   solver via soft active-ragdoll muscles. Seated actions plant world-space contacts and build
+   their targets from the current body and those supports. Fall recovery uses softer procedural
+   drift and crawling; neither branch replaces the simulated pose with a clip.
 
    Ragdoll.create(recipe, seed, stand) → r.
    Ragdoll.start(r, w, floorY, trip) takes a Stride walker's pose, momentum and drunkenness w.T;
@@ -116,25 +115,24 @@
   const KEY = {
     //        y      z     pitch  spin  wai   che   nec    armR                armL                 legR                      legL                       x     roll   hY    hR
     stand:   [0.828, -0.01, 0.00, 0,    0.00, 0.00, 0.00,  0.05, 0.07, 0.22,   0.05, 0.07, 0.22,    0.00, 0.03, 0.02, 0.00,   0.00, 0.03, 0.02, 0.00,    0.00,  0.00,  0.00, 0.00],
-    prone:   [0.18,  0.00, 1.48,  0,    0.02, 0.02, -0.25, 0.15, 0.42, 0.32,  -0.05, 0.36, 0.22,    0.04, 0.14, 0.18, 1.10,   0.00, 0.10, 0.12, 1.15,    0.00,  0.04,  0.15, 0.10],
-    fours:   [0.48, -0.18, 1.34,  0,    0.03, 0.04, -0.30, 1.35, 0.16, 0.18,   1.30, 0.16, 0.22,    1.35, 0.14, 1.48, 1.25,   1.32, 0.14, 1.48, 1.25,    0.00,  0.00,  0.00, 0.00],
-    crawlR:  [0.45, -0.16, 1.38, -0.11, 0.06, 0.06, -0.22, 1.78, 0.18, 0.22,   0.96, 0.18, 0.42,    0.98, 0.16, 1.22, 1.20,   1.66, 0.16, 1.62, 1.32,   -0.04, -0.08, -0.14, 0.12],
-    crawlL:  [0.45, -0.16, 1.38,  0.11, 0.06, 0.06, -0.22, 0.96, 0.18, 0.42,   1.78, 0.18, 0.22,    1.66, 0.16, 1.62, 1.32,   0.98, 0.16, 1.22, 1.20,    0.04,  0.08,  0.14,-0.12],
-    sag:     [0.29, -0.18, 1.46,  0.08, 0.08, 0.08, -0.05, 1.10, 0.26, 1.08,   1.18, 0.22, 0.95,    1.12, 0.16, 1.38, 1.25,   1.18, 0.14, 1.42, 1.25,    0.03,  0.10,  0.12, 0.18],
-    kneel:   [0.48, -0.18, 0.18,  0,    0.04, 0.04,  0.05, 0.35, 0.18, 0.55,   0.25, 0.16, 0.45,    0.18, 0.12, 1.48, 1.25,   0.14, 0.12, 1.48, 1.25,    0.00,  0.04,  0.00, 0.06],
-    lunge:   [0.50, -0.14, 0.32,  0,    0.06, 0.04, -0.08, 0.72, 0.18, 0.85,   0.25, 0.20, 0.50,    1.72, 0.14, 1.48, 0.00,   0.28, 0.12, 1.48, 1.25,    0.04,  0.06, -0.08, 0.08],
-    rise:    [0.72, -0.05, 0.34,  0,    0.06, 0.04, -0.08, 0.45, 0.18, 0.65,   0.30, 0.16, 0.50,    0.75, 0.10, 0.80, -0.05, -0.12, 0.10, 0.55, 0.55,    0.02,  0.04,  0.00, 0.05],
+    prone:   [0.18,  0.00, 1.48,  0,    0.04, 0.04, -0.22, 0.15, 0.42, 0.32,  -0.05, 0.36, 0.22,    0.04, 0.14, 0.18, 0.55,   0.00, 0.10, 0.12, 0.58,    0.00,  0.04,  0.15, 0.10],
+    fours:   [0.44, -0.18, 1.24,  0,    0.12, 0.14, -0.24, 1.28, 0.18, 0.32,   1.24, 0.18, 0.34,    1.28, 0.15, 1.46, 0.56,   1.26, 0.15, 1.46, 0.56,    0.00,  0.00,  0.00, 0.00],
+    crawlR:  [0.42, -0.16, 1.26, -0.10, 0.14, 0.16, -0.18, 1.66, 0.20, 0.30,   0.92, 0.20, 0.48,    0.94, 0.16, 1.24, 0.55,   1.56, 0.16, 1.56, 0.62,   -0.04, -0.07, -0.14, 0.12],
+    crawlL:  [0.42, -0.16, 1.26,  0.10, 0.14, 0.16, -0.18, 0.92, 0.20, 0.48,   1.66, 0.20, 0.30,    1.56, 0.16, 1.56, 0.62,   0.94, 0.16, 1.24, 0.55,    0.04,  0.07,  0.14,-0.12],
+    sag:     [0.28, -0.18, 1.38,  0.08, 0.14, 0.14, -0.05, 1.06, 0.26, 1.04,   1.14, 0.22, 0.92,    1.08, 0.16, 1.38, 0.56,   1.14, 0.15, 1.42, 0.56,    0.03,  0.10,  0.12, 0.18],
+    kneel:   [0.48, -0.18, 0.18,  0,    0.06, 0.06,  0.05, 0.35, 0.18, 0.55,   0.25, 0.16, 0.45,    0.18, 0.12, 1.48, 0.58,   0.14, 0.12, 1.48, 0.58,    0.00,  0.04,  0.00, 0.06],
+    lunge:   [0.50, -0.14, 0.32,  0,    0.06, 0.04, -0.08, 0.72, 0.18, 0.85,   0.25, 0.20, 0.50,    1.72, 0.14, 1.48, 0.00,   0.28, 0.12, 1.48, 0.58,    0.04,  0.06, -0.08, 0.08],
+    rise:    [0.72, -0.05, 0.34,  0,    0.06, 0.04, -0.08, 0.45, 0.18, 0.65,   0.30, 0.16, 0.50,    0.75, 0.10, 0.80, -0.05, -0.12, 0.10, 0.55, 0.45,    0.02,  0.04,  0.00, 0.05],
     back:    [0.18,  0.00, 1.48,  PI,   0.02, 0.02,  0.22,-0.08, 0.42, 0.32,  -0.14, 0.38, 0.25,    0.12, 0.16, 0.24, 0.30,   0.08, 0.14, 0.18, 0.30,    0.00,  0.00,  0.18, 0.14],
     side:    [0.22,  0.00, 1.48,  PI/2, 0.14, 0.14,  0.16, 0.52, 0.20, 0.85,   0.45, 0.24, 0.75,    0.58, 0.14, 0.82, 0.30,   0.42, 0.14, 0.70, 0.30,    0.00,  0.08,  0.10, 0.16],
-    squat:   [0.46,  0.00, 0.48,  0,    0.08, 0.08, -0.16, 0.72, 0.22, 0.45,   0.65, 0.22, 0.50,    1.76, 0.20, 1.98, -0.70,  1.72, 0.20, 1.95, -0.70,   0.00,  0.05,  0.00, 0.05],
+    squat:   [0.46,  0.00, 0.44,  0,    0.08, 0.08, -0.16, 0.72, 0.22, 0.45,   0.65, 0.22, 0.50,    1.72, 0.22, 1.88, -0.60,  1.68, 0.22, 1.85, -0.60,   0.00,  0.05,  0.00, 0.05],
     // Sitting on his ass (matching the sketch): right arm propped behind hip onto carpet,
     // left arm draped lazily forward over thigh/knee, one leg splayed forward and one bent wider.
-    sit:     [0.21,  0.00,-0.06,  0,    0.14, 0.16,  0.24,-0.56, 0.40, 0.18,   0.62, 0.18, 0.72,    1.50, 0.30, 0.30, 0.55,   1.76, 0.44, 1.35, 0.28,    0.02,  0.07, -0.14, 0.16],
-    // Transition keys for sitting down and standing off his ass with physical weight transfer.
-    sitDrop: [0.42, -0.06, 0.32,  0,    0.12, 0.12,  0.08,-0.40, 0.36, 0.25,   0.58, 0.24, 0.55,    1.62, 0.24, 1.75, -0.35,  1.68, 0.26, 1.82, -0.35,   0.04,  0.08, -0.08, 0.10],
-    sitLean: [0.27,  0.04, 0.58,  0.18, 0.16, 0.14, -0.06, 0.95, 0.34, 0.35,   0.82, 0.26, 0.52,    1.55, 0.26, 1.48, 0.25,   1.85, 0.36, 1.78, -0.25,   0.09,  0.16,  0.10, 0.12],
-    sitHeave:[0.44,  0.10, 0.62,  0.06, 0.12, 0.10, -0.14, 0.92, 0.26, 0.45,   0.85, 0.24, 0.55,    1.80, 0.22, 1.88, -0.55,  1.65, 0.20, 1.75, -0.45,   0.05,  0.08,  0.00, 0.08],
-    brace:   [0.64,  0.14, 0.42,  0,    0.08, 0.08, -0.15, 0.95, 0.55, 0.45,   0.85, 0.50, 0.55,    0.65, 0.16, 0.95, 0.10,   0.45, 0.16, 0.80, 0.15,    0.00,  0.12,  0.00, 0.10],
+    sit:     [0.21,  0.00,-0.06,  0,    0.14, 0.16,  0.24,-0.52, 0.30, 0.16,   0.82, 0.12, 0.72,    1.54, 0.30, 0.46, 0.55,   1.92, 0.42, 1.45, 0.28,    0.02,  0.07, -0.14, 0.16],
+    // Recovery poses for falls; intentional sitting and rising solve contacts instead.
+    sitLean: [0.30,  0.05, 0.44,  0.16, 0.14, 0.12, -0.16, 0.88, 0.32, 0.36,   0.78, 0.24, 0.52,    1.58, 0.28, 1.50, 0.15,   1.82, 0.36, 1.70, -0.20,   0.08,  0.14,  0.08, 0.10],
+    sitHeave:[0.46,  0.10, 0.48,  0.06, 0.10, 0.08, -0.18, 0.86, 0.26, 0.45,   0.80, 0.24, 0.52,    1.74, 0.24, 1.78, -0.45,  1.62, 0.24, 1.68, -0.40,   0.04,  0.06,  0.00, 0.06],
+    brace:   [0.72,  0.04, 0.34,  0,    0.06, 0.06, -0.12, 0.92, 0.42, 0.40,   0.82, 0.38, 0.48,    0.34, 0.12, 0.52, 0.05,   0.22, 0.12, 0.38, 0.08,    0.00,  0.10,  0.00, 0.08],
   };
 
   const MAXK = 24;
@@ -143,6 +141,11 @@
   function create(recipe, seed, stand) {
     const rest = new Float64Array(N * 3);
     NAMES.forEach((n, i) => { const j = recipe.joints[n]; rest[i * 3] = j[0]; rest[i * 3 + 1] = j[1]; rest[i * 3 + 2] = j[2]; });
+    const reach = new Float64Array(N);
+    for (let j = 1; j < N; j++) {
+      const p = PARENT[j] * 3, q = j * 3;
+      reach[j] = Math.hypot(rest[q] - rest[p], rest[q + 1] - rest[p + 1], rest[q + 2] - rest[p + 2]);
+    }
     const d = (a, b) => Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]);
     const ds = (a, b) => stand ? Math.hypot(stand[a * 3] - stand[b * 3], stand[a * 3 + 1] - stand[b * 3 + 1], stand[a * 3 + 2] - stand[b * 3 + 2]) : d(a, b);
 
@@ -207,17 +210,26 @@
 
     const frames = new Float64Array(4 * 9);
     const r = {
-      recipe, rest, cons: new Float64Array(C), soft: new Float64Array(E), self: new Float64Array(S),
+      recipe, rest, reach, cons: new Float64Array(C), soft: new Float64Array(E), self: new Float64Array(S),
       rs: rs || 0x6d2b79f5, stand: stand || null,
       P: new Float64Array(N * 3), Q: new Float64Array(N * 3), T: new Float64Array(N * 3),
       M: new Float64Array(MAXK * NP), dur: new Float64Array(MAXK), stepZ: new Float64Array(MAXK),
       stepY: new Float64Array(MAXK), kind: new Uint8Array(MAXK), nk: 0, kt: 0, ki: 0,
-      kp: new Float64Array(NP), kp0: new Float64Array(NP), sitKey: new Float64Array(NP), sitGoal: new Float64Array(NP),
+      kp: new Float64Array(NP), kp0: new Float64Array(NP), sitKey: new Float64Array(NP),
       kr: new Float64Array(N * 9), m: new Float64Array(27), g: new Float64Array(2),
       frames, contact: new Uint8Array(N),
       // Continuous active-ragdoll procedural drift & per-joint phase lag.
       drift: new Float64Array(NDRIFT), driftG: new Float64Array(NDRIFT), driftT: new Float64Array(NDRIFT),
-      jLag: new Float64Array(N), sitNext: 0,
+      jLag: new Float64Array(N),
+      seat: {
+        mode: '', hand: -1, wall: false, primary: -1, phase: 0, clock: 0, wait: 0,
+        speed: 1, side: 1, lead: 0, sx: 0, sz: 0,
+        ready: 0,
+        from: new Float64Array(N * 3), goal: new Float64Array(N * 3), stand: new Float64Array(N * 3),
+        prev: new Float64Array(N * 3),
+        contacts: Array.from({ length: 5 }, () => ({ j: -1, x: 0, y: 0, z: 0, sliding: false, held: false })),
+      },
+      supportFoot: -1, vx: 0, vz: 0,
       state: 'up', t: 0, still: 0, wait: 0, impact: 0, tFall: 0,
       tone: 0, fadeOut: 0.45, tripVx: 0, tripVz: 0, tripDur: 0, tripT: 0, tripTop: 1.5,
       rampIn: 0.75, slipT: 0, slipNext: 2, mir: 1,
@@ -250,7 +262,7 @@
       r.drift[i] += (r.driftG[i] - r.drift[i]) * Math.min(1, dt * 1.6);
     }
     if (r.slipT > 0) r.slipT = Math.max(0, r.slipT - dt);
-    else if (r.state === 'rise' && r.ki < r.nk - 1 && r.t > 1.0) {
+    else if (r.state === 'rise' && !r.seat.mode && r.ki < r.nk - 1 && r.t > 1.0) {
       r.slipNext -= dt;
       if (r.slipNext <= 0) {
         r.slipNext = 1.6 + 2.6 * rand(r);
@@ -325,20 +337,20 @@
     dst[o + 6] = rrange(r, 0.06, 0.30);
     // Arms: propped hand back onto carpet + front arm draped over thigh/knee/floor (or variant).
     if (style < 0.70) {
-      dst[o + prop] = rrange(r, -0.62, -0.34); dst[o + prop + 1] = rrange(r, 0.18, 0.34); dst[o + prop + 2] = rrange(r, 0.04, 0.16);
-      dst[o + front] = rrange(r, 0.45, 0.85); dst[o + front + 1] = rrange(r, 0.08, 0.26); dst[o + front + 2] = rrange(r, 0.42, 0.96);
+      dst[o + prop] = rrange(r, -0.58, -0.34); dst[o + prop + 1] = rrange(r, 0.20, 0.34); dst[o + prop + 2] = rrange(r, 0.08, 0.22);
+      dst[o + front] = rrange(r, 0.68, 0.98); dst[o + front + 1] = rrange(r, 0.06, 0.16); dst[o + front + 2] = rrange(r, 0.52, 0.92);
     } else if (style < 0.88) {
-      dst[o + prop] = rrange(r, 0.35, 0.72); dst[o + prop + 1] = rrange(r, 0.16, 0.34); dst[o + prop + 2] = rrange(r, 0.35, 0.78);
-      dst[o + front] = rrange(r, 0.48, 0.88); dst[o + front + 1] = rrange(r, 0.12, 0.30); dst[o + front + 2] = rrange(r, 0.40, 0.92);
+      dst[o + prop] = rrange(r, 0.42, 0.78); dst[o + prop + 1] = rrange(r, 0.10, 0.24); dst[o + prop + 2] = rrange(r, 0.42, 0.82);
+      dst[o + front] = rrange(r, 0.58, 0.94); dst[o + front + 1] = rrange(r, 0.08, 0.22); dst[o + front + 2] = rrange(r, 0.48, 0.90);
     } else {
-      dst[o + prop] = rrange(r, -0.60, -0.34); dst[o + prop + 1] = rrange(r, 0.18, 0.34); dst[o + prop + 2] = rrange(r, 0.04, 0.16);
-      dst[o + front] = rrange(r, -0.58, -0.32); dst[o + front + 1] = rrange(r, 0.18, 0.34); dst[o + front + 2] = rrange(r, 0.06, 0.18);
+      dst[o + prop] = rrange(r, -0.58, -0.34); dst[o + prop + 1] = rrange(r, 0.20, 0.34); dst[o + prop + 2] = rrange(r, 0.08, 0.22);
+      dst[o + front] = rrange(r, -0.56, -0.32); dst[o + front + 1] = rrange(r, 0.20, 0.34); dst[o + front + 2] = rrange(r, 0.08, 0.22);
     }
-    // Legs: one splayed forward along the carpet, the other bent wider with knee raised.
-    dst[o + straight] = rrange(r, 1.44, 1.62); dst[o + straight + 1] = rrange(r, 0.22, 0.42);
-    dst[o + straight + 2] = rrange(r, 0.16, 0.48); dst[o + straight + 3] = rrange(r, 0.35, 0.85);
-    dst[o + bent] = rrange(r, 1.92, 2.24); dst[o + bent + 1] = rrange(r, 0.32, 0.56);
-    dst[o + bent + 2] = rrange(r, 1.38, 1.82); dst[o + bent + 3] = rrange(r, 0.10, 0.42);
+    // Legs: one splayed forward with a relaxed knee, the other bent wider with knee raised.
+    dst[o + straight] = rrange(r, 1.48, 1.66); dst[o + straight + 1] = rrange(r, 0.24, 0.40);
+    dst[o + straight + 2] = rrange(r, 0.34, 0.62); dst[o + straight + 3] = rrange(r, 0.45, 0.75);
+    dst[o + bent] = rrange(r, 1.85, 2.12); dst[o + bent + 1] = rrange(r, 0.32, 0.52);
+    dst[o + bent + 2] = rrange(r, 1.35, 1.72); dst[o + bent + 3] = rrange(r, 0.15, 0.45);
     dst[o + 21] = mir * rrange(r, -0.02, 0.05);
     dst[o + 22] = mir * rrange(r, -0.06, 0.12);
     dst[o + 23] = rrange(r, -0.42, 0.42);
@@ -348,14 +360,23 @@
   // Takes over a walker: its joints in the world, moving as its body was. Tripped, he does not
   // abruptly cut to zero stiffness; muscle tone fades out over 0.35-0.75 s while his balance
   // tips over his feet and arms reach out weakly to break the fall.
-  function start(r, w, floorY, trip = 0) {
+  function takeWalker(r, w, floorY) {
     const P = w.pose.pos, c = Math.cos(w.yaw), s = Math.sin(w.yaw);
     for (let j = 0; j < N; j++) {
       const lx = P[j * 3], ly = P[j * 3 + 1], lz = P[j * 3 + 2];
       const x = w.x + lx * c + lz * s, z = w.z - lx * s + lz * c, y = floorY + ly;
       r.P[j * 3] = x; r.P[j * 3 + 1] = y; r.P[j * 3 + 2] = z;
-      r.Q[j * 3] = x - w.vx * H; r.Q[j * 3 + 1] = y; r.Q[j * 3 + 2] = z - w.vz * H;
+      const o = j * 3, v = w.jointV;
+      r.Q[o] = x - (v ? v[o] : w.vx) * H;
+      r.Q[o + 1] = y - (v ? v[o + 1] : 0) * H;
+      r.Q[o + 2] = z - (v ? v[o + 2] : w.vz) * H;
     }
+  }
+
+  function start(r, w, floorY, trip = 0) {
+    takeWalker(r, w, floorY);
+    const P = w.pose.pos, s = Math.sin(w.yaw), c = Math.cos(w.yaw);
+    r.seat.mode = ''; r.supportFoot = -1;
     r.ax = w.x; r.az = w.z; r.ayaw = w.yaw; r.floor = floorY;
     r.mir = rand(r) < 0.5 ? 1 : -1;
     resetDrift(r);
@@ -391,130 +412,455 @@
     output(r);
   }
 
-  // Sit down on his ass: if instant is true, places and physically settles him already seated
-  // (e.g. found round a corner); otherwise lowers him from walking via active-ragdoll physics.
   function sit(r, w, floorY, world, instant = false) {
+    takeWalker(r, w, floorY);
     r.ax = w.x; r.az = w.z; r.ayaw = w.yaw; r.floor = floorY; r.gy = floorY;
-    r.drunk = clamp(((w && w.T != null ? w.T : 0.85) - 0.5) / 0.5, 0, 1);
-    r.wasted = rand(r) < 0.30 + 0.30 * r.drunk ? 1 : 0;
-    r.pace = r.wasted ? 1.38 + 0.52 * rand(r) : 0.95 + 0.32 * rand(r);
-    r.rampIn = 0.65 + 0.35 * rand(r);
-    r.mir = rand(r) < 0.5 ? 1 : -1;
-    resetDrift(r);
-    makeSitPose(r, r.sitKey, 0, r.mir);
-    r.sitGoal.set(r.sitKey);
-    r.sitNext = 2.5 + 4.5 * rand(r);
+    r.drunk = clamp(((w.T ?? 0.85) - 0.5) / 0.5, 0, 1);
     r.crawling = false; r.crawlStep = 0; r.crawled = 0; r.faltered = 0; r.way = 'sit';
     r.air = 0; r.still = 0; r.tFall = 0; r.impact = 0; r.tone = 0; r.tripDur = 0;
+    r.wait = rrange(r, 1.2, 2.6);
     r.contact.fill(0);
+    prepareSeat(r, instant ? 'rest' : 'lower');
+    const a = r.seat, P = r.P, c = Math.cos(r.ayaw), s = Math.sin(r.ayaw);
+    // Don't use sitting muscles to stop a running body or save a step off a ledge.
+    if (!instant && Math.hypot(w.vx, w.vz) > 0.75) { loseSeat(r); output(r); return; }
+    for (let side = 0; side < 2; side++) {
+      const j = LEG[side][3], o = j * 3;
+      const y = carpet(r, world, j, P[o], P[o + 2]);
+      if (!instant && (!w.feet || w.feet[side].down) && Math.abs(P[o + 1] - y) < 0.055) {
+        setSupport(a.contacts[side], j, P[o], y, P[o + 2], true);
+      }
+    }
+    const hipSide = a.contacts[0].held !== a.contacts[1].held ? (a.contacts[0].held ? 1 : -1) : rand(r) < 0.5 ? 1 : -1;
+    a.side = hipSide;
+    a.sx = P[0] + (instant ? 0 : 0.13 * w.vx - s * 0.10 + c * hipSide * 0.055);
+    a.sz = P[2] + (instant ? 0 : 0.13 * w.vz - c * 0.10 - s * hipSide * 0.055);
+    const q = world.push(a.sx, r.floor + 0.22, a.sz, 0.235);
+    a.sx = q[0]; a.sz = q[1];
+    if (!Number.isFinite(carpet(r, world, PEL, a.sx, a.sz))) { loseSeat(r); output(r); return; }
+    if (!instant) wallSupport(r, world);
+    makeSitPose(r, r.sitKey, 0, hipSide);
+    r.sitKey[0] = 0.157;
+    r.sitKey[1] = (a.sx - r.ax) * s + (a.sz - r.az) * c;
+    r.sitKey[21] = (a.sx - r.ax) * c - (a.sz - r.az) * s;
+    r.sitKey[2] = a.wall ? rrange(r, 0.01, 0.18) : rrange(r, 0.23, 0.39);
+    r.sitKey[22] = -hipSide * rrange(r, 0.17, 0.28);
+    fk(r, r.sitKey, false, false);
+    a.goal.set(r.T);
+    if (!a.wall) findHand(r, world, a.goal);
+    for (let side = 0; side < 2; side++) {
+      const j = LEG[side][3], path = a.contacts[3 + side];
+      const dx = c * SGN[side], dz = -s * SGN[side];
+      const lead = SGN[side] === hipSide ? 0.48 : 0.60;
+      for (let i = 0; i < 7; i++) {
+        const width = 0.21 + 0.035 * (i % 3), forward = lead - 0.065 * Math.floor(i / 3);
+        const x = a.sx + dx * width + s * forward, z = a.sz + dz * width + c * forward;
+        const y = carpet(r, world, j, x, z);
+        if (Number.isFinite(y)) { setSupport(path, j, x, y, z); break; }
+      }
+    }
+    r.state = instant ? 'sit' : 'sitDown'; r.t = 0;
     if (instant) {
-      r.kp.set(r.sitKey);
-      fk(r, r.kp, false);
-      r.P.set(r.T); r.Q.set(r.T);
-      r.state = 'sit'; r.t = 0;
-      // Settle physically onto the carpet and against any nearby wall so limbs carry real weight.
-      for (let i = 0; i < 140; i++) {
-        r.t += H;
-        fk(r, r.sitKey, true);
+      // Offscreen spawn is the only direct placement; live transitions always keep P and Q.
+      r.P.set(a.goal); r.Q.set(a.goal);
+      for (let i = 0; i < 150 && a.mode; i++) {
+        seatTargets(r, H, world);
         sub(r, world);
       }
-      r.ax = r.P[0]; r.az = r.P[2];
-      world.ground(r.ax, r.P[1] + 0.3, r.az, r.g);
-      if (Number.isFinite(r.g[0])) r.floor = r.g[0];
-      r.impact = 0;
-      output(r);
-      return;
+      a.goal.set(r.P);
     }
-    // Live sit-down: start seamlessly from the walker's current pose and velocity.
-    const P = w.pose.pos, c = Math.cos(w.yaw), s = Math.sin(w.yaw);
-    for (let j = 0; j < N; j++) {
-      const lx = P[j * 3], ly = P[j * 3 + 1], lz = P[j * 3 + 2];
-      const x = w.x + lx * c + lz * s, z = w.z - lx * s + lz * c, y = floorY + ly;
-      r.P[j * 3] = x; r.P[j * 3 + 1] = y; r.P[j * 3 + 2] = z;
-      r.Q[j * 3] = x - w.vx * H; r.Q[j * 3 + 1] = y; r.Q[j * 3 + 2] = z - w.vz * H;
-    }
-    copyKey(r.kp0, 0, 'stand', r.mir, r, 0.2);
-    copyKey(r.M, 0, 'sitDrop', r.mir, r, 0.9);
-    for (let i = 0; i < NP; i++) r.M[NP + i] = r.sitKey[i];
-    r.dur[0] = (0.95 + 0.45 * rand(r)) * (0.85 + 0.25 * r.pace);
-    r.dur[1] = (1.05 + 0.55 * rand(r)) * (0.85 + 0.25 * r.pace);
-    r.stepZ[0] = 0; r.stepY[0] = 0; r.kind[0] = 0;
-    r.stepZ[1] = 0; r.stepY[1] = 0; r.kind[1] = 0;
-    r.nk = 2; r.ki = 0; r.kt = 0;
-    r.kp.set(r.kp0);
-    r.state = 'sitDown'; r.t = 0;
     output(r);
   }
 
-  // Stand back up from sitting on his ass: procedurally chooses how he shifts weight, braces
-  // and heaves upright, with active-ragdoll wobble and occasional drunken falter.
   function standFromSit(r, world) {
     if (r.state !== 'sit' && r.state !== 'sitDown') return;
-    r.ax = r.P[0]; r.az = r.P[2];
-    world.ground(r.ax, r.P[1] + 0.3, r.az, r.g);
+    const P = r.P, a = r.seat;
+    world.ground(P[0], P[1] + 0.3, P[2], r.g);
     if (Number.isFinite(r.g[0])) r.floor = r.g[0];
-    // Clear flush wall contact so standing up has room beside a wall.
-    const cq = world.push(r.ax, r.floor + 1.0, r.az, 0.38);
-    if (cq[0] !== r.ax || cq[1] !== r.az) {
-      world.ground(cq[0], r.P[1] + 0.3, cq[1], r.g);
-      if (Math.abs(r.g[0] - r.floor) < 0.3) { r.ax = cq[0]; r.az = cq[1]; r.floor = r.g[0]; }
-    }
-    const mir = rand(r) < 0.5 ? r.mir : -r.mir;
-    r.mir = mir;
-    r.way = 'sit';
-    r.crawled = 0; r.faltered = 0;
-    r.wasted = rand(r) < 0.28 + 0.35 * r.drunk ? 1 : 0;
-    r.pace = r.wasted ? 1.38 + 0.50 * rand(r) : 0.92 + 0.32 * rand(r);
-    r.rampIn = 0.55 + 0.30 * rand(r);
-    resetDrift(r);
+    // A sliding wall grip is released, not moved across the carpet to be reused as a plant.
+    prepareSeat(r, 'rise');
+    r.state = 'rise'; r.t = 0; r.way = 'sit'; r.air = 0;
+    r.crawling = false; r.crawled = 0; r.faltered = 0;
+    if (!chooseFeet(r, world)) { loseSeat(r); return; }
+    // Leave the far sole where it already bears weight while gathering the first foot.
+    const rear = LEG[1 - a.primary][3], o = rear * 3;
+    const y = carpet(r, world, rear, P[o], P[o + 2]);
+    if (Math.abs(y - P[o + 1]) < 0.04) setSupport(a.contacts[3], rear, P[o], y, P[o + 2], true);
+    if (P[1] - r.floor < 0.42) findHand(r, world, P);
+    a.side = a.hand >= 0 ? SGN[a.hand] : SGN[a.primary];
+    a.lead = a.hand >= 0 && a.hand !== a.primary && rand(r) < 0.65 ? 1 : 0;
+  }
 
-    const style = rand(r);
-    const planKeys = [];
-    if (style < 0.45) {
-      // Rock forward onto hands/feet into a wobbly lopsided squat, then heave upright.
-      planKeys.push(['sitLean', 0.85, 0, (rand(r) - 0.5) * 0.30, 0]);
-      if (r.wasted && rand(r) < 0.40) {
-        r.faltered = 1;
-        planKeys.push(['sit', 0.70, 0, 0, 0]);
-        planKeys.push(['sitLean', 0.80, 0, 0, 0]);
-      }
-      planKeys.push(['sitHeave', 0.85, 0.08, 0, 0]);
-      planKeys.push(['rise', 0.75, 0, 0, 0]);
-      planKeys.push(['stand', 0.85, 0, 0, 0]);
-    } else if (style < 0.80) {
-      // Lean sideways onto one hand, roll onto a knee + lunge foot, wobble upright.
-      planKeys.push(['sitLean', 0.85, 0, mir * rrange(r, 0.22, 0.55), 0]);
-      planKeys.push(['lunge', 0.85, 0.06, 0, 0]);
-      if (r.wasted && rand(r) < 0.35) {
-        r.faltered = 1;
-        planKeys.push(['kneel', 0.72, 0, 0, 0]);
-        planKeys.push(['lunge', 0.75, 0, 0, 0]);
-      }
-      planKeys.push(['rise', 0.75, 0, 0, 0]);
-      planKeys.push(['stand', 0.85, 0, 0, 0]);
-    } else {
-      // Tip forward/side onto hands & knees (maybe 1-2 clumsy crawl strides), then heave up.
-      planKeys.push(['sitLean', 0.80, 0, mir * rrange(r, 0.3, 0.7), 0]);
-      planKeys.push(['fours', 0.85, 0, 0, 0]);
-      const rm = crawlRoom(world, r.ax, r.floor, r.az, r.ayaw);
-      if (rm >= 0.45 && rand(r) < 0.45 + 0.25 * r.drunk) {
-        const nC = rm >= 0.9 ? 2 : 1;
-        r.crawled = nC;
-        let side = rand(r) < 0.5 ? 0 : 1;
-        for (let c = 0; c < nC; c++) {
-          planKeys.push([side ? 'crawlL' : 'crawlR', 0.72 + 0.24 * rand(r), 0.26 + 0.14 * rand(r), (rand(r) - 0.5) * 0.32, 1]);
-          side = 1 - side;
-        }
-        planKeys.push(['fours', 0.55, 0, 0, 0]);
-      }
-      planKeys.push(['kneel', 0.75, 0, 0, 0]);
-      planKeys.push(['lunge', 0.70, 0, 0, 0]);
-      planKeys.push(['rise', 0.70, 0, 0, 0]);
-      planKeys.push(['stand', 0.85, 0, 0, 0]);
+  /* ---------- contact-driven seated actions ---------- */
+  function prepareSeat(r, mode) {
+    const a = r.seat;
+    a.mode = mode; a.from.set(r.P);
+    a.hand = -1; a.primary = -1; a.wall = false;
+    a.phase = 0; a.clock = 0; a.ready = 0;
+    a.wait = mode === 'rest' ? 0 : rrange(r, 0.12, 0.34);
+    a.speed = rrange(r, 0.88, 1.14);
+    for (const c of a.contacts) { c.j = -1; c.held = false; }
+    r.supportFoot = -1;
+  }
+
+  function loseSeat(r) {
+    r.seat.mode = ''; r.supportFoot = -1;
+    r.state = 'fall'; r.t = 0; r.still = 0; r.tFall = 0; r.air = 0;
+    r.tone = 0; r.fadeOut = 0.2; r.tripDur = 0;
+    r.ax = r.P[0]; r.az = r.P[2];
+    r.wasted = 0; r.pace = 1.05; r.rampIn = 0.65; r.slipT = 0; r.slipNext = 2;
+  }
+
+  function setSupport(c, j, x, y, z, held = false, sliding = false) {
+    c.j = j; c.x = x; c.y = y; c.z = z; c.held = held; c.sliding = sliding;
+  }
+
+  function freeAt(world, x, y, z, rad, tolerance = 0.004) {
+    const q = world.push(x, y, z, rad);
+    return Math.hypot(q[0] - x, q[1] - z) <= tolerance;
+  }
+
+  function carpet(r, world, j, x, z) {
+    const rad = RAD[j], g = r.g;
+    world.ground(x, r.floor + 0.18, z, g);
+    if (Math.abs(g[0] - r.floor) > 0.085 || g[1] - g[0] < 2 * rad) return NaN;
+    const y = g[0] + rad;
+    return freeAt(world, x, y, z, rad + 0.012) ? y : NaN;
+  }
+
+  function wallSupport(r, world) {
+    const a = r.seat, P = r.P;
+    let best = Infinity;
+    // Growing a probe centered on the actual shoulder yields the nearby face normal.
+    const probe = world.wall ? { push: world.wall } : world;
+    for (let side = 0; side < 2; side++) {
+      const [sh, , , j] = ARM[side], o = sh * 3;
+      const px = P[o], pz = P[o + 2], y = r.floor + 0.99;
+      const q = probe.push(px, y, pz, 0.41);
+      const dx = q[0] - px, dz = q[1] - pz, d = Math.hypot(dx, dz);
+      if (d < 0.03) continue;
+      const reach = 0.41 - d - RAD[j];
+      if (reach < -0.03 || reach > 0.31) continue;
+      const x = px - dx * reach / d, z = pz - dz * reach / d;
+      if (!freeAt(world, x, y, z, RAD[j]) || freeAt(probe, x, y, z, RAD[j] + 0.03)) continue;
+      if (!freeAt(world, x, r.floor + 0.48, z, RAD[j]) ||
+          freeAt(probe, x, r.floor + 0.48, z, RAD[j] + 0.03)) continue;
+      const score = reach + rrange(r, 0, 0.08);
+      if (score >= best) continue;
+      best = score;
+      a.hand = side; a.wall = true;
+      setSupport(a.contacts[2], j, x, y, z, false, true);
     }
-    buildPlan(r, planKeys, 0, false);
-    r.kp0.set(r.kp);
-    r.state = 'rise'; r.t = 0;
+  }
+
+  // Two-bone goal on the anatomical side of the hinge; wrist follows the forearm and
+  // the ankle uses the standing sole vector. The physical hard constraints still win.
+  function bendTo(r, T, side, hand, x, y, z) {
+    const [a, b, c, d] = (hand ? ARM : LEG)[side];
+    const o = a * 3, bo = b * 3, co = c * 3, eo = d * 3;
+    const cs = Math.cos(r.ayaw), sn = Math.sin(r.ayaw), rest = r.stand || r.rest;
+    let fx = 0, fy = 0, fz = 0;
+    if (!hand) {
+      const lx = rest[co] - rest[eo], lz = rest[co + 2] - rest[eo + 2];
+      fx = lx * cs + lz * sn; fy = rest[co + 1] - rest[eo + 1]; fz = -lx * sn + lz * cs;
+      x += fx; y += fy; z += fz;
+    }
+    let ux = x - T[o], uy = y - T[o + 1], uz = z - T[o + 2];
+    const len = Math.hypot(ux, uy, uz) || 1e-6;
+    ux /= len; uy /= len; uz /= len;
+    const l1 = r.reach[b], l2 = r.reach[c] + (hand ? r.reach[d] : 0);
+    const dist = clamp(len, (l1 + l2) * 0.52, l1 + l2 - 0.002);
+    const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
+    const bend = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+    const sidew = (hand ? 0.85 : 0.20) * SGN[side], fw = hand ? -0.6 : 1;
+    let px = cs * sidew + sn * fw, py = hand ? -0.15 : 0.57, pz = -sn * sidew + cs * fw;
+    const dot = px * ux + py * uy + pz * uz;
+    px -= dot * ux; py -= dot * uy; pz -= dot * uz;
+    const pl = Math.hypot(px, py, pz) || 1;
+    T[bo] = T[o] + ux * along + px * bend / pl;
+    T[bo + 1] = T[o + 1] + uy * along + py * bend / pl;
+    T[bo + 2] = T[o + 2] + uz * along + pz * bend / pl;
+    x = T[o] + ux * dist; y = T[o + 1] + uy * dist; z = T[o + 2] + uz * dist;
+    const f = hand ? r.reach[c] / l2 : 1;
+    T[co] = lerp(T[bo], x, f); T[co + 1] = lerp(T[bo + 1], y, f); T[co + 2] = lerp(T[bo + 2], z, f);
+    T[eo] = x - fx; T[eo + 1] = y - fy; T[eo + 2] = z - fz;
+    return len <= l1 + l2 - 0.006 && len >= (l1 + l2) * 0.51;
+  }
+
+  function findHand(r, world, X) {
+    const a = r.seat, c = Math.cos(r.ayaw), s = Math.sin(r.ayaw), rise = a.mode === 'rise';
+    let best = Infinity;
+    // Seeded preference only comes after floor, reach and forearm clearance pass.
+    for (let side = 0; side < 2; side++) {
+      const [sh, el, wr, j] = ARM[side], o = j * 3, h = sh * 3;
+      const reach = r.reach[el] + r.reach[wr] + r.reach[j];
+      const py = Math.min(X[h + 1], r.floor + 0.593);
+      for (let i = 0; i < 10; i++) {
+        const sideGap = i < 9 ? 0.085 + 0.075 * (i % 3) : 0;
+        const fore = i < 9 ? (Math.floor(i / 3) - 1) * 0.12 + (rise ? 0.15 : -0.095) : 0;
+        const x = i === 9 ? X[o] : X[h] + c * SGN[side] * sideGap + s * fore;
+        const z = i === 9 ? X[o + 2] : X[h + 2] - s * SGN[side] * sideGap + c * fore;
+        const y = carpet(r, world, j, x, z);
+        const d = Math.hypot(x - X[h], y - py, z - X[h + 2]);
+        if (!Number.isFinite(y) || d > reach - 0.022 || (i === 9 && Math.abs(X[o + 1] - y) > 0.06)) continue;
+        if (!freeAt(world, (x + X[h]) / 2, (y + py) / 2, (z + X[h + 2]) / 2, 0.086)) continue;
+        const travel = Math.hypot(X[o] - x, X[o + 1] - y, X[o + 2] - z);
+        const bias = rise ? Math.hypot(x - r.P[0], z - r.P[2]) * 0.24 : 0;
+        const score = travel * 0.38 + bias + rrange(r, 0, 0.20) - (i === 9 ? 0.055 : 0);
+        if (score >= best) continue;
+        best = score; a.hand = side;
+        setSupport(a.contacts[2], j, x, y, z, rise && travel < 0.018);
+      }
+    }
+  }
+
+  function chooseFeet(r, world) {
+    const a = r.seat, P = r.P, S = r.stand || r.rest, Q = r.Q, ch = CHE * 3;
+    // Short look-ahead of trunk mass biases the transfer toward his actual momentum.
+    const bx = lerp(P[0], P[ch], 0.37) + clamp((P[0] - Q[0]) * 14, -0.12, 0.12);
+    const bz = lerp(P[2], P[ch + 2], 0.37) + clamp((P[2] - Q[2]) * 14, -0.12, 0.12);
+    let best = Infinity;
+    const yaw0 = r.ayaw;
+    for (let turn = -1; turn <= 1; turn++) {
+      const yaw = yaw0 + turn * 0.24, c = Math.cos(yaw), s = Math.sin(yaw);
+      for (let i = 0; i < 20; i++) {
+        const side = i % 2, ft = LEG[side][3], o = ft * 3;
+        const lat = (Math.floor(i / 2) % 3 - 1) * 0.145;
+        const forward = 0.12 + Math.floor(i / 6) * 0.085;
+        const x = i >= 18 ? P[o] - S[o] * c - S[o + 2] * s : bx + c * lat + s * forward;
+        const z = i >= 18 ? P[o + 2] + S[o] * s - S[o + 2] * c : bz - s * lat + c * forward;
+        if (Math.hypot(x - P[0], z - P[2]) > 0.57) continue;
+        let clear = true, travel = 0;
+        for (let j = 0; j < N && clear; j++) {
+          const k = j * 3, xx = x + S[k] * c + S[k + 2] * s, zz = z - S[k] * s + S[k + 2] * c;
+          const y = r.floor + S[k + 1];
+          clear = freeAt(world, xx, y, zz, RAD[j] + (j <= CHE ? 0.048 : 0.012));
+          if (j === LEG[0][3] || j === LEG[1][3]) {
+            const fY = carpet(r, world, j, xx, zz);
+            clear &&= Math.abs(fY - y) < 0.034;
+            const hip = LEG[j === LEG[0][3] ? 0 : 1][0] * 3;
+            if (j === ft && P[1] - r.floor < 0.42) {
+              const d = Math.hypot(P[hip] - xx, P[hip + 2] - zz);
+              clear &&= d >= 0.30;
+            }
+            clear &&= Math.hypot(P[hip] - xx, P[hip + 2] - zz) < 0.57;
+            clear &&= freeAt(world, (P[k] + xx) / 2, Math.max(P[k + 1], y) + 0.095, (P[k + 2] + zz) / 2, RAD[j]);
+            travel += Math.hypot(xx - P[k], y - P[k + 1], zz - P[k + 2]) * (j === ft ? 1 : 0.35);
+          }
+        }
+        if (!clear) continue;
+        const score = travel * 1.8 + Math.hypot(x - bx, z - bz) * 0.30 + Math.abs(turn) * 0.08 + rrange(r, 0, 0.20);
+        if (score >= best) continue;
+        best = score; a.primary = side; r.ax = x; r.az = z; r.ayaw = yaw;
+      }
+    }
+    if (a.primary < 0) return false;
+    r.supportFoot = a.primary;
+    const c = Math.cos(r.ayaw), s = Math.sin(r.ayaw);
+    for (let j = 0; j < N; j++) {
+      const o = j * 3;
+      a.stand[o] = r.ax + S[o] * c + S[o + 2] * s;
+      a.stand[o + 1] = r.floor + S[o + 1];
+      a.stand[o + 2] = r.az - S[o] * s + S[o + 2] * c;
+    }
+    for (let side = 0; side < 2; side++) {
+      const j = LEG[side][3], o = j * 3, X = a.stand;
+      const y = carpet(r, world, j, X[o], X[o + 2]);
+      const held = Math.hypot(X[o] - P[o], y - P[o + 1], X[o + 2] - P[o + 2]) < 0.024;
+      setSupport(a.contacts[side], j, X[o], y, X[o + 2], held);
+    }
+    return true;
+  }
+
+  function useSupport(r, world, c, side, hand, seek, height = 0) {
+    if (c.j < 0) return;
+    const a = r.seat, P = r.P, T = r.T, o = c.j * 3, rad = RAD[c.j];
+    if (c.sliding) {
+      c.y = clamp(T[ARM[side][0] * 3 + 1] - 0.29, r.floor + 0.30, r.floor + 0.99);
+      const q = world.wall ? world.wall(c.x, c.y, c.z, rad + 0.033) : world.push(c.x, c.y, c.z, rad + 0.033);
+      if (Math.hypot(q[0] - c.x, q[1] - c.z) < 0.004 || !freeAt(world, c.x, c.y, c.z, rad)) {
+        c.j = -1; c.held = false; a.wall = false; return;
+      }
+    } else if (!Number.isFinite(carpet(r, world, c.j, c.x, c.z)) ||
+               Math.abs(r.g[0] + rad - c.y) > 0.03) {
+      if (a.mode === 'rise' || c.held && a.mode === 'lower') { loseSeat(r); return; }
+      c.j = -1; c.held = false; return;
+    }
+    if (seek <= 0 && !c.held) return;
+    const t = c.held ? 1 : seek;
+    const x = lerp(T[o], c.x, t), y = lerp(T[o + 1], c.y, t) + height, z = lerp(T[o + 2], c.z, t);
+    const reachable = bendTo(r, T, side, hand, x, y, z);
+    const gap = Math.hypot(P[o] - c.x, P[o + 2] - c.z);
+    const vertical = Math.abs(P[o + 1] - c.y);
+    // A requested landing is only a guess. When a swinging sole actually settles on
+    // nearby clear carpet, load that spot instead of dragging it to the planned mark.
+    if (!hand && a.mode === 'rise' && !c.held && seek > 0.98 && height < 0.01 && gap < 0.24) {
+      const y0 = carpet(r, world, c.j, P[o], P[o + 2]);
+      if (Math.abs(P[o + 1] - y0) < 0.022) {
+        c.x = P[o]; c.y = y0; c.z = P[o + 2]; c.held = true;
+      }
+    }
+    if (!c.held && reachable && t > 0.86 && height < 0.015 && gap < 0.037 &&
+        vertical < (c.sliding ? 0.13 : 0.05)) c.held = true;
+  }
+
+  function seatTargets(r, dt, world) {
+    const a = r.seat, P = r.P, T = r.T, c = Math.cos(r.ayaw), s = Math.sin(r.ayaw);
+    a.clock += dt * a.speed;
+    const t = Math.max(0, a.clock - a.wait);
+    if (a.mode === 'lower' || a.mode === 'rest') {
+      const rest = a.mode === 'rest', u = rest ? 1 : smooth(t / 1.60);
+      const rock = Math.sin(PI * u) * (a.wall ? 0.047 : 0.105);
+      for (let k = 0; k < N * 3; k += 3) {
+        const lean = k < 39 ? rock : 0;
+        T[k] = lerp(a.from[k], a.goal[k], u) + s * lean;
+        T[k + 1] = lerp(a.from[k + 1], a.goal[k + 1], u);
+        T[k + 2] = lerp(a.from[k + 2], a.goal[k + 2], u) + c * lean;
+        if (rest && k >= NEC * 3 && k <= HEA * 3) {
+          const sway = 0.016 * Math.sin(a.clock * 0.83) * (k === HEA * 3 ? 1 : 0.4);
+          T[k] += c * sway; T[k + 2] -= s * sway;
+        }
+      }
+      // Rest where the solver put him. Re-solving a bent knee from a stationary
+      // ankle every tick can flip its bend plane as the hips settle on the carpet.
+      if (rest) return;
+      // Move the feet out one at a time: retaining a stance-width pair under the hips
+      // all the way down would force impossible flexion.
+      for (let side = 0; side < 2 && a.mode; side++) {
+        const anchor = a.contacts[side], next = a.contacts[side + 3];
+        const leave = SGN[side] === a.side ? 0.39 : 0.57;
+        if (u > leave) { anchor.j = -1; anchor.held = false; }
+        const seek = smooth((u - leave) / 0.29);
+        useSupport(r, world, anchor, side, false, 1);
+        if (a.mode) useSupport(r, world, next, side, false, seek, next.held ? 0 : 0.09 * Math.sin(PI * seek));
+      }
+      if (a.mode && a.hand >= 0) {
+        const sh = ARM[a.hand][0] * 3, contact = a.contacts[2];
+        if (!a.wall && contact.j >= 0) {
+          const dip = smooth((u - 0.55) / 0.38) * clamp(T[sh + 1] - r.floor - 0.595, 0, 0.10);
+          for (let j = 1; j <= 12; j++) T[j * 3 + 1] -= dip * (j === WAI ? 0.4 : 1);
+        }
+        useSupport(r, world, contact, a.hand, true, a.wall ? smooth(t / 0.35) : smooth((u - 0.55) / 0.38));
+      }
+      if (!rest && a.mode && t > 1.75 && P[1] - r.floor < 0.285) {
+        a.goal.set(P);
+        a.mode = 'rest'; r.state = 'sit'; r.t = 0;
+      } else if (!rest && t > 2.6) loseSeat(r);
+      return;
+    }
+
+    const p = a.contacts[a.primary], other = a.contacts[1 - a.primary], hand = a.contacts[2];
+    // Stages advance on acquisition. Tuck the foot while the hips stay down, rock the
+    // chest over the ball and only then extend onto the feet.
+    const gathering = a.phase === 0, loading = a.phase === 1;
+    const u = smooth(t / (gathering ? 0.76 : loading ? 0.74 : 1.08));
+    const stand = a.stand, from = a.from;
+    const h = r.floor + (gathering ? Math.max(from[1] - r.floor, 0.31) : Math.max(0.49, from[1] - r.floor));
+    const cx = loading ? (p.x + other.x) / 2 : stand[0];
+    const cz = loading ? (p.z + other.z) / 2 : stand[2];
+    const dx = cx - from[0], dz = cz - from[2];
+    const shift = gathering ? 0.04 : 0.84, bias = loading ? 0.035 * a.side : 0;
+    const lean = gathering ? 0.115 : 0.13;
+    for (let j = 0; j < N; j++) {
+      const o = j * 3, trunk = j <= 12;
+      const upper = j === PEL ? 0 : j === WAI ? 0.56 : 1;
+      const dxJ = trunk ? stand[o] - stand[0] : from[o] - from[0];
+      const dzJ = trunk ? stand[o + 2] - stand[2] : from[o + 2] - from[2];
+      const dyJ = trunk ? (stand[o + 1] - stand[1]) * (gathering ? 0.74 : 0.84) : from[o + 1] - from[1];
+      const x = a.phase === 2 ? stand[o] : from[0] + dx * shift + dxJ + c * bias + (trunk ? s * lean * upper : 0);
+      const y = a.phase === 2 ? stand[o + 1] : h + dyJ;
+      const z = a.phase === 2 ? stand[o + 2] : from[2] + dz * shift + dzJ - s * bias + (trunk ? c * lean * upper : 0);
+      T[o] = lerp(from[o], x, u); T[o + 1] = lerp(from[o + 1], y, u); T[o + 2] = lerp(from[o + 2], z, u);
+    }
+    // Mitt-first and foot-first paths make different transfers, not just different tempos.
+    const pSeek = gathering ? smooth((t - (a.lead ? 0.24 : 0.02)) / 0.63) : 1;
+    const oSeek = gathering ? 0 : loading ? smooth((t - 0.05) / 0.63) : 1;
+    useSupport(r, world, p, a.primary, false, pSeek, p.held ? 0 : 0.085 * Math.sin(PI * pSeek));
+    if (!a.mode) return;
+    useSupport(r, world, other, 1 - a.primary, false, oSeek, other.held ? 0 : 0.085 * Math.sin(PI * oSeek));
+    if (!a.mode) return;
+    if (!gathering) a.contacts[3].held = false;
+    else if (a.contacts[3].held) {
+      const rear = a.contacts[3], i = rear.j * 3;
+      if (!Number.isFinite(carpet(r, world, rear.j, rear.x, rear.z))) { loseSeat(r); return; }
+      T[i] = rear.x; T[i + 1] = rear.y; T[i + 2] = rear.z;
+    }
+    // The already planted feet agree with the final standing goal; let canonical knee
+    // poles take over near extension, where the bend plane is poorly conditioned.
+    if (a.phase === 2 && u > 0.75) {
+      const b = smooth((u - 0.75) / 0.25);
+      for (const leg of LEG) for (let j = 1; j < 4; j++) {
+        const o = leg[j] * 3;
+        for (let k = o; k < o + 3; k++) T[k] = lerp(T[k], stand[k], b);
+      }
+    }
+    if (a.hand >= 0 && hand.j >= 0) {
+      if (!gathering && (!loading || t > 0.36)) { hand.j = -1; hand.held = false; }
+      else {
+        const hs = smooth((t - (gathering && !a.lead ? 0.20 : 0)) / 0.48);
+        const sh = ARM[a.hand][0] * 3;
+        const dip = hs * clamp(T[sh + 1] - r.floor - 0.60, 0, 0.11);
+        for (let j = NEC; j <= HEA; j++) T[j * 3 + 1] -= dip * 0.6;
+        useSupport(r, world, hand, a.hand, true, hs);
+      }
+    }
+  }
+
+  function seatProgress(r) {
+    const a = r.seat;
+    if (a.mode !== 'rise') return;
+    const t = a.clock - a.wait, P = r.P, Q = r.Q;
+    const p = a.contacts[a.primary], other = a.contacts[1 - a.primary], ch = CHE * 3;
+    const x = lerp(P[0], P[ch], 0.44) + (P[0] - Q[0]) * 11;
+    const z = lerp(P[2], P[ch + 2], 0.44) + (P[2] - Q[2]) * 11;
+    const balanced = p.held && other.held && Math.hypot(x - (p.x + other.x) / 2, z - (p.z + other.z) / 2) < 0.19;
+    const hand = a.contacts[2];
+    if ((a.phase === 0 && p.held && t > (hand.j >= 0 && !hand.held ? 1.08 : 0.78)) ||
+        (a.phase === 1 && balanced && t > 0.76 && P[1] - r.floor > 0.34)) {
+      if (a.phase === 1) {
+        // Centre the finish over the feet he actually found. Keep both soles fixed;
+        // the walking controller inherits their real spacing and heading.
+        const S = a.stand, p0 = p.j * 3, p1 = other.j * 3;
+        const dx = (p.x + other.x - S[p0] - S[p1]) / 2;
+        const dz = (p.z + other.z - S[p0 + 2] - S[p1 + 2]) / 2;
+        for (let i = 0; i < S.length; i += 3) { S[i] += dx; S[i + 2] += dz; }
+        r.ax += dx; r.az += dz;
+        for (let side = 0; side < 2; side++) {
+          const foot = a.contacts[side];
+          bendTo(r, S, side, false, foot.x, foot.y, foot.z);
+        }
+      }
+      a.phase++; a.clock = 0; a.wait = 0; a.from.set(P);
+      return;
+    }
+    if (a.phase === 2 && t > 0.94 && balanced) {
+      // A tucked arm against a wall need not match the nominal stand. The walker
+      // inherits that arm; the handoff depends on loaded feet and an upright trunk.
+      const upright = P[1] > a.stand[1] - 0.045 && P[ch + 1] > a.stand[ch + 1] - 0.045;
+      const speed = Math.hypot(P[0] - Q[0], P[1] - Q[1], P[2] - Q[2]) / H;
+      a.ready = upright && speed < 0.22 ? a.ready + H : 0;
+      if (a.ready > 0.10) { r.state = 'up'; a.mode = ''; return; }
+    }
+    // No support, no snap to a standing walker. Preserve both Verlet frames.
+    if (t > (a.phase === 2 ? 2.9 : 1.85)) loseSeat(r);
+  }
+
+  function holdSupports(r) {
+    const P = r.P, Q = r.Q;
+    for (const c of r.seat.contacts) {
+      if (!c.held) continue;
+      const o = c.j * 3;
+      const dx = c.x - P[o], dz = c.z - P[o + 2], dy = c.y - P[o + 1];
+      // Static friction only while at the contact. Break away instead of stretching a
+      // chain to the anchor; a wall grip resists sideways slip but can move down the face.
+      if (Math.hypot(dx, dz) > 0.077 || (!c.sliding && Math.abs(dy) > 0.057)) {
+        c.held = false;
+        continue;
+      }
+      P[o] += clamp(dx * 0.83, -0.015, 0.015); P[o + 2] += clamp(dz * 0.83, -0.015, 0.015);
+      Q[o] = P[o] - (P[o] - Q[o]) * 0.14; Q[o + 2] = P[o + 2] - (P[o + 2] - Q[o + 2]) * 0.14;
+      if (!c.sliding && dy < 0) P[o + 1] += Math.max(dy * 0.44, -0.009);
+    }
   }
 
   /* ---------- forward kinematics for the moving soft target pose ---------- */
@@ -527,7 +873,7 @@
   }
   function turn(r, dst, src, yaw, pitch, roll) { euler(r.m, 18, yaw, pitch, roll); mul(r.kr, src * 9, r.m, 18, r.kr, dst * 9); }
 
-  function fk(r, kp, addDrift = true) {
+  function fk(r, kp, addDrift = true, settle = true) {
     const T = r.T, m = r.m;
     // Fade procedural drift down during the final standing handover so Stride takes over cleanly.
     let dScale = addDrift ? 1 : 0;
@@ -572,6 +918,7 @@
       hang(r, Lg[2], Lg[1], Lg[1]); turn(r, Lg[2], Lg[1], 0, kp[g + 3], 0);
       hang(r, Lg[3], Lg[2], Lg[2]);
     }
+    if (!settle) return;
 
     // Settle the target pose onto the floor so random pose spread never lifts him into thin air.
     let lift = Infinity;
@@ -771,35 +1118,11 @@
     for (let i = 0; i < NP; i++) r.kp[i] = lerp(a === null ? r.kp0[i] : r.M[a + i], r.M[b + i], t);
   }
 
-  // Slow organic fidgeting while seated on his ass: shifts head, slouch, hands or knees every
-  // few seconds so sitting never freezes into a statue.
-  function sitFidget(r, dt) {
-    r.sitNext -= dt;
-    if (r.sitNext <= 0) {
-      r.sitNext = 2.6 + 5.2 * rand(r);
-      const s = r.sitGoal;
-      s.set(r.sitKey);
-      s[2] = clamp(s[2] + (rand(r) - 0.5) * 0.14, -0.24, 0.32);
-      s[4] = clamp(s[4] + (rand(r) - 0.5) * 0.10, 0.04, 0.30);
-      s[6] = clamp(s[6] + (rand(r) - 0.5) * 0.24, -0.05, 0.50);
-      s[22] = clamp(s[22] + (rand(r) - 0.5) * 0.14, -0.20, 0.20);
-      s[23] = clamp(s[23] + (rand(r) - 0.5) * 0.55, -0.60, 0.60);
-      s[24] = clamp(s[24] + (rand(r) - 0.5) * 0.32, -0.38, 0.38);
-      // Slight lazy arm/knee shift.
-      const front = r.mir > 0 ? 10 : 7;
-      s[front] += (rand(r) - 0.5) * 0.24;
-      s[front + 2] = clamp(s[front + 2] + (rand(r) - 0.5) * 0.26, 0.15, 1.25);
-      const bent = r.mir > 0 ? 17 : 13;
-      s[bent + 1] = clamp(s[bent + 1] + (rand(r) - 0.5) * 0.16, 0.20, 0.65);
-      s[bent + 2] = clamp(s[bent + 2] + (rand(r) - 0.5) * 0.22, 0.85, 1.70);
-    }
-    const ease = Math.min(1, dt * 0.75);
-    for (let i = 0; i < NP; i++) r.kp[i] += (r.sitGoal[i] - r.kp[i]) * ease;
-  }
-
   /* ---------- one 120 Hz substep ---------- */
   function sub(r, world) {
     const P = r.P, Q = r.Q, st = r.state;
+    const seat = r.seat;
+    if (seat.mode) seat.prev.set(P);
     const isLimp = st === 'fall' || st === 'lie';
     const damp = st === 'fall' ? (r.near ? 0.990 : 0.999) : st === 'lie' ? 0.982 : 0.988;
 
@@ -830,34 +1153,31 @@
     // pose, with per-part stiffness, fading muscle gain, wandering effort and occasional dips.
     if (st === 'fall' && r.tone > 0.005) {
       // Fading residual balance/brace during the first fraction of a second of a trip or drop.
+      // Track the moving pelvis so fading tone never yanks his legs backward against his fall.
       const fade = r.tone * (1 - smooth(r.t / r.fadeOut));
       if (fade > 0.005) {
+        r.ax = P[0]; r.az = P[2];
         fk(r, r.kp, false);
-        drive(r, 8.0 * fade, 0.75, 0.35 * fade, 0);
+        drive(r, 7.0 * fade, 0.78, 0.28 * fade, 0);
       }
-    } else if (st === 'rise' || st === 'sitDown' || st === 'sit') {
-      let baseW = 14.5, zeta = 0.78, gComp = 0.72, endBlend = 0;
-      if (st === 'sit') {
-        // Seated: soft muscles hold torso/head upright while gravity keeps his weight settled.
-        baseW = 10.5; zeta = 0.82; gComp = 0.58;
-      } else if (st === 'sitDown') {
-        // Lowering onto his ass: softer as he plops down so gravity takes his weight cleanly.
-        const plop = r.ki === 1 ? smooth(r.kt / Math.max(0.1, r.dur[1])) : 0;
-        baseW = lerp(13.5, 10.5, plop); zeta = 0.80; gComp = lerp(0.75, 0.58, plop);
+    } else if (r.seat.mode) {
+      const a = r.seat, t = a.clock - a.wait;
+      const end = a.mode === 'rise' && a.phase === 2 ? smooth(t / 1.08) : 0;
+      const speed = a.mode === 'rise' ? lerp(22 * a.speed, 41, end) : a.mode === 'rest' ? 13 : 19;
+      drive(r, speed, 0.90, lerp(0.59, 1, end), end);
+    } else if (st === 'rise') {
+      let baseW, zeta = 0.78, gComp, endBlend = 0;
+      const wake = smooth(r.t / r.rampIn);
+      const effort = (0.86 + 0.18 * r.drift[5]) * (r.slipT > 0 ? 0.34 : 1.0);
+      if (r.ki === r.nk - 1) {
+        endBlend = smooth(r.kt / Math.max(0.1, r.dur[r.ki]));
+        const tail = clamp((r.kt - r.dur[r.ki]) / 0.8, 0, 1);
+        baseW = lerp(14.5 * effort, 36.0 + 14.0 * tail, endBlend);
+        zeta = lerp(0.78, 0.96, endBlend);
+        gComp = lerp(0.76, 1.0, endBlend);
       } else {
-        // Rising / crawling: fades in smoothly, ebbs & surges with drunk effort and slips.
-        const wake = smooth(r.t / r.rampIn);
-        const effort = (0.86 + 0.18 * r.drift[5]) * (r.slipT > 0 ? 0.34 : 1.0);
-        if (r.ki === r.nk - 1) {
-          endBlend = smooth(r.kt / Math.max(0.1, r.dur[r.ki]));
-          const tail = clamp((r.kt - r.dur[r.ki]) / 0.8, 0, 1);
-          baseW = lerp(14.5 * effort, 36.0 + 14.0 * tail, endBlend);
-          zeta = lerp(0.78, 0.96, endBlend);
-          gComp = lerp(0.76, 1.0, endBlend);
-        } else {
-          baseW = (r.crawling ? 13.5 : 14.8) * wake * effort;
-          gComp = 0.70 * wake * (r.slipT > 0 ? 0.35 : 1.0);
-        }
+        baseW = (r.crawling ? 13.5 : 14.8) * wake * effort;
+        gComp = 0.70 * wake * (r.slipT > 0 ? 0.35 : 1.0);
       }
       drive(r, baseW, zeta, gComp, endBlend);
       // In the final standing settle tail, gently guide any hand/foot past collinear wrist/ankle locks.
@@ -874,11 +1194,28 @@
       solve(r);
       if (isLimp) softVolume(r);
       apartSelf(r);
+      if (r.seat.mode) holdSupports(r);
       collide(r, world);
       solve(r);
       apartSelf(r);
     }
+    if (r.seat.mode) holdSupports(r);
     collide(r, world);
+    if (seat.mode) {
+      // Constraint projection can change bend planes in a single tick. Follow the
+      // corrected pose at muscle speed, as one body rather than stretching one limb.
+      let d2 = 0;
+      const prev = seat.prev, step = (seat.mode === 'rest' ? 0.45 : 2.6) * H;
+      for (let i = 0; i < P.length; i += 3) {
+        const x = P[i] - prev[i], y = P[i + 1] - prev[i + 1], z = P[i + 2] - prev[i + 2];
+        d2 = Math.max(d2, x * x + y * y + z * z);
+      }
+      const k = d2 > step * step ? step / Math.sqrt(d2) : 1;
+      for (let i = 0; i < P.length; i++) {
+        const velocity = clamp((P[i] - Q[i]) * k, -1.65 * H, 1.65 * H);
+        P[i] = lerp(prev[i], P[i], k); Q[i] = P[i] - velocity;
+      }
+    }
   }
 
   // Semi-implicit active-ragdoll PD muscle forces applied into Verlet positions.
@@ -936,8 +1273,48 @@
     trunkFrame(r, P, PEL, m, 0);
     trunkFrame(r, P, CHE, m, 9);
     for (let s = 0; s < 2; s++) {
-      hinge(P, LEG[s][0], LEG[s][1], LEG[s][2], m[2], m[5], m[8], 1);
+      // A thigh can turn freely in a fall. The seated bend-plane projection is
+      // too stiff without those planned supports and can kick a free shin across.
+      if (r.seat.mode) kneeHinge(P, LEG[s][0], LEG[s][1], LEG[s][2], m[0], m[3], m[6], SGN[s]);
+      else hinge(P, LEG[s][0], LEG[s][1], LEG[s][2], m[2], m[5], m[8], 1);
       hinge(P, ARM[s][0], ARM[s][1], ARM[s][2], m[11], m[14], m[17], -1);
+    }
+  }
+
+  // For seated contacts: the thigh direction and pelvis-right (projected perpendicular
+  // to the thigh) define the bend plane while still allowing external hip turnout.
+  function kneeHinge(P, a, j, b, rx, ry, rz, sgn) {
+    const ia = a * 3, ij = j * 3, ib = b * 3;
+    let ux = P[ij] - P[ia], uy = P[ij + 1] - P[ia + 1], uz = P[ij + 2] - P[ia + 2];
+    const ul = Math.hypot(ux, uy, uz);
+    if (ul < 1e-6) return;
+    ux /= ul; uy /= ul; uz /= ul;
+    const dp = rx * ux + ry * uy + rz * uz;
+    let ax = rx - dp * ux, ay = ry - dp * uy, az = rz - dp * uz;
+    const al = Math.hypot(ax, ay, az);
+    if (al < 0.1) return;
+    ax /= al; ay /= al; az /= al;
+    const bdx = uy * az - uz * ay, bdy = uz * ax - ux * az, bdz = ux * ay - uy * ax;
+    const sx = P[ib] - P[ij], sy = P[ib + 1] - P[ij + 1], sz = P[ib + 2] - P[ij + 2];
+    const flex = -(sx * bdx + sy * bdy + sz * bdz);
+    if (flex < 0) {
+      const e = -flex;
+      P[ij] += bdx * e * 0.55; P[ij + 1] += bdy * e * 0.55; P[ij + 2] += bdz * e * 0.55;
+      P[ib] -= bdx * e * 0.30; P[ib + 1] -= bdy * e * 0.30; P[ib + 2] -= bdz * e * 0.30;
+      P[ia] -= bdx * e * 0.15; P[ia + 1] -= bdy * e * 0.15; P[ia + 2] -= bdz * e * 0.15;
+    }
+    const inw = -(sx * ax + sy * ay + sz * az) * sgn;
+    const fPos = flex > 0 ? flex : 0;
+    const maxInw = fPos * 0.48 + 0.015;
+    const minInw = -(fPos * 0.18 + 0.015);
+    let latErr = 0;
+    if (inw > maxInw) latErr = inw - maxInw;
+    else if (inw < minInw) latErr = inw - minInw;
+    if (latErr !== 0) {
+      const dx = ax * sgn * latErr, dy = ay * sgn * latErr, dz = az * sgn * latErr;
+      P[ib] += dx * 0.50; P[ib + 1] += dy * 0.50; P[ib + 2] += dz * 0.50;
+      P[ij] -= dx * 0.35; P[ij + 1] -= dy * 0.35; P[ij + 2] -= dz * 0.35;
+      P[ia] += dx * 0.15; P[ia + 1] += dy * 0.15; P[ia + 2] += dz * 0.15;
     }
   }
 
@@ -996,6 +1373,41 @@
       P[c] -= nx * kc; P[c + 1] -= ny * kc; P[c + 2] -= nz * kc;
       if (we > 0) { P[e] -= nx * ke; P[e + 1] -= ny * ke; P[e + 2] -= nz * ke; }
     }
+    if (!r.seat.mode) apartCrown(r);
+  }
+
+  // The head ball misses any crown shape above it, e.g. the Sleeper's apple.
+  // Use a head-local proxy so a mitt rolling over it has a contact to slide around.
+  function apartCrown(r) {
+    const P = r.P, m = r.m, h = HEA * 3;
+    if (r.crown === undefined) {
+      const shape = r.recipe.shapes?.find(([a, p, b, q]) => a === 'head' && b === a && (p[1] + q[1]) * 0.5 > RAD[HEA]);
+      r.crown = null;
+      if (shape) {
+        const [, p, , q, ra, rb] = shape, F = r.frames;
+        const x = (p[0] + q[0]) * 0.5, y = (p[1] + q[1]) * 0.5, z = (p[2] + q[2]) * 0.5;
+        const radius = Math.max(ra, rb) + Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) * 0.5;
+        r.crown = [F[27] * x + F[30] * y + F[33] * z, F[28] * x + F[31] * y + F[34] * z, F[29] * x + F[32] * y + F[35] * z, radius];
+      }
+    }
+    if (!r.crown) return;
+    const [x, y, z, radius] = r.crown;
+    trunkFrame(r, P, NEC, m, 0);
+    const cx = P[h] + m[0] * x + m[1] * y + m[2] * z;
+    const cy = P[h + 1] + m[3] * x + m[4] * y + m[5] * z;
+    const cz = P[h + 2] + m[6] * x + m[7] * y + m[8] * z;
+    for (const arm of ARM) {
+      const a = arm[2] * 3, b = arm[3] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const t = clamp(((cx - P[a]) * ux + (cy - P[a + 1]) * uy + (cz - P[a + 2]) * uz) / (ux * ux + uy * uy + uz * uz || 1), 0, 1);
+      const dx = P[a] + t * ux - cx, dy = P[a + 1] + t * uy - cy, dz = P[a + 2] + t * uz - cz;
+      const d = Math.hypot(dx, dy, dz), clear = radius + RAD[arm[2]];
+      if (d >= clear || d < 1e-9) continue;
+      const u = 1 - t, k = (clear - d) / (d * (1 + u * u + t * t));
+      P[h] -= dx * k; P[h + 1] -= dy * k; P[h + 2] -= dz * k;
+      P[a] += dx * k * u; P[a + 1] += dy * k * u; P[a + 2] += dz * k * u;
+      P[b] += dx * k * t; P[b + 1] += dy * k * t; P[b + 2] += dz * k * t;
+    }
   }
 
   function collide(r, world) {
@@ -1044,6 +1456,7 @@
   function output(r) {
     const P = r.P, pos = r.pose.pos, R = r.pose.rot, F = r.frames, m = r.m;
     r.x = P[0]; r.z = P[2]; r.y = r.gy;
+    r.vx = (P[0] - r.Q[0]) / H; r.vz = (P[2] - r.Q[2]) / H;
     for (let i = 0; i < N; i++) { pos[i * 3] = P[i * 3] - r.x; pos[i * 3 + 1] = P[i * 3 + 1] - r.y; pos[i * 3 + 2] = P[i * 3 + 2] - r.z; }
     const parts = [PEL, WAI, CHE, NEC];
     for (let p = 0; p < 4; p++) {
@@ -1078,10 +1491,14 @@
     const n = Math.max(1, Math.round(dt / H));
     for (let i = 0; i < n; i++) {
       r.t += H;
-      stepDrift(r, H);
-      if (r.state === 'rise' || r.state === 'sitDown') { keyPose(r, H, world); fk(r, r.kp, true); }
-      else if (r.state === 'sit') { sitFidget(r, H); fk(r, r.kp, true); }
+      if (r.seat.mode) seatTargets(r, H, world);
+      else {
+        stepDrift(r, H);
+        if (r.state === 'rise') { keyPose(r, H, world); fk(r, r.kp, true); }
+      }
       sub(r, world);
+      if (r.seat.mode) seatProgress(r);
+      if (r.state === 'up') break;
       if (r.state === 'fall') {
         r.tFall += H;
         let v = 0, down = false;
@@ -1090,19 +1507,17 @@
         r.still = v / H < 0.25 && down && r.t > r.fadeOut ? r.still + H : 0;
         if (r.still > 0.5) { r.state = 'lie'; r.t = 0; }
       } else if ((r.air = touching(r) ? 0 : r.air + H) > 0.1) {
-        r.state = 'fall'; r.still = 0; r.tFall = 0; r.air = 0; r.crawling = false; r.tone = 0.25; r.fadeOut = 0.25; r.t = 0;
+        if (r.seat.mode) loseSeat(r);
+        else {
+          r.state = 'fall'; r.still = 0; r.tFall = 0; r.air = 0; r.crawling = false; r.tone = 0.25; r.fadeOut = 0.25; r.t = 0;
+        }
       } else if (r.state === 'lie') {
         if (r.t > r.wait) {
           plan(r, world);
           r.kp0.set(r.kp);
           r.state = 'rise'; r.t = 0;
         }
-      } else if (r.state === 'sitDown' && r.ki === r.nk - 1 && r.kt >= r.dur[r.ki]) {
-        r.state = 'sit'; r.t = 0;
-        r.ax = r.P[0]; r.az = r.P[2];
-        world.ground(r.ax, r.P[1] + 0.3, r.az, r.g);
-        if (Number.isFinite(r.g[0])) r.floor = r.g[0];
-      } else if (r.state === 'rise' && r.ki === r.nk - 1 && r.kt >= r.dur[r.ki]) {
+      } else if (!r.seat.mode && r.state === 'rise' && r.ki === r.nk - 1 && r.kt >= r.dur[r.ki]) {
         let e2 = 0;
         for (let j = 0; j < N; j++) {
           const o = j * 3, dx = r.T[o] - r.P[o], dy = r.T[o + 1] - r.P[o + 1], dz = r.T[o + 2] - r.P[o + 2];
