@@ -85,13 +85,13 @@
       if (ccx0 === wc[0] && ccz0 === wc[1] && ws0 === L.windowStorey()) syncPending();
     }
 
-    // Copy changed plans into the current window one chunk at a time (1-4 per frame) instead
-    // of rebuilding all 25. Returns nothing; chunks outside the window stay queued.
+    // Only resident layers need recopying; focus loads an invalidated chunk from its plan.
     function syncPending() {
       let copied = false;
       for (const id of Array.from(pendingPlanChunks)) {
         const [cx, cz] = id.split(',').map(Number);
-        if (L.refreshChunk(cx, cz)) { pendingPlanChunks.delete(id); copied = true; }
+        if (L.refreshChunk(cx, cz)) copied = true;
+        pendingPlanChunks.delete(id);
       }
       if (copied) pumpBake();
     }

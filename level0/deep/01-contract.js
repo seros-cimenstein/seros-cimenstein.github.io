@@ -40,7 +40,7 @@
       playerHold: 2.5,     // a region this close to the body is always observed and frozen
       observeReach: 3,     // candidate chunks: the 5 x 5 render window plus one ring (7 x 7)
       entangleEvery: 4,    // one in N 2 x 2 chunk blocks is an entangled pair
-      regionCap: 4096,
+      regionCap: 256,      // full region plans; cold measured rooms retain only replay notes
     };
 
     /* ---------- the shared language: hashing, site plan and seam contract (arch.js) ---------- */

@@ -39,6 +39,8 @@
       const G = buildWalls(r, k, seam, bodyPoint, amp);
       const bodyCarve = !!bodyPoint && G.guardCut > 0;
       const layout = {
+        // The cached mode may predate the latest body position. Replay its actual carve.
+        builtWithCell: mustOpen || null,
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
         fl: G.fl, flGx: G.flGx, flGz: G.flGz, open: G.open, relief: G.relief, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, props: G.props, connector: G.connector,

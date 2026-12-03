@@ -22,6 +22,8 @@
       const regions = new Map();
       const frozen = new Set();
       const pairs = new Map();
+      // Per world seed. Packed cx includes the signed storey as well as the physical column.
+      const notes = new Map(), pairNotes = new Map();
       const log = [];
       const seed = opts.seed;
       let planBuilds = 0;
@@ -56,20 +58,55 @@
         if (log.length > LOG_CAP) log.splice(0, log.length - LOG_CAP);
       }
 
+      function materialize(x, z, t) {
+        const r = makeRegion(sys, x, z, t), n = notes.get(r.id);
+        r.sys = sys;
+        if (n) {
+          Object.assign(r, n, { measured: true, prearmed: true });
+          collapsePure(r, r.lastK);
+          notes.delete(r.id);
+        }
+        regions.set(r.id, r);
+        return r;
+      }
+
+      function forget(r) {
+        if (r.measured) {
+          const L = r.layouts[r.lastK];
+          notes.set(r.id, {
+            lastK: r.lastK, measureCount: r.measureCount, recallLoss: r.recallLoss,
+            bodyCarve: r.bodyCarve, bodyCell: r.bodyCell, tLast: r.tLast,
+            replayCell: L ? L.builtWithCell : 'replayCell' in r ? r.replayCell : r.bodyCell,
+          });
+        }
+        regions.delete(r.id);
+      }
+
+      function trim(keep) {
+        if (regions.size <= opts.regionCap) return;
+        for (const r of regions.values()) {
+          const p = r.pair;
+          if (r === keep || r.frozen || (p && (p === keep?.pair || p.a.frozen || p.b.frozen))) continue;
+          if (p) {
+            const id = p.idA + '|' + p.idB;
+            if (p.measureCount) pairNotes.set(id, { tLast: p.tLast, measureCount: p.measureCount,
+              rhoRe: Array.from(p.rhoRe), rhoIm: Array.from(p.rhoIm) });
+            pairs.delete(id);
+            forget(p.a); forget(p.b);
+          } else forget(r);
+          if (regions.size <= opts.regionCap) break;
+        }
+      }
+
       function prepare(cx, cz, t) {
         if (depthAt(cx, cz) < opts.depth) return null;
         const id = cx + ',' + cz;
         let r = regions.get(id);
-        if (r) return r;
-        if (regions.size >= opts.regionCap) {
-          // evict the oldest region that was never observed; measured regions are the record
-          for (const [k, v] of regions) {
-            if (!v.measured) { regions.delete(k); break; }
-          }
+        if (r) {
+          regions.delete(id); regions.set(id, r); // move to the recent end
+          return r;
         }
-        r = makeRegion(sys, cx, cz, t);
-        r.sys = sys;
-        regions.set(id, r);
+        r = materialize(cx, cz, t);
         // Canonical diagonal of a 2 x 2 block (even cx), so the decision does not depend on
         // which half is visited first.
         const even = (cx & 1) === 0;
@@ -78,14 +115,21 @@
           for (const [x, z] of [[ax, az], [ax ^ 1, az ^ 1]]) {
             const oid = x + ',' + z;
             if (!regions.has(oid) && depthAt(x, z) >= opts.depth) {
-              const o = makeRegion(sys, x, z, t);
-              o.sys = sys;
-              regions.set(oid, o);
+              materialize(x, z, t);
             }
           }
           const pair = pairFor(sys, ax, az, t);
-          if (pair) pairs.set(pair.idA + '|' + pair.idB, pair);
+          if (pair) {
+            const pid = pair.idA + '|' + pair.idB, n = pairNotes.get(pid);
+            if (n) {
+              pair.rhoRe.set(n.rhoRe); pair.rhoIm.set(n.rhoIm);
+              pair.tLast = n.tLast; pair.measureCount = n.measureCount;
+              pairNotes.delete(pid);
+            }
+            pairs.set(pid, pair);
+          }
         }
+        trim(r);
         return r;
       }
 
@@ -93,7 +137,8 @@
         if (r.lastK < 0) return null;
         let L = r.layouts[r.lastK];
         if (!L) {
-          L = finalizeLayout(r, r.lastK, r.bodyCell || null);
+          L = finalizeLayout(r, r.lastK, 'replayCell' in r ? r.replayCell : r.bodyCell || null);
+          delete r.replayCell;
           r.layouts[r.lastK] = L;
           planBuilds++;
         }
@@ -141,6 +186,7 @@
       function measure(r, t, mustOpen) {
         // Frozen (visible) regions refuse measurement: the collapse happened before the frame.
         if (r.frozen) return null;
+        if ('replayCell' in r) layout(r);
         if (mustOpen) r.bodyCell = mustOpen;
         const cell = r.bodyCell || null;
         const forced = { value: false };
@@ -279,6 +325,7 @@
           frozen.delete(id);
           thawed.push(id);
         }
+        trim(null); // release temporary overflow once the previous frustum thaws
         pushLog({ t: time, type: 'view', eye: [cam.eye[0], cam.eye[2]], yaw: v.yaw || 0,
           pitch: v.pitch || 0, observed, changed: changed.map((c) => c.id), frozen: still });
         return { observed, changed, frozen: still, thawed, t: time };
@@ -426,6 +473,7 @@
           R[id] = {
             measured: r.measured, frozen: r.frozen, tLast: r.tLast, measureCount: r.measureCount,
             lastK: r.lastK, prearmed: !!r.prearmed, bodyCarve: r.bodyCarve, bodyCell: r.bodyCell, pairSide: r.pairSide,
+            replayCell: r.layouts[r.lastK] ? r.layouts[r.lastK].builtWithCell : 'replayCell' in r ? r.replayCell : r.bodyCell,
             recallLoss: r.recallLoss, lastThawedAt: r.lastThawedAt,
             rhoRe: Array.from(r.rhoRe), rhoIm: Array.from(r.rhoIm),
           };
@@ -435,9 +483,14 @@
           P.push({ id, idA: p.idA, idB: p.idB, tLast: p.tLast, measureCount: p.measureCount,
             rhoRe: Array.from(p.rhoRe), rhoIm: Array.from(p.rhoIm) });
         }
-        return { v: VERSION, seed: opts.seed, K: opts.K, opts, regions: R, pairs: P, log: log.slice(), seq: sys.seq };
+        return { v: VERSION, seed: opts.seed, K: opts.K, opts, regions: R, pairs: P,
+          notes: [...notes], pairNotes: [...pairNotes], log: log.slice(), seq: sys.seq };
       }
 
+      sys.restoreNotes = (obj) => {
+        for (const [id, n] of obj.notes || []) notes.set(id, n);
+        for (const [id, n] of obj.pairNotes || []) pairNotes.set(id, n);
+      };
       sys.view = view;
       sys.prepare = prepare;
       sys.measure = (id, t, mustOpen) => {
@@ -445,7 +498,11 @@
         return r ? measure(r, t, mustOpen) : null;
       };
       sys.layout = (id) => {
-        const r = typeof id === 'string' ? regions.get(id) : id;
+        let r = typeof id === 'string' ? regions.get(id) : id;
+        if (!r && notes.has(id)) {
+          const [cx, cz] = id.split(',').map(Number);
+          r = prepare(cx, cz, nowMs());
+        }
         return r ? layout(r) : null;
       };
       // Placeholder for array sizing only; layout() stays null until a collapse.
@@ -477,8 +534,8 @@
     function restore(obj, options) {
       if (!obj || obj.v !== VERSION) throw new Error('quantum: unsupported snapshot');
       const sys = create(Object.assign({}, options || {}, obj.opts || {}, { seed: obj.seed, K: obj.K }));
-      // materialise exactly the regions in the snapshot, in a stable order
-      const ids = Object.keys(obj.regions).sort();
+      // serialize writes oldest first. Preserve that order so continuation evicts the same rooms.
+      const ids = Object.keys(obj.regions);
       for (const id of ids) {
         const s = obj.regions[id];
         const [cx, cz] = id.split(',').map(Number);
@@ -493,6 +550,7 @@
         r.prearmed = !!s.prearmed;
         r.bodyCarve = s.bodyCarve;
         r.bodyCell = s.bodyCell || null;
+        if ('replayCell' in s) r.replayCell = s.replayCell;
         r.recallLoss = s.recallLoss ?? 0;
         r.lastThawedAt = s.lastThawedAt ?? -Infinity;
         r.rhoRe.set(s.rhoRe);
@@ -517,6 +575,7 @@
       }
       // the log is the record; restoring replays nothing (state is explicit) but keeps the
       // entries so a further serialize() is identical
+      sys.restoreNotes(obj);
       sys.log.push.apply(sys.log, obj.log || []);
       return sys;
     }
