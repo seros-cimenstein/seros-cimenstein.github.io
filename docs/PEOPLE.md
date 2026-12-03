@@ -118,6 +118,15 @@ The live encounter and `__l0.walk('sleeper')` opt into `Stride.create(..., { loa
 - [Generalized Biped Walking Control (Coros et al.)](https://www.cs.ubc.ca/~van/papers/2010-TOG-gbwc/) combines joint tracking with predicted foot placement and gravity compensation. Here a blocked catch first tries a shorter placement; without a safe landing the walker brakes instead of stepping onto air.
 - Judge the same turn on flat carpet, beside a partition and at an open shaft. From ten metres away his late catch should be readable; close up, no planted sole sliding, knee snapping or step onto air. Measure frame time on a phone before extending the solver to the whole rig.
 
+**Drunk under load.** The loaded walker keeps each step's own drawn heading, reach, width and off-line placement from `draw()`. A drunk ankle barely brakes sideways drift (20 % of the sober gain at T 0.85), and a sideways push of up to about 1.4 m/s² is redrawn every 0.3–0.7 s. About 20 % of steps at T 0.85 scuff: that swing lands short, the body carries on over it to one side, and the next foot catches him. He never goes down. Every landing still passes the same reach, support and wall checks.
+
+**Pushistov frame study.** This follows the 2012 Pushistov clip ([YouTube 7r3xirdi86k](https://www.youtube.com/watch?v=7r3xirdi86k)), stepped frame by frame, and the 2018 trailer's head shot.
+
+- Steps come every 0.5–0.6 s. Every second or two, one or both arms are thrown out to the side, nearly straight, for 0.3–0.6 s, then drop and hang. Sometimes one arm swings up forward instead, and the shoulder comes with it.
+- The back is rounded. The trunk rolls over each support and twists with a flung arm, and the head lolls side to side.
+- Matching that, a drunk walker gets balance flings (a timed draw, plus both arms out after a big lurch, the arm on the far side highest). He also gets a hunch, more trunk roll split down the spine, more twist and a softer, swinging head. The pelvis may sink 5 cm further into bent knees.
+- At T 0.85, measured over 6 seeds × 40 s on open carpet: 9.5 cm sway, 1.2 m wander off his line, 13° heading spread, 23 % step-time and 28 % stride-length spread, and 13 stumbles a minute, all caught.
+
 ### 4. Where they show up (`level0/app/16-people.js`, done for the Sleeper)
 
 **Current behavior:** the Sleeper spawns upright and can shuffle, amble, lurch, run and pause. The old seated spawn, sit, trip and down/recovery sequences below are retired from the encounter. The shared solver and its standalone checks are separate from live behavior.

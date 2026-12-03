@@ -29,6 +29,7 @@
 
 - "vibegod start building these fire findings also what i realized is that some of the things that are still not that procedural or feels hardcoded like holes in the ground is always one square size or i haven't seen a multi storey hole that goes maybe infinity times downwards or upwards we need to spice up our proceduralness and get those hardcoded things gone": ban single-template and fixed-size anomalies across Level 0. Every vertical opening, floor drop, Room 14D pit-grid, atrium/chasm, skywalk, cantilevered ledge, crouch-under hanging wall, stairs-into-ceiling, telescoping enfilade, phantom curb, missing ceiling tile patch, and high unreachable wall opening must vary procedurally in footprint, proportions, layout, and depth — including deep multi-storey shafts and truly endless vertical shafts continuing many storeys up and down, paired with Kane/A24 lighting (true blackout wings, lit-dark-lit corridor runs, lone glowing doorways/slits, and dramatic cross-floor light spill/inversion) in pure classic yellow Level 0 materials with zero geometry glitches.
 - "joystick should stay wherever you started the joysticks action": on mobile, anchor the base where the thumb lands; dragging farther moves the knob, never the base.
+- "keep him upright but get the v73 drunkness back" … "his upper body arms, his back, spine etc not moving that much": the Sleeper walks visibly drunk like Pushistov. He weaves off his line, scuffs and catches himself, and throws his arms out. His back rounds and rolls, and his head lolls. He never falls or sits.
 
 ## Words
 

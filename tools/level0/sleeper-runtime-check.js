@@ -69,7 +69,8 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   const g = game({ floor: (x, z) => ramp(z) });
   const start = g.place([0, 0, 0]);
   const moved = g.step(110);
-  assert.ok(moved.z - start.z > 1.2 && moved.steps >= 4, 'lost ordinary supported locomotion');
+  // He veers as he walks, so count the ground covered, not just progress along z.
+  assert.ok(Math.hypot(moved.x - start.x, moved.z - start.z) > 1.2 && moved.steps >= 4, 'lost ordinary supported locomotion');
   assert.equal(moved.feet, ramp(moved.z), 'root did not follow the ramp');
   const pause = g.place([0, 0, 0], { mood: 'pause' });
   assert.equal(pause.mood, 'pause');

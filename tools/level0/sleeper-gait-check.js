@@ -50,7 +50,9 @@ function terrain(kind, counters = { floor: 0, walls: 0, cells: 0, props: 0 }) {
   return { inp: S.sleeperTerrain(() => 0, false), supported, walls, counters };
 }
 
-function begin(inp, loaded, seed = 2) {
+// Seed 20 is a walk whose turn catch reaches the shaft and the wall; with the drunk draws
+// back in the loaded walker, where a given seed's catch lands moves with the seed.
+function begin(inp, loaded, seed = 20) {
   Object.assign(inp, { speed: 0.85, run: 0, goal: 0, allowFall: false });
   const w = Stride.create(Figure.SLEEPER, seed, 0.85, { loadBearing: loaded });
   Stride.reset(w, 0, startZ, 0, inp);
@@ -150,7 +152,8 @@ for (const speed of [0.43, 0.85, 1.4, 2.4]) {
     Stride.step(w, dt, inp);
     assert.ok(w.feet[w.stance].down && !w.fallNow);
   }
-  assert.ok(w.z + 3 > speed * 1.2 && w.steps >= 4, `lost ${speed} m/s gait`);
+  // A drunk run may scuff and catch itself once on the way, so allow it a little short.
+  assert.ok(w.z + 3 > speed * 1.1 && w.steps >= 4, `lost ${speed} m/s gait`);
   inp.speed = 0.06; inp.run = 0;
   for (let i = 0; i < 215; i++) Stride.step(w, dt, inp);
   assert.ok(w.standing && w.feet.every(f => f.down) && Math.hypot(w.vx, w.vz) < 0.025, `didn't settle after ${speed} m/s gait`);
@@ -166,7 +169,8 @@ for (const seed of [3, 7, 25, 37, 53, 70]) {
     inp.run = i >= 210 && i < 360 ? 0.9 : 0;
     inp.goal = Math.sin(i * 0.012) * 0.9 + Math.sin(i * 0.027) * 0.4;
     Stride.step(w, 1 / 30, inp);
-    assert.ok(gap(w) >= 0.15 - 2e-6 && w.feet[w.stance].down && !w.stumbles && !w.fallNow);
+    // He may scuff and catch himself, but never goes down.
+    assert.ok(gap(w) >= 0.15 - 2e-6 && w.feet[w.stance].down && !w.fallNow);
     for (const side of [0, 1]) {
       if (!w.feet[side].down) continue;
       const ankle = Stride.NAMES.indexOf(side ? 'anL' : 'anR'), ball = ankle + 1;

@@ -92,7 +92,7 @@
     return { down: true, x: 0, z: 0, h: 0, yaw: 0, pitch: 0, lx: 0, lz: 0, lh: 0,
       lyaw: 0, lpitch: 0, lt: 0, tx: 0, tz: 0, tyaw: 0, bx: 0, bz: 0, scuff: 1 };
   }
-  const stepDraw = () => ({ T: 0.56, L: 0, W: 0.17, th: 0, yawN: 0, arm: 1, lift: 1 });
+  const stepDraw = () => ({ T: 0.56, L: 0, W: 0.17, th: 0, yawN: 0, arm: 1, lift: 1, off: 0, Lk: 1, ex: 0 });
 
   function create(recipe, seed, temperature, opts = {}) {
     const rest = new Float64Array(NAMES.length * 3);
@@ -110,6 +110,9 @@
       balance: 'steady', settle: 0, tripX: 0, tripZ: 0, tripSize: 0, tripArm: 0, mayFall: false, catchNow: 0,
       pelY: rest[PEL * 3 + 1], lf: 0, lr: 0, drop: 0, twist: 0,
       arm: [0, 0], armV: [0, 0], flail: [0, 0], guard: [1, 1], lurch: 0, load: 0,
+      // Balance flings: arms thrown out to the side or one forward, as Pushistov does every
+      // second or two (docs/PEOPLE.md, frame study). Targets and eased values per side.
+      flA: [0, 0], flP: [0, 0], flAT: [0, 0], flPT: [0, 0], flEnd: 0, flNext: 0,
       hp: 0, hpv: 0, hr: 0, hrv: 0, look: 0, lookT: 0, lookNext: 0, avx: 0, avz: 0,
       steps: 0, stumbles: 0, footfall: 0, stumbleNow: 0, fallNow: 0, turn: 0, over: 0, inp: null, heat: null,
       // Falls, drift and organic upper-body looseness draw from their own stream, so the base walk is the seed's walk.
@@ -179,7 +182,11 @@
     w.steps = 0; w.stumbles = 0; w.footfall = 0; w.stumbleNow = 0; w.catchNow = 0; w.fallNow = 0;
     w.balance = 'steady'; w.tripSize = 0; w.settle = 0; w.mayFall = false; w.standing = true; w.transfer = 0;
     // Standing still and steady: no swing, sway, lean, loll or stumble carried over.
-    for (let s = 0; s < 2; s++) { w.arm[s] = 0; w.armV[s] = 0; w.flail[s] = 0; w.guard[s] = 1; }
+    for (let s = 0; s < 2; s++) {
+      w.arm[s] = 0; w.armV[s] = 0; w.flail[s] = 0; w.guard[s] = 1;
+      w.flA[s] = w.flP[s] = w.flAT[s] = w.flPT[s] = 0;
+    }
+    w.flEnd = 0; w.flNext = 0.8;
     w.lr = w.lf = w.twist = w.drop = w.lurch = w.load = 0;
     w.hp = w.hpv = w.hr = w.hrv = w.look = w.lookT = w.lookNext = 0;
     w.avx = w.avz = 0; w.stagger = w.run = w.runGoal = w.idle = w.recovery.t = 0;
@@ -188,7 +195,7 @@
     if (w.ground) {
       Object.assign(w.ground, {
         floor: 0, yawV: 0, yawA: 0, ax: 0, az: 0, weight: 0, contactAt: 0, contactSide: 0,
-        planAt: 0, brake: 1, scale: 1, shortened: 0,
+        planAt: 0, brake: 1, scale: 1, shortened: 0, sway: 0, swayGoal: 0, swayT: 0,
         reach: 0, blocked: false, lost: false, route: false,
       });
       w.inp = inp;
@@ -324,6 +331,13 @@
     s.yawN = byT(w, 0.03, 0.18) * 0.5 * gauss(w);
     s.arm = 1 + byT(w, 0.05, 0.28) * 0.5 * gauss(w);
     s.lift = w.me.lift * (1 + byT(w, 0.05, 0.3) * 0.5 * gauss(w));
+    if (w.ground) {
+      // The loaded walker keeps this step's own draws: where it veers, how far it reaches,
+      // and how far off his line the foot lands.
+      s.off = Number.isFinite(inp.goal) ? wrapPi(s.th - inp.goal) : 0;
+      s.Lk = spd * T > 1e-3 ? clamp(L / (spd * T), 0.45, 1.6) : 1;
+      s.ex = byT(w, 0.004, 0.075) * gauss(w);
+    }
     // A drunk run falls back to a stagger for a few steps, then picks up again.
     if (w.stagger > 0) w.stagger--;
     else if (inp.run > 0.5 && rand(w) < byT(w, 0, 0.06)) w.stagger = 2 + ((rand(w) * 3) | 0);
@@ -533,11 +547,15 @@
     const dx = w.vx * tau + g.ax * 0.35 * tau * tau, dz = w.vz * tau + g.az * 0.35 * tau * tau;
     const hx = w.x + dx + rx * w.hipHalf, hz = w.z + dz + rz * w.hipHalf;
     const alongV = w.vx * fx + w.vz * fz, acrossV = w.vx * fz - w.vz * fx;
-    // The free shoe chases the *lateral momentum* still pointing out of the turn, not
-    // a drawn stumble. Ahead of the body it leaves the requested speed on the next step.
-    const ahead = speed * w.cur.T * 0.46 + clamp((alongV - speed) * 0.18, -0.18, 0.17);
-    const across = clamp(acrossV * 0.34, -0.27, 0.27);
-    const width = w.cur.W * 0.19 + w.cur.yawN * 0.08;
+    // The free shoe chases the lateral momentum still pointing out of the turn. Ahead of the
+    // body it leaves the requested speed on the next step, scaled by this step's own drawn
+    // reach; a scuffed (tripping) swing lands short. The drawn width and off-line error land
+    // it where a drunk foot lands, and the body then has to catch up with that support.
+    const short = w.balance === 'trip' ? 0.5 + 0.2 * (1 - w.tripSize) : 1;
+    const ahead = speed * w.cur.T * 0.46 * w.cur.Lk * short + clamp((alongV - speed) * 0.18, -0.18, 0.17);
+    const hot = Math.min(1, byT(w, 0, 1));
+    const across = clamp(acrossV * 0.34, -0.27, 0.27) + w.cur.ex;
+    const width = w.cur.W * 0.19 + (w.cur.W - w.me.width) * 0.7 * hot + w.cur.yawN * 0.08;
     const x = hx + fx * ahead + fz * across + rx * width, z = hz + fz * ahead - fx * across + rz * width;
     const reach = 0.91 * legReach(w);
     g.planAt = w.t + PLAN_DT;
@@ -562,7 +580,11 @@
     draw(w, w.cur, inp, false);
     // Draw an interval between footfalls; reserve a part of it for
     // double support instead of dropping the stance foot during a run.
-    w.cur.T = clamp(w.cur.T - lerp(0.095, 0.052, w.run), 0.23, 0.57);
+    const hotT = Math.min(1, byT(w, 0, 1));
+    w.cur.T *= 1 + 0.2 * hotT * gauss(w.fs);
+    w.cur.T = clamp(w.cur.T - lerp(0.095, 0.052, w.run), 0.23, lerp(0.57, 0.82, hotT));
+    // The catch after a scuff is a quick one.
+    if (w.balance === 'catch') w.cur.T = clamp(w.cur.T * 0.7, 0.23, 0.4);
     lift(w, f);
     f.ty = f.ground;
     w.ground.planAt = w.t;
@@ -586,21 +608,30 @@
       g.weight = smooth((w.t - g.contactAt - LOAD_DELAY) / lerp(0.106, 0.035, w.run));
     }
     const cx = lerp(s.x, f.x, g.weight), cz = lerp(s.z, f.z, g.weight);
-    const goal = Number.isFinite(inp.goal) ? wrapPi(inp.goal + w.cur.yawN * 0.60) : w.yaw;
+    // He veers where this step's heading draw (which follows his own lean) takes him.
+    const goal = Number.isFinite(inp.goal) ? wrapPi(inp.goal + w.cur.off + w.cur.yawN * 0.60) : w.yaw;
     const intent = wrapPi(goal - w.yaw), turning = smooth(Math.abs(intent) / 0.38);
     const fx = Math.sin(goal), fz = Math.cos(goal), ox = w.x - cx, oz = w.z - cz;
     const px = Math.sin(w.yaw + intent * 0.48), pz = Math.cos(w.yaw + intent * 0.48);
     const along = w.vx * px + w.vz * pz, across = w.vx * fz - w.vz * fx;
     const reach = legReach(w);
     g.reach = reach;
+    const hot = Math.min(1, byT(w, 0, 1));
+    // His own sway: a sideways push redrawn every 0.3–0.7 s, eased in so it never jerks.
+    if (w.t >= g.swayT) { g.swayGoal = byT(w, 0, 1.4) * gauss(w.fs); g.swayT = w.t + 0.3 + 0.4 * rand(w.fs); }
+    g.sway += (g.swayGoal - g.sway) * Math.min(1, h * 6);
+    // A scuffed swing leaves the body going on over the short step, mostly to one side.
+    const ph = clamp((w.t - w.stepStart) / w.cur.T, 0, 1);
+    const slip = w.balance === 'trip' ? 1.75 * w.tripSize * smooth((ph - 0.15) / 0.35) * smooth((1 - ph) / 0.17) : 0;
     // Gravity and the reaction along the loaded leg displace the body from its support.
     // The ankle/hip drive is limited, especially across the shoe: this is why a turn
-    // keeps its old momentum until a foot can contact farther outside.
+    // keeps its old momentum until a foot can contact farther outside. A drunk ankle
+    // barely resists the sideways drift; the next foot has to catch it.
     const drive = clamp((speed * g.brake - along) * 4.3, -4.6, 4.6);
-    const ankle = clamp(-across * lerp(5.2, 1.0, turning), -1.55, 1.55);
+    const ankle = clamp(-across * lerp(5.2, 1.0, turning) * lerp(1, 0.2, hot), -1.55, 1.55);
     const om2 = w.omega * w.omega;
-    let ax = 0.62 * om2 * ox + drive * px + ankle * fz;
-    let az = 0.62 * om2 * oz + drive * pz - ankle * fx;
+    let ax = 0.62 * om2 * ox + drive * px + (ankle + g.sway) * fz + slip * w.tripX;
+    let az = 0.62 * om2 * oz + drive * pz - (ankle + g.sway) * fx + slip * w.tripZ;
     const hold = w.standing ? 1 - 0.68 * smooth(w.transfer) : Math.max(walking ? 0 : 0.54, 1 - g.brake);
     ax = lerp(ax, -16 * ox - 7 * w.vx, hold);
     az = lerp(az, -16 * oz - 7 * w.vz, hold);
@@ -689,6 +720,18 @@
     const out = (w.vx * fz - w.vz * fx) * SGN[side];
     w.footfall = 1; w.steps++;
     if (out > 0.17 && turning > 0.25 && !g.blocked) w.catchNow = 1;
+    // Balance after a scuff: the short step lands (catch), one more settles, then steady.
+    // He never goes down here; the stumble is caught by the next reachable foot.
+    if (w.balance === 'trip') { w.balance = 'catch'; w.catchNow = 1; }
+    else if (w.balance === 'catch') { w.balance = 'settle'; w.settle = 2; }
+    else if (w.balance === 'settle') { if (--w.settle <= 0) w.balance = 'steady'; }
+    else if (w.steps > 3 && speed >= 0.36 && !g.blocked && rand(w.fs) < byT(w, 0, 0.2)) {
+      const q = 0.72 + 0.28 * rand(w.fs), lateral = SGN[side] * (0.64 + 0.20 * rand(w.fs));
+      const forward = Math.sqrt(1 - lateral * lateral);
+      w.tripSize = q; w.tripArm = 1 - side;
+      w.tripX = lateral * fz + forward * fx; w.tripZ = -lateral * fx + forward * fz;
+      w.balance = 'trip'; w.stumbles++; w.stumbleNow = 1; w.mayFall = false;
+    }
   }
 
   function sub(w, h, inp) {
@@ -907,10 +950,38 @@
     const tip = w.balance === 'trip' ? smooth((ph - 0.18) / 0.52) :
       w.balance === 'catch' ? 1 - 0.42 * smooth(ph) : 0;
     w.lurch += (tip * w.tripSize - w.lurch) * (1 - Math.exp(-dt * 9));
+    const hot = Math.min(1, byT(w, 0, 1)), o = w.org;
+    // Balance flings, from the Pushistov frame study (docs/PEOPLE.md): every second or two
+    // one or both arms go out to the side for 0.3-0.6 s, or one swings up forward with the
+    // shoulder; a lurch off the support throws them out too, the far arm highest.
+    if (dt > 0) {
+      if (hot > 0 && !w.standing && w.t >= w.flNext) {
+        const lead = rand(w.fs) < 0.5 ? 0 : 1, big = hot * (0.55 + 0.55 * rand(w.fs));
+        if (rand(w.fs) < 0.68) {
+          w.flAT[lead] = big; w.flAT[1 - lead] = big * (0.35 + 0.6 * rand(w.fs));
+          w.flPT[0] = w.flPT[1] = 0.1 * hot;
+        } else {
+          w.flPT[lead] = hot * (0.45 + 0.5 * rand(w.fs)); w.flAT[lead] = 0.25 * hot;
+          w.flPT[1 - lead] = 0; w.flAT[1 - lead] = 0.1 * hot;
+        }
+        w.flEnd = w.t + 0.3 + 0.3 * rand(w.fs);
+        w.flNext = w.flEnd + (0.6 + 1.8 * rand(w.fs)) / Math.max(0.35, hot);
+      }
+      if (w.t >= w.flEnd || w.standing) w.flAT[0] = w.flAT[1] = w.flPT[0] = w.flPT[1] = 0;
+      const thrown = hot * 0.55 * smooth((Math.abs(w.lr) - 0.34) / 0.12), far = w.lr > 0 ? 1 : 0;
+      for (let s = 0; s < 2; s++) {
+        const aT = Math.min(0.85, Math.max(w.flAT[s], thrown * (s === far ? 1 : 0.55))), pT = w.flPT[s];
+        w.flA[s] += (aT - w.flA[s]) * (1 - Math.exp(-dt * (aT > w.flA[s] ? 9 : 4)));
+        w.flP[s] += (pT - w.flP[s]) * (1 - Math.exp(-dt * (pT > w.flP[s] ? 7 : 3.5)));
+      }
+    }
     toLocal(w, w.tripX || 0, w.tripZ || 0);
-    const lean = clamp((0.42 + 0.16 * Tt) * w.lf + 0.30 * w.lurch * m[1], -0.42, 0.42) + 0.16 * w.run + 0.045 * Tt;
-    const roll = clamp(-(0.38 + 0.18 * Tt + (g ? 0.25 : 0)) * w.lr - 0.31 * w.lurch * m[0], -0.38, 0.38);
-    const twistT = clamp(-0.35 * (fz[0] - fz[1]), -0.25, 0.25);
+    // A drunk back hunches, rolls well over each support and twists with a flung arm.
+    const lean = clamp((0.42 + 0.16 * Tt) * w.lf + 0.30 * w.lurch * m[1], -0.42, 0.42) + 0.16 * w.run + 0.045 * Tt + 0.09 * hot;
+    const rollMax = 0.38 + 0.06 * hot;
+    const roll = clamp(-(0.38 + 0.18 * Tt + (g ? 0.25 : 0) + 0.22 * hot) * w.lr - 0.31 * w.lurch * m[0], -rollMax, rollMax);
+    const twistMax = 0.25 + 0.2 * hot;
+    const twistT = clamp(-(0.35 + 0.2 * hot) * (fz[0] - fz[1]) + 0.28 * (w.flP[0] - w.flP[1]), -twistMax, twistMax);
     w.twist += (twistT - w.twist) * k * 0.5;
     const dropT = (fs.down ? (w.stance === 0 ? 0.035 : -0.035) : 0) * (1 - w.run) * (g ? 1 - 2 * g.weight : 1);
     w.drop += (dropT - w.drop) * k * 0.3;
@@ -931,24 +1002,25 @@
       const dh = Math.min(Lmax * 0.999, Math.hypot(dx, dz));
       pel = Math.min(pel, P[an * 3 + 1] + Math.sqrt(Lmax * Lmax - dh * dh) - (R[3] * x + R[4] * y + R[5] * z));
     }
-    w.pelY = Math.max(rest[PEL * 3 + 1] - dipMax(w), dt > 0 ? Math.min(pel, w.pelY + (pel - w.pelY) * Math.min(1, dt * 14)) : pel);
+    // A drunk body rolls and lurches further off its feet: let the knees take up to 5 cm more.
+    w.pelY = Math.max(rest[PEL * 3 + 1] - dipMax(w) - 0.05 * hot, dt > 0 ? Math.min(pel, w.pelY + (pel - w.pelY) * Math.min(1, dt * 14)) : pel);
     P[PEL * 3] = rest[PEL * 3]; P[PEL * 3 + 1] = w.pelY; P[PEL * 3 + 2] = rest[PEL * 3 + 2];
 
     // Spine: pelvis, waist and chest share the lean; the chest turns against the pelvis.
     // On a hot walker, wandering ragdoll-like slouch and lazy shoulder slump layer gently on top.
-    const hot = byT(w, 0, 1), o = w.org;
-    const slouch = hot * o[0] * 0.085, slump = hot * o[1] * 0.075;
-    euler(m, 0, -w.twist * 0.5 + hot * o[1] * 0.05, lean * 0.35 + slouch * 0.5, roll * 0.35 + slump * 0.5); mul(R, PEL * 9, m, 0, R, WAI * 9);
-    euler(m, 0, -w.twist * 0.7 - hot * o[0] * 0.05, lean * 0.4 + slouch * 0.6, roll * 0.35 + slump * 0.6); mul(R, WAI * 9, m, 0, R, CHE * 9);
+    const slouch = hot * o[0] * (0.085 + 0.05 * hot), slump = hot * o[1] * (0.075 + 0.05 * hot);
+    const spine = 0.35 + 0.15 * hot;
+    euler(m, 0, -w.twist * 0.5 + hot * o[1] * 0.05, lean * 0.35 + slouch * 0.5, roll * spine + slump * 0.5); mul(R, PEL * 9, m, 0, R, WAI * 9);
+    euler(m, 0, -w.twist * 0.7 - hot * o[0] * 0.05, lean * 0.4 + slouch * 0.6, roll * spine + slump * 0.6); mul(R, WAI * 9, m, 0, R, CHE * 9);
 
     // Head: steady on a sober walker; on a drunk one it lolls on a soft spring, kicked by the
     // body's sway, plus slow dazed wandering yaw/pitch/roll drift.
     const ax = dt > 0 ? (w.vx - w.avx) / dt : 0, az = dt > 0 ? (w.vz - w.avz) / dt : 0;
     w.avx = w.vx; w.avz = w.vz;
     toLocal(w, ax, az);
-    const kS = 40, zeta = lerp(0.93, 0.62, Tt), cS = 2 * zeta * Math.sqrt(kS);
-    const hpT = -lean * (1 - 0.8 * Tt) * 0.7 - clamp(m[1], -8, 8) * 0.013 * Tt + hot * o[3] * 0.08;
-    const hrT = -roll * (1 - 0.8 * Tt) * 0.7 + clamp(m[0], -8, 8) * 0.016 * Tt + hot * o[2] * 0.06;
+    const kS = lerp(40, 20, hot), zeta = lerp(0.93, 0.62, Tt) - 0.1 * hot, cS = 2 * zeta * Math.sqrt(kS);
+    const hpT = -lean * (1 - 0.8 * Tt) * 0.7 - clamp(m[1], -8, 8) * 0.013 * Tt + hot * (0.10 + o[3] * 0.16);
+    const hrT = -roll * (1 - 0.8 * Tt) * 0.7 + clamp(m[0], -8, 8) * (0.016 + 0.02 * hot) * Tt + hot * o[2] * (0.06 + 0.2 * hot);
     if (dt > 0) {
       w.hpv += (kS * (hpT - w.hp) - cS * w.hpv) * dt; w.hp += w.hpv * dt;
       w.hrv += (kS * (hrT - w.hr) - cS * w.hrv) * dt; w.hr += w.hrv * dt;
@@ -969,12 +1041,13 @@
     const reachOut = w.balance === 'trip' ? smooth((ph - 0.54) / 0.40) :
       w.balance === 'catch' ? 1 - 0.28 * smooth(ph) : 0;
     const stride = Math.max(0.25, Math.abs(w.cur.L) + 0.1);
-    const amp = lerp(0.32, 0.55, w.run) * w.me.arm * w.cur.arm;
+    const amp = (lerp(0.32, 0.55, w.run) + 0.12 * hot) * w.me.arm * w.cur.arm;
+    const kA = lerp(60, 30, hot);
     const walls = w.inp && (w.inp.push || w.inp.solid) ? w.inp : null;
     for (let s = 0; s < 2; s++) {
       const phiT = amp * clamp((fz[1 - s] - fz[s]) / stride, -1.2, 1.2);
       if (dt > 0) {
-        w.armV[s] += (60 * (phiT - w.arm[s]) - 2 * 0.7 * Math.sqrt(60) * w.armV[s]) * dt;
+        w.armV[s] += (kA * (phiT - w.arm[s]) - 2 * 0.7 * Math.sqrt(kA) * w.armV[s]) * dt;
         w.arm[s] += w.armV[s] * dt;
         // Reach with the opposite mitt, delayed until the short step is nearly down. The
         // other arm follows only a little; both come back in as the catch takes the weight.
@@ -982,9 +1055,10 @@
         w.flail[s] += (flT - w.flail[s]) * (1 - Math.exp(-dt * (flT > w.flail[s] ? 10 : 7)));
       } else w.arm[s] = phiT;
       const armDrift = hot * o[4 + s];
-      const phi = w.arm[s] + armDrift * 0.07 + w.flail[s] * 0.22;
-      const abd = Math.max(0.04, 0.07 + w.flail[s] + Math.abs(armDrift) * 0.04);
-      const bend = Math.max(0.10, lerp(0.22, 1.35, w.run) + 0.25 * Math.max(0, phi) + 0.3 * w.flail[s] + armDrift * 0.08);
+      const phi = w.arm[s] + armDrift * 0.07 + w.flail[s] * 0.22 + w.flP[s];
+      const abd = Math.max(0.04, 0.07 + w.flail[s] + w.flA[s] + Math.abs(armDrift) * 0.04);
+      // A thrown-out arm goes nearly straight at the elbow, the mitt hanging loose.
+      const bend = Math.max(0.10, lerp(0.22, 1.35, w.run) + 0.25 * Math.max(0, phi) + 0.3 * w.flail[s] + armDrift * 0.08 - 0.5 * w.flA[s]);
       // guard 1 swings free, 0 is the tuck. It eases down as a wall comes within a hand's
       // breadth (EASE) and back up at 3 a second; only a wall it did not see coming drops it
       // further at once. The body keeps w.side from walls, so the tuck always fits.
