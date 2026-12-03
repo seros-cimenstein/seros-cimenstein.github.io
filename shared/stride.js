@@ -951,7 +951,7 @@
       w.balance === 'catch' ? 1 - 0.42 * smooth(ph) : 0;
     w.lurch += (tip * w.tripSize - w.lurch) * (1 - Math.exp(-dt * 9));
     const temperature = byT(w, 0, 1), hot = g ? Math.min(1, temperature) : 0, o = w.org;
-    const drift = g ? hot : temperature; // Preserve the unloaded walk and its ragdoll handoff.
+    const poseHeat = g ? hot : temperature; // Preserve the unloaded walk and its ragdoll handoff.
     // Balance flings, from the Pushistov frame study (docs/PEOPLE.md): every second or two
     // one or both arms go out to the side for 0.3-0.6 s, or one swings up forward with the
     // shoulder; a lurch off the support throws them out too, the far arm highest.
@@ -1009,10 +1009,10 @@
 
     // Spine: pelvis, waist and chest share the lean; the chest turns against the pelvis.
     // On a hot walker, wandering ragdoll-like slouch and lazy shoulder slump layer gently on top.
-    const slouch = drift * o[0] * (0.085 + 0.05 * hot), slump = drift * o[1] * (0.075 + 0.05 * hot);
+    const slouch = poseHeat * o[0] * (0.085 + 0.05 * hot), slump = poseHeat * o[1] * (0.075 + 0.05 * hot);
     const spine = 0.35 + 0.15 * hot;
-    euler(m, 0, -w.twist * 0.5 + drift * o[1] * 0.05, lean * 0.35 + slouch * 0.5, roll * spine + slump * 0.5); mul(R, PEL * 9, m, 0, R, WAI * 9);
-    euler(m, 0, -w.twist * 0.7 - drift * o[0] * 0.05, lean * 0.4 + slouch * 0.6, roll * spine + slump * 0.6); mul(R, WAI * 9, m, 0, R, CHE * 9);
+    euler(m, 0, -w.twist * 0.5 + poseHeat * o[1] * 0.05, lean * 0.35 + slouch * 0.5, roll * spine + slump * 0.5); mul(R, PEL * 9, m, 0, R, WAI * 9);
+    euler(m, 0, -w.twist * 0.7 - poseHeat * o[0] * 0.05, lean * 0.4 + slouch * 0.6, roll * spine + slump * 0.6); mul(R, WAI * 9, m, 0, R, CHE * 9);
 
     // Head: steady on a sober walker; on a drunk one it lolls on a soft spring, kicked by the
     // body's sway, plus slow dazed wandering yaw/pitch/roll drift.
@@ -1020,15 +1020,15 @@
     w.avx = w.vx; w.avz = w.vz;
     toLocal(w, ax, az);
     const kS = lerp(40, 20, hot), zeta = lerp(0.93, 0.62, Tt) - 0.1 * hot, cS = 2 * zeta * Math.sqrt(kS);
-    const hpT = -lean * (1 - 0.8 * Tt) * 0.7 - clamp(m[1], -8, 8) * 0.013 * Tt + (g ? hot * (0.10 + o[3] * 0.16) : drift * o[3] * 0.08);
-    const hrT = -roll * (1 - 0.8 * Tt) * 0.7 + clamp(m[0], -8, 8) * (0.016 + 0.02 * hot) * Tt + drift * o[2] * (0.06 + 0.2 * hot);
+    const hpT = -lean * (1 - 0.8 * Tt) * 0.7 - clamp(m[1], -8, 8) * 0.013 * Tt + (g ? hot * (0.10 + o[3] * 0.16) : poseHeat * o[3] * 0.08);
+    const hrT = -roll * (1 - 0.8 * Tt) * 0.7 + clamp(m[0], -8, 8) * (0.016 + 0.02 * hot) * Tt + poseHeat * o[2] * (0.06 + 0.2 * hot);
     if (dt > 0) {
       w.hpv += (kS * (hpT - w.hp) - cS * w.hpv) * dt; w.hp += w.hpv * dt;
       w.hrv += (kS * (hrT - w.hr) - cS * w.hrv) * dt; w.hr += w.hrv * dt;
       if (w.t >= w.lookNext) { w.lookT = (rand(w) - 0.5) * 0.6 * (1 - Tt); w.lookNext = w.t + 1.5 + 3 * rand(w); }
       w.look += (w.lookT - w.look) * Math.min(1, dt * 3);
     }
-    const hYaw = w.look + drift * o[2] * 0.30;
+    const hYaw = w.look + poseHeat * o[2] * 0.30;
     euler(m, 0, hYaw * 0.4, w.hp * 0.5, w.hr * 0.5); mul(R, CHE * 9, m, 0, R, NEC * 9);
     euler(m, 0, hYaw * 0.6, w.hp * 0.5, w.hr * 0.5); mul(R, NEC * 9, m, 0, R, HEA * 9);
 
@@ -1055,7 +1055,7 @@
         const flT = 0.03 * Tt + reachOut * w.tripSize * (s === w.tripArm ? 0.78 : 0.17);
         w.flail[s] += (flT - w.flail[s]) * (1 - Math.exp(-dt * (flT > w.flail[s] ? 10 : 7)));
       } else w.arm[s] = phiT;
-      const armDrift = drift * o[4 + s];
+      const armDrift = poseHeat * o[4 + s];
       const phi = w.arm[s] + armDrift * 0.07 + w.flail[s] * 0.22 + w.flP[s];
       const abd = Math.max(0.04, 0.07 + w.flail[s] + w.flA[s] + Math.abs(armDrift) * 0.04);
       // A thrown-out arm goes nearly straight at the elbow, the mitt hanging loose.
