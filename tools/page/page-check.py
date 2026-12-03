@@ -204,6 +204,48 @@ async def roam_body(browser, url, origin):
     await ctx.close()
 
 
+async def touch_stick(browser, url):
+    ctx = await browser.new_context(viewport=PHONE, is_mobile=True, has_touch=True, service_workers='block')
+    page = await ctx.new_page()
+    await page.goto(url + '?bench')
+    await page.wait_for_function('window.__l0')
+    await page.evaluate('__l0.roamTo(6, 6, 0, 0, 0)')
+    stick = page.locator('.stick')
+    await stick.wait_for(state='visible')
+    session = await ctx.new_cdp_session(page)
+
+    async def touch(kind, *points):
+        await session.send('Input.dispatchTouchEvent', {
+            'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i + 1} for i, (x, y) in enumerate(points)]})
+
+    async def geometry():
+        return await stick.evaluate("""el => {
+          const r = el.getBoundingClientRect(), k = new DOMMatrix(getComputedStyle(el.querySelector('.stick-knob')).transform);
+          return [r.x + r.width / 2, r.y + r.height / 2, k.e, k.f];
+        }""")
+
+    await touch('touchStart', (70, 360))
+    await touch('touchMove', (310, 360))
+    x, y, dx, dy = await geometry()
+    check(abs(x - 70) < 1 and abs(y - 360) < 1 and 51 <= dx <= 53 and dy == 0,
+          f'touch: overdrag moved the base or escaped the ring: {(x, y, dx, dy)}')
+    await touch('touchMove', (70, 360))
+    check((await geometry())[2:] == [0, 0], 'touch: returning to the original anchor is not neutral')
+    await touch('touchEnd')
+    await touch('touchStart', (130, 400))
+    x, y, dx, dy = await geometry()
+    check(abs(x - 130) < 1 and abs(y - 400) < 1 and dx == dy == 0, 'touch: new press did not re-anchor')
+    await touch('touchMove', (130, 252))
+    await page.wait_for_timeout(700)
+    await touch('touchMove', (130, 250))
+    check(await stick.evaluate("el => el.classList.contains('locked')"), 'touch: anchored forward hold did not lock run')
+    await touch('touchMove', (130, 400))
+    check(not await stick.evaluate("el => el.classList.contains('locked')"), 'touch: returning to neutral kept auto-run')
+    await touch('touchCancel')
+    check(not await stick.evaluate("el => el.classList.contains('active')"), 'touch: cancel left stick active')
+    await ctx.close()
+
+
 async def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--url', default='http://127.0.0.1:8417/')
@@ -222,6 +264,7 @@ async def main():
             await reduced(browser, url)
             await offline(browser, url)
             await entry(browser, url)
+            await touch_stick(browser, url)
             await roam_body(browser, url, origin)
         finally:
             await browser.close()

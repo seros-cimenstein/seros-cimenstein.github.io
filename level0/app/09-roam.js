@@ -643,16 +643,14 @@
     });
 
     // Touch: the pad covers the room while roaming, so no swipe scrolls the page (a scroll
-    // leaves free roam). A touch on the left half becomes a floating stick under the thumb:
-    // analog walk and strafe, hurrying once pushed past the ring; the base follows a thumb that
-    // slides further, and holding it far forward for a moment latches auto-run (a touch on
-    // the left half lets go). A drag on the right half looks around, and so does a drag that
-    // starts on Jump or Crouch, so the right thumb never has to leave the look. Jump is one
-    // press, Crouch toggles.
+    // leaves free roam). A left-side touch anchors the stick until release. Distance from that
+    // point controls analog walk and strafe; dragging past the ring hurries, and holding far
+    // forward latches auto-run (a new left-side touch releases it). A drag on the right
+    // looks around, even when it starts on Jump or Crouch. Jump presses; Crouch toggles.
     const stickEl = touchPad.querySelector('.stick'), knobEl = touchPad.querySelector('.stick-knob');
     const jumpBtn = touchPad.querySelector('[data-touch="jump"]');
     const crouchBtn = touchPad.querySelector('[data-touch="crouch"]');
-    const STICK_R = 52, STICK_DEAD = 0.12, STICK_RUN = 1.3, STICK_FOLLOW = 1.7, LOCK_MS = 650;
+    const STICK_R = 52, STICK_DEAD = 0.12, STICK_RUN = 1.3, LOCK_MS = 650;
     const look1 = { id: -1, x: 0, y: 0, t: 0 };
     function cutIntro() {
       if (state.roam && state.roam.intro && state.roam.intro.t0 < performance.now() - 50) state.roam.intro = null;
@@ -670,15 +668,7 @@
       stickEl.style.top = (stick.y0 - STICK_R) + 'px';
     }
     function moveStick(e) {
-      let dx = e.clientX - stick.x0, dy = e.clientY - stick.y0, d = Math.hypot(dx, dy);
-      // A thumb that slides on past the run zone drags the base with it, so turning back
-      // never needs the long way across the screen.
-      if (d > STICK_R * STICK_FOLLOW) {
-        const pull = 1 - STICK_R * STICK_FOLLOW / d;
-        stick.x0 += dx * pull; stick.y0 += dy * pull;
-        dx = e.clientX - stick.x0; dy = e.clientY - stick.y0; d = STICK_R * STICK_FOLLOW;
-        placeStick();
-      }
+      const dx = e.clientX - stick.x0, dy = e.clientY - stick.y0, d = Math.hypot(dx, dy);
       const m = Math.min(1, d / STICK_R), k = d > 0 ? Math.min(d, STICK_R) / d : 0;
       const live = m > STICK_DEAD;
       // Rescaled past the dead zone, so a light push is a slow walk rather than a jump in speed.
@@ -691,7 +681,7 @@
       if (!ahead) stick.farAt = 0;
       else if (!stick.farAt) stick.farAt = performance.now();
       else if (!stick.lock && performance.now() - stick.farAt > LOCK_MS) { stick.lock = true; buzz(20); }
-      if (stick.lock && !ahead && -dy < d * 0.5) stick.lock = false;
+      if (stick.lock && (!live || (!ahead && -dy < d * 0.5))) stick.lock = false;
       stickEl.classList.toggle('run', stick.fast);
       stickEl.classList.toggle('locked', stick.lock);
       knobEl.style.transform = 'translate(' + (dx * k).toFixed(1) + 'px,' + (dy * k).toFixed(1) + 'px)';
@@ -732,7 +722,7 @@
     });
     const touchUp = (e) => {
       if (e.pointerId === stick.id) {
-        if (stick.lock) {
+        if (stick.lock && e.type === 'pointerup') {
           // Auto-run: straight ahead at a hurry until the next touch on the left half.
           stick.id = -1; stick.f = 1; stick.s = 0; stick.fast = true;
           knobEl.style.transform = 'translate(0px,' + (-STICK_R) + 'px)';

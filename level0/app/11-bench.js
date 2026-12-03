@@ -122,6 +122,7 @@
         // A walking person (shared/stride.js) d metres ahead, heading `turn` degrees off facing
         // the camera; walkTick(n, dt) advances him n fixed frames, so the people tools film
         // the same walk every time. T is his temperature (0.15 sober, 0.85 drunk).
+        // For the Sleeper, walkTick's optional third argument is a new world heading in degrees.
         walk: (who = 'sleeper', o = {}) => {
           if (!state.roam || !window.Figure || !window.Stride) return null;
           const { d = 4, side = 0, turn = 0, T = who === 'sleeper' ? 0.85 : 0.15, speed = 1.1, run = 0, seed = 1 } = o;
@@ -129,20 +130,41 @@
           const x = r.x + Math.sin(a) * d + Math.cos(a) * side, z = r.z + Math.cos(a) * d - Math.sin(a) * side;
           const recipe = who === 'sleeper' ? window.Figure.SLEEPER : window.Figure.SEREF;
           const heading = wrap(r.yaw + 180 + turn) * Math.PI / 180;
-          const w = window.Stride.create(recipe, seed, T);
-          window.Stride.reset(w, x, z, heading);
-          walker = { w, recipe, feet: r.ey - r.eyeH, body: {}, inp: { speed, run, goal: heading, solid: (sx, sz) => L.isSolid(sx, sz) } };
+          const loaded = who === 'sleeper';
+          const w = window.Stride.create(recipe, seed, T, { loadBearing: loaded });
+          const next = { w, recipe, feet: r.ey - r.eyeH, body: {}, inp: { speed, run, goal: heading, solid: (sx, sz) => L.isSolid(sx, sz) } };
+          if (loaded) Object.assign(next.inp, S.sleeperTerrain(() => next.feet, false));
+          window.Stride.reset(w, x, z, heading, loaded ? next.inp : null);
+          walker = next;
           return window.__l0.walkTick(0);
         },
-        walkTick: (n = 1, dt = 1 / 30) => {
+        walkTick: (n = 1, dt = 1 / 30, goalDeg) => {
           if (!walker) return null;
           const { w } = walker;
-          for (let i = 0; i < n; i++) window.Stride.step(w, dt, walker.inp);
-          walker.feet = L.supportAt(w.x, w.z, walker.feet).floorY;
+          if (w.ground) {
+            if (Number.isFinite(goalDeg)) walker.inp.goal = goalDeg * Math.PI / 180;
+            for (let i = 0; i < n && !w.ground.lost; i++) {
+              window.Stride.step(w, dt, walker.inp);
+              walker.feet = w.ground.floor;
+            }
+            if (w.ground.lost) {
+              walker = null;
+              L.figureClear(0);
+              state.stale = true;
+              requestFrame();
+              return null;
+            }
+            walker.feet = w.ground.floor;
+          } else {
+            for (let i = 0; i < n; i++) window.Stride.step(w, dt, walker.inp);
+            walker.feet = L.supportAt(w.x, w.z, walker.feet).floorY;
+          }
           L.figureSet(0, window.Figure.place(walker.recipe, w.x, walker.feet, w.z, w.yawDeg, walker.body, w.pose));
           state.stale = true;
           requestFrame();
-          return { x: w.x, z: w.z, yaw: w.yawDeg, steps: w.steps, stumbles: w.stumbles };
+          const out = { x: w.x, z: w.z, yaw: w.yawDeg, steps: w.steps, stumbles: w.stumbles };
+          if (w.ground) Object.assign(out, { stance: w.stance, weight: w.ground.weight, vx: w.vx, vz: w.vz, catch: !!w.catchNow });
+          return out;
         },
         solid: (x, z) => L.isSolid(x, z),
         // The Sleeper in the halls (16-people.js), off under ?bench until a tool asks; see peopleTool.

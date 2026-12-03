@@ -21,7 +21,6 @@ function engineList(root = ROOT) {
     'shared/gait.js',
     'shared/figure.js',
     'shared/stride.js',
-    'shared/ragdoll.js',
     'level0/feel/body.js',
     ...parts(root, 'level0/app'),
     'page/app.js',
