@@ -37,11 +37,12 @@
   // when the feet land side by side, and may land CROSS_SLOPE across per metre fore or aft of it
   // (never past CROSS_MAX); a crossover is carried at most CARRY past it, and a catch lands
   // CATCH_W out. SWING_GAP: what a passing swing ankle keeps beside the planted one within
-  // SWING_NEAR along the body; FOOT_GAP: what a swinging shoe (support point to FOOT_LEN ahead)
-  // keeps from the planted shoe. KNEE_OUT: how much further the knees point out as the feet close
-  // in across the body; KNEE_ORDER: how far the feet must cross before the knees may too.
+  // SWING_NEAR along the body; FOOT_GAP: what a shoe (support point to the ball, HEEL ahead)
+  // keeps from the other, landing or swinging: both cones' radii plus their fur.
+  // KNEE_OUT: how much further the knees point out as the feet close in across the body;
+  // KNEE_ORDER: how far the feet must cross before the knees may too.
   const STEP_GAP = 0.13, CROSS_SLOPE = 0.47, CROSS_MAX = 0.3, CARRY = 0.45, CATCH_W = 0.25;
-  const SWING_GAP = 0.2, SWING_NEAR = 0.32, FOOT_LEN = 0.11, FOOT_GAP = 0.11;
+  const SWING_GAP = 0.2, SWING_NEAR = 0.32, FOOT_GAP = 0.16;
   const KNEE_OUT = 0.9, KNEE_ORDER = 0.15;
   const gapAt = (along) => STEP_GAP - CROSS_SLOPE * along;
   // Distance between two floor segments (a-b, c-d), clamped to their ends.
@@ -53,6 +54,9 @@
     if (t < 0) { t = 0; s = clamp(-D / A, 0, 1); } else if (t > 1) { t = 1; s = clamp((B - D) / A, 0, 1); }
     return Math.hypot(wx + ux * s - vx * t, wz + uz * s - vz * t);
   }
+  // Gap between a shoe at (x, z) facing yaw and the shoe of foot f.
+  const shoeGap = (f, x, z, yaw) => seg2(x, z, x + Math.sin(yaw) * HEEL, z + Math.cos(yaw) * HEEL,
+    f.x, f.z, f.x + Math.sin(f.yaw) * HEEL, f.z + Math.cos(f.yaw) * HEEL);
   // Safety-net capsules: thigh, shin and foot per leg (radii include fur and smooth-union
   // bulk), which knee each segment may move (-1: none), and the opposite-leg pairs tested.
   const LEG_SEG = [[13, 14], [14, 15], [17, 18], [18, 19], [15, 16], [19, 20]];
@@ -279,6 +283,7 @@
     const fx = Math.sin(n.th), fz = Math.cos(n.th), rx = fz, rz = -fx;
     const a = n.L * Ts / n.T / (e2 - 1), b = SGN[side] * n.W / (e2 + 1);
     let tx = tdx - a * fx + b * rx + w.etaX, tz = tdz - a * fz + b * rz + w.etaZ;
+    let ty = n.th + SGN[side] * w.me.toe + n.yawN;
     // Light floor: side by side, the landing ankle keeps STEP_GAP on its own side of the planted
     // one; the further fore or aft it lands, the further across it may go (a drunk crossover, legs
     // passing in depth). One that would land too far across for where it lands is carried on
@@ -287,9 +292,12 @@
     {
       const st = w.feet[w.stance], own = SGN[side], cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
       const along = (tx - st.x) * sy + (tz - st.z) * cy, lat = own * ((tx - st.x) * cy - (tz - st.z) * sy);
-      if (lat < gapAt(Math.abs(along))) {
-        const reachTo = Math.min(CARRY, (STEP_GAP - lat) / CROSS_SLOPE);
-        const move = (along < -0.02 ? -reachTo : reachTo) - along;
+      // Carried the way the swing goes, so the side never flips mid-swing; one already landing
+      // past CARRY is left where it is.
+      const reachTo = Math.min(CARRY, (STEP_GAP - lat) / CROSS_SLOPE);
+      if (lat < gapAt(Math.abs(along)) && Math.abs(along) < reachTo) {
+        const back = along < (f.lx - st.x) * sy + (f.lz - st.z) * cy;
+        const move = (back ? -reachTo : reachTo) - along;
         tx += move * sy; tz += move * cy;
       }
       // A catch is thrown out wide: the tripped walker lands it at least CATCH_W on its own side.
@@ -300,10 +308,23 @@
     const dx = tx - hx, dz = tz - hz, d = Math.hypot(dx, dz), reach = legReach(w);
     w.over = d > reach ? d - reach : 0;
     if (d > reach) { tx = hx + dx * reach / d; tz = hz + dz * reach / d; }
+    // A shoe landing too near the planted one (after the reach has had its say) first turns
+    // toward its heading, the more the nearer, and whatever is still short of FOOT_GAP it lands
+    // further away sideways: out on its own side, or further across if it already crosses.
+    {
+      const st = w.feet[w.stance], cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
+      let short = FOOT_GAP - shoeGap(st, tx, tz, ty);
+      if (short > 0) {
+        ty += wrapPi(st.yaw - ty) * Math.min(1, short / 0.05);
+        short = FOOT_GAP - shoeGap(st, tx, tz, ty);
+        const away = SGN[side] * ((tx - st.x) * cy - (tz - st.z) * sy) < 0 ? -SGN[side] : SGN[side];
+        if (short > 0) { tx += short * away * cy; tz -= short * away * sy; }
+      }
+    }
     if (!openAt(w.inp, tx, tz)) { tx = lerp(tx, hx, 0.6); tz = lerp(tz, hz, 0.6); }
     if (!openAt(w.inp, tx, tz)) { tx = hx; tz = hz; }
     f.tx = tx; f.tz = tz;
-    f.tyaw = n.th + SGN[side] * w.me.toe + n.yawN;
+    f.tyaw = ty;
   }
 
   function touchdown(w, side, inp) {
@@ -422,28 +443,44 @@
     if (!fo.down) {
       target(w, fo, 1 - w.stance);
       // Out of reach, or the body already far past the stance foot: the balance is running
-      // away, so the foot comes down as soon as it can.
+      // away, so the foot comes down as soon as it can. The rest of the swing is squeezed into
+      // the time left, from where the foot is now.
       if (w.over > 0.02 || (fs.down && footFar(w, fs, w.stance) > 0.9 * far)) {
-        const tEnd = Math.max(fo.lt + 0.2, w.t + 0.02);
-        if (tEnd < w.stepStart + w.cur.T) w.cur.T = tEnd - w.stepStart;
+        const end = w.stepStart + w.cur.T, tEnd = Math.max(fo.lt + 0.2, w.t + 0.02);
+        if (tEnd < end) {
+          const u0 = clamp((w.t - fo.lt) / Math.max(1e-3, end - fo.lt), 0, 0.95);
+          fo.lt = Math.min(w.t, w.t - u0 * (tEnd - w.t) / (1 - u0));
+          w.cur.T = tEnd - w.stepStart;
+        }
       }
       const T = w.cur.T;
       const u = clamp((w.t - fo.lt) / Math.max(1e-3, w.stepStart + T - fo.lt), 0, 1), s = smooth(u);
       fo.x = fo.lx + (fo.tx - fo.lx) * s; fo.z = fo.lz + (fo.tz - fo.lz) * s;
       fo.yaw = fo.lyaw + wrapPi(fo.tyaw - fo.lyaw) * s;
-      // The swing goes round the planted leg: where the straight path passes the planted
-      // ankle closer than SWING_GAP on the swing's own side, it bows out; and a turning shoe
-      // that would brush the planted one is eased out too. Both ends of the swing stay put.
+      // The swing goes round the planted leg: where its straight path from lift-off to target
+      // passes the planted ankle closer than SWING_GAP on the swing's own side, it bows out, most
+      // as it passes; and as far as its shoe anywhere on that path would come within FOOT_GAP of
+      // the planted one, it is held out for the whole swing. Neither moves either end. Both are
+      // drawn from the path's ends, not from where the foot is this frame, so the bow never
+      // collapses mid-swing.
       {
-        const own = SGN[1 - w.stance], brx = Math.cos(w.yaw), brz = -Math.sin(w.yaw);
-        const dx = fo.x - fs.x, dz = fo.z - fs.z;
-        const lat = own * (dx * brx + dz * brz), along = dx * Math.sin(w.yaw) + dz * Math.cos(w.yaw);
-        const near = 1 - smooth(Math.abs(along) / SWING_NEAR);
-        let bow = Math.max(0, SWING_GAP - lat) * Math.min(1, 3 * near * Math.sin(PI * u));
-        const shoe = seg2(fo.x, fo.z, fo.x + Math.sin(fo.yaw) * FOOT_LEN, fo.z + Math.cos(fo.yaw) * FOOT_LEN,
-          fs.x, fs.z, fs.x + Math.sin(fs.yaw) * FOOT_LEN, fs.z + Math.cos(fs.yaw) * FOOT_LEN);
-        bow += Math.max(0, FOOT_GAP - shoe) * Math.min(1, 3 * Math.sin(PI * u));
-        if (bow > 0) { fo.x += bow * own * brx; fo.z += bow * own * brz; }
+        const own = SGN[1 - w.stance], brx = Math.cos(w.yaw), brz = -Math.sin(w.yaw), fx = -brz, fz = brx;
+        const a0 = (fo.lx - fs.x) * fx + (fo.lz - fs.z) * fz, l0 = own * ((fo.lx - fs.x) * brx + (fo.lz - fs.z) * brz);
+        const a1 = (fo.tx - fs.x) * fx + (fo.tz - fs.z) * fz, l1 = own * ((fo.tx - fs.x) * brx + (fo.tz - fs.z) * brz);
+        const tp = Math.abs(a1 - a0) > 1e-6 ? clamp(-a0 / (a1 - a0), 0, 1) : 0.5;
+        const near = 1 - smooth(Math.abs(a0 + (a1 - a0) * tp) / SWING_NEAR);
+        const pass = Math.max(0, SWING_GAP - (l0 + (l1 - l0) * tp)) * near;
+        let shoe = 0;
+        for (let i = 1; i < 10; i++) {
+          const q = smooth(i / 10), dy = wrapPi(fo.tyaw - fo.lyaw) * q;
+          shoe = Math.max(shoe, FOOT_GAP - shoeGap(fs, fo.lx + (fo.tx - fo.lx) * q, fo.lz + (fo.tz - fo.lz) * q, fo.lyaw + dy));
+        }
+        const sn = Math.sin(PI * u);
+        const bow = Math.max(pass * Math.min(1, sn / Math.max(0.5, Math.sin(PI * tp))), shoe * Math.min(1, 2 * sn));
+        // Not into a wall: a bow that would put the foot in one is cut back.
+        let b = bow;
+        while (b > 0.005 && !openAt(w.inp, fo.x + b * own * brx, fo.z + b * own * brz)) b *= 0.5;
+        if (b > 0.005) { fo.x += b * own * brx; fo.z += b * own * brz; }
       }
       fo.h = lerp(0.06, 0.15, w.run) * w.cur.lift * fo.scuff * Math.pow(Math.sin(PI * u), 0.8);
       fo.pitch = u < 0.8 ? lerp(fo.lpitch, -0.2, smooth(u / 0.8)) : lerp(-0.2, 0, (u - 0.8) / 0.2);
@@ -781,9 +818,10 @@
   function legClear(w) {
     const pairs = w.legPairs;
     if (!pairs) return;
-    const P = w.pose.pos, cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
+    // Pose positions are body-local: x is his right, whatever his heading.
+    const P = w.pose.pos;
     const h0 = LEG[0][0] * 3, a0 = LEG[0][2] * 3, h1 = LEG[1][0] * 3, a1 = LEG[1][2] * 3;
-    const order = (P[h0] + P[a0] - P[h1] - P[a1]) * cy - (P[h0 + 2] + P[a0 + 2] - P[h1 + 2] - P[a1 + 2]) * sy;
+    const order = P[h0] + P[a0] - P[h1] - P[a1];
     kneesApart(w);
     for (let pass = 0; pass < 6; pass++) {
       let any = false;
@@ -802,8 +840,7 @@
         // ankle) runs past the other's, the rest order unless the feet are crossed past
         // KNEE_ORDER; a normal pointing across that order would push the knees through each
         // other, so its sideways part is turned back.
-        const side = nx * cy - nz * sy;
-        if (side * (order + KNEE_ORDER * SGN[0]) < 0) { nx -= 2 * side * cy; nz += 2 * side * sy; }
+        if (nx * (order + KNEE_ORDER * SGN[0]) < 0) nx = -nx;
         // Each side's share goes to its knee, weighted by how near the contact is to it.
         const wa = ja < 0 ? 0 : Math.max(0.25, ja === ia ? 1 - s : s);
         const wb = jb < 0 ? 0 : Math.max(0.25, jb === ic ? 1 - t : t);

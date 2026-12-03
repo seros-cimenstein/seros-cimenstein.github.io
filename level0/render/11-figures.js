@@ -640,8 +640,10 @@
       const tol = 0.3 * invF;
       let accR = 0, accG = 0, accB = 0, accA = 0, finalT = t;
 
-      // Peel past a grazing edge to keep the body behind an arm or chin solid.
-      for (let pass = 0; pass < 3 && picked > 0 && accA < 0.985 && t < t1; pass++) {
+      // Peel past a grazing edge to keep the body behind an arm or chin solid. Where limbs
+      // overlap a ray can graze several shells in a row; six peels let it reach the body behind
+      // instead of leaving a see-through pinhole.
+      for (let pass = 0; pass < 6 && picked > 0 && accA < 0.985 && t < t1; pass++) {
         let hit = false, minQ = Infinity, minT = 0, dEnvHit = 0;
         const maxSteps = pass === 0 ? 42 : 24;
         for (let s = 0; s < maxSteps; s++) {
