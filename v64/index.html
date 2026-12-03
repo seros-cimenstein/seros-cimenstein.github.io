@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Şeref Çimen · Computer Engineering student · summer 2027 internship</title>
+<meta name="description" content="Şeref Çimen, Computer Engineering student at Yaşar University (graduating June 2027), looking for a summer 2027 software internship in Europe. LLM agents, drone autonomy, Rust, Android and Linux systems.">
+<meta property="og:title" content="Şeref Çimen: software engineering intern candidate">
+<meta property="og:description" content="Şeref Çimen, Computer Engineering student at Yaşar University (graduating June 2027), looking for a summer 2027 software internship in Europe. LLM agents, drone autonomy, Rust, Android and Linux systems.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#2c2a24">
+<meta name="color-scheme" content="light">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="page/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="page/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="page/styles.css">
+<script>
+/* Level 0 is the front door: the rendered building loads at / (?bench adds the test hooks).
+   Without JavaScript or a 2D canvas, the same content shows over the CSS room. */
+(function (d) {
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.has('lab')) { location.replace('lab.html' + location.search + location.hash); return; }
+    var c = document.createElement('canvas');
+    if (!(c.getContext && c.getContext('2d'))) {
+      document.addEventListener('DOMContentLoaded', function () {
+        var s = document.createElement('script'); s.src = 'page/app.js'; document.body.appendChild(s);
+      });
+      return;
+    }
+    var saved = null; try { saved = sessionStorage.getItem('level0-mode'); } catch (e) {}
+    var calm = matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !!(navigator.connection && navigator.connection.saveData);
+    d.classList.add(saved === 'world' ? 'world' : saved === 'still' || calm ? 'still' : 'world');
+    // Safety net: if world.js never takes over, fall back to the CSS room. The driver is the
+    // 45th of 46 ordered scripts, so judge 4 s in only once it has loaded or failed; a request
+    // that never settles falls back at 15 s.
+    var driverSettled = false, waited = false;
+    var judge = function () { if (!d.classList.contains('scene-ready')) d.classList.remove('world', 'still'); };
+    setTimeout(function () { waited = true; if (driverSettled) judge(); }, 4000);
+    setTimeout(judge, 15000);
+    document.addEventListener('DOMContentLoaded', function () {
+      // Engine scripts in load order, one line per part folder; must equal `node tools/lib/engine.js --print`.
+      [
+        'shared/arch.js',
+        'level0/deep/01-contract.js', 'level0/deep/02-finishes.js', 'level0/deep/04-walls.js', 'level0/deep/05-skeleton.js', 'level0/deep/06-relief.js', 'level0/deep/07-faces-lights.js', 'level0/deep/08-reach.js', 'level0/deep/09-linalg.js', 'level0/deep/10-camera.js', 'level0/deep/11-layout.js', 'level0/deep/12-state.js', 'level0/deep/13-system.js', 'level0/deep/quantum.js',
+        'level0/render/01-chunks.js', 'level0/render/02-deep-plan.js', 'level0/render/03-store.js', 'level0/render/04-window.js', 'level0/render/06-queries.js', 'level0/render/07-lighting.js', 'level0/render/08-textures.js', 'level0/render/09-tone.js', 'level0/render/10-raycaster.js', 'level0/render/11-figures.js', 'level0/render/render.js',
+        'level0/feel/vhs.js', 'level0/feel/audio.js',
+        'shared/gait.js', 'shared/figure.js', 'shared/stride.js',
+        'level0/feel/body.js',
+        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/12-settings.js', 'level0/app/13-trail.js', 'level0/app/14-sketch.js', 'level0/app/15-phone.js', 'level0/app/16-people.js', 'level0/app/world.js',
+        'page/app.js'
+      ].forEach(function (f) {
+        var s = document.createElement('script'); s.src = f; s.async = false;
+        if (f === 'level0/app/world.js') s.onload = s.onerror = function () { driverSettled = true; if (waited) judge(); };
+        document.body.appendChild(s);
+      });
+    });
+  } catch (e) { /* CSS room */ }
+})(document.documentElement);
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<canvas id="scene" class="world-canvas" tabindex="0" role="img"
+  aria-label="3D render of an empty, yellow-wallpapered office maze under fluorescent ceiling panels."
+  aria-describedby="scene-help"></canvas>
+<div class="cam-overlay" id="cam-overlay" aria-hidden="true" hidden>
+  <div class="cam-flicker" id="cam-flicker"></div><div class="cam-grain" id="cam-grain"></div>
+  <div class="cam-osd cam-osd-top"><span id="cam-mode">PLAY &#9656;</span></div>
+  <div class="cam-osd cam-osd-bottom"><span>SP</span><span id="cam-counter">0:00:00</span></div>
+  <p class="cam-caption" id="cam-caption" hidden></p>
+</div>
+<div class="roam-bar" id="roam-bar" role="toolbar" aria-label="Free roam controls" hidden>
+  <button type="button" id="roam-hud-toggle" aria-pressed="false" aria-keyshortcuts="H">HUD <kbd class="kb-only" aria-hidden="true">H</kbd></button>
+  <button type="button" id="roam-mute" aria-pressed="false" aria-keyshortcuts="M">Audio <kbd class="kb-only" aria-hidden="true">M</kbd></button>
+  <button type="button" id="roam-vhs" aria-pressed="true" aria-keyshortcuts="V">VHS <kbd class="kb-only" aria-hidden="true">V</kbd></button>
+  <button type="button" id="roam-full" aria-pressed="false" hidden>Full screen</button>
+  <button type="button" data-roam aria-pressed="true" aria-keyshortcuts="R Escape">Tour <kbd class="kb-only" aria-hidden="true">Esc</kbd></button>
+</div>
+<p id="scene-status" class="scene-status" role="status" hidden></p>
+
+<header class="ceiling">
+  <div class="ceiling-tiles" aria-hidden="true">
+    <span class="lamp lamp-a"></span>
+    <span class="lamp lamp-b"></span>
+    <span class="lamp lamp-c lamp-dead"></span>
+    <span class="lamp lamp-d"></span>
+    <span class="tile-off"></span>
+  </div>
+  <div class="ceiling-row">
+    <a class="level-sign" href="#top" aria-label="Şeref Çimen, back to Room 0"><span aria-hidden="true">Level 0</span><span class="level-q" aria-hidden="true" hidden>?</span></a>
+    <p class="where" id="where" hidden></p>
+    <nav class="signs" aria-label="Sections">
+      <a href="#work">Work</a>
+      <a href="#profile">Profile</a>
+      <a href="#contact">Contact</a>
+    </nav>
+    <button class="plate plate-small" id="mode-toggle" type="button" hidden>Mode: Walk</button>
+    <button class="plate plate-small roam-btn" type="button" data-roam aria-pressed="false" aria-keyshortcuts="W A S D" hidden>Roam</button>
+    <a class="exit exit-small" href="Seref_Cimen_CV.pdf" type="application/pdf">CV · PDF</a>
+  </div>
+</header>
+
+<div class="rchip" id="rchip" hidden>
+  <div class="rchip-body">
+    <table class="mtx mono" aria-label="Live camera rotation matrix R">
+      <tbody>
+        <tr><td data-m="0"></td><td data-m="1"></td><td data-m="2"></td></tr>
+        <tr><td data-m="3"></td><td data-m="4"></td><td data-m="5"></td></tr>
+        <tr><td data-m="6"></td><td data-m="7"></td><td data-m="8"></td></tr>
+      </tbody>
+    </table>
+    <p class="rchip-meta mono">det <output class="m-det">1.000</output></p>
+    <p class="rchip-meta mono" id="scene-perf"></p>
+    <p class="rchip-meta mono rchip-seed">seed <output id="seed-out">0</output> <button type="button" class="seed-btn" id="seed-new">New seed</button></p>
+    <details class="qsurvey" id="qsurvey" aria-live="off">
+      <summary class="mono">Quantum survey</summary>
+      <p class="rchip-meta mono">region <output id="q-region">—</output></p>
+      <p class="rchip-meta mono">mode <output id="q-mode">—</output> · p <output id="q-p">—</output></p>
+      <p class="rchip-meta mono">coherence <output id="q-coh">—</output> · measured <output id="q-n">0</output></p>
+      <p class="rchip-meta mono">T <output id="q-temp">—</output> · twin <output id="q-partner">—</output></p>
+      <p class="rchip-meta mono">recall <output id="q-recall">—</output></p>
+    </details>
+    <details class="qsurvey hud-settings" id="hud-settings">
+      <summary class="mono">Settings</summary>
+      <form class="settings mono" id="roam-settings" aria-label="Free roam settings">
+        <label>Render quality
+          <select name="quality">
+            <option value="low">Low · fastest</option>
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="max">Max · sharpest</option>
+          </select>
+        </label>
+        <label>View distance
+          <select name="distance">
+            <option value="18">Near · 18 m</option>
+            <option value="26">Mid · 26 m</option>
+            <option value="36">Far · 36 m</option>
+          </select>
+        </label>
+        <label>Look speed
+          <input type="range" name="look" min="0.4" max="2.5" step="0.1" value="1">
+          <output name="lookval">1.0×</output>
+        </label>
+        <label><input type="checkbox" name="invert"> Invert look up and down</label>
+        <label hidden><input type="checkbox" name="tilt"> Tilt phone to look</label>
+        <label hidden><input type="checkbox" name="haptics"> Vibration</label>
+        <label><input type="checkbox" name="plain"> Plain rooms: what you've seen stays put</label>
+        <label><input type="checkbox" name="vhs"> VHS camcorder <kbd class="kb-only">V</kbd></label>
+        <label><input type="checkbox" name="motion"> Animations</label>
+        <label><input type="checkbox" name="crumbs"> Breadcrumbs on the floor <kbd class="kb-only">B</kbd></label>
+        <label><input type="checkbox" name="trail"> Trail on the map</label>
+        <label><input type="checkbox" name="sketch"> Sketch map <kbd class="kb-only">P</kbd></label>
+        <label><input type="checkbox" name="people"> People in the halls</label>
+        <label><input type="checkbox" name="wholemap"> Show the whole map</label>
+        <label><input type="checkbox" name="noclip"> Noclip <kbd class="kb-only">N</kbd></label>
+        <button type="button" name="sweep">Sweep up the crumbs</button>
+      </form>
+    </details>
+  </div>
+</div>
+
+<main id="main">
+  <div class="level0" id="top">
+
+    <section class="ident" aria-labelledby="name">
+      <div class="panel-plaque clark" data-panel="plaque">
+        <div class="plaque">
+          <p class="plaque-kicker">Room 0 · Computer Engineering · Yaşar University, <span lang="tr">İzmir</span></p>
+          <h1 id="name"><span lang="tr">Şeref Çimen</span></h1>
+          <p class="role">Looking for a software engineering internship, summer&nbsp;2027</p>
+        </div>
+        <div class="actions">
+          <a class="exit exit-big" href="Seref_Cimen_CV.pdf" type="application/pdf">CV · PDF <span class="exit-sub">Download</span></a>
+          <a class="plate" href="mailto:serefcimen15@gmail.com">serefcimen15@gmail.com</a>
+          <a class="plate" href="https://github.com/seros-cimenstein" rel="me">github.com/seros-cimenstein</a>
+          <a class="plate plate-small" href="https://www.linkedin.com/in/%C5%9Feref-%C3%A7imen-b1bb43201">LinkedIn</a>
+        </div>
+        <p class="walk-hint" data-scene-ui hidden>Scroll to walk through the building<span class="kb-only">, or press W A S D to roam</span>.</p>
+      </div>
+      <div class="memo" data-panel="memo">
+        <p class="memo-head">Memo · availability</p>
+        <p class="pitch">I build complete systems end to end: an LLM-directed drone autonomy stack, a Rust trading engine, Android protocol stacks, Linux input daemons, and the tooling that keeps AI coding agents honest.</p>
+        <dl class="facts">
+          <div><dt>Available</dt><dd>22 May – 1 Sep 2027 <span class="muted">· full-time</span></dd></div>
+          <div><dt>Where</dt><dd>English-speaking teams in Germany, Ireland, Sweden, the Netherlands or Denmark</dd></div>
+          <div><dt>Degree</dt><dd>B.Sc. Computer Engineering, graduating June 2027 (expected)</dd></div>
+          <div><dt>Languages</dt><dd>Turkish (native) · English (C1)</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="control matrix" id="room" data-panel="matrix" aria-labelledby="matrix-title">
+      <h2 id="matrix-title" class="control-title">Rotation matrix</h2>
+      <p class="note">The building behind this page is not a video or an image. A small ray caster in <code>render.js</code> shoots one ray per pixel through the camera matrix below, <span class="mono">d = Rᵀ·(x, y, f)</span>, and walks a 2D floor plan to find walls, carpet and ceiling. The papers on the walls are positioned with the same matrix.</p>
+      <div id="scene-controls" data-scene-ui hidden>
+        <p class="formula mono">R = R<sub>z</sub>(roll) · R<sub>x</sub>(pitch) · R<sub>y</sub>(−yaw)</p>
+        <p class="formula-note">World to camera. Yaw is the camera's heading, so the view applies its inverse, R<sub>y</sub>(−yaw). Here the camera faces +z, so with no look offset R is the identity.</p>
+        <div class="lcd">
+          <table class="mtx mono" aria-label="Current camera rotation matrix R, world to camera">
+            <tbody>
+              <tr><td data-m="0"></td><td data-m="1"></td><td data-m="2"></td></tr>
+              <tr><td data-m="3"></td><td data-m="4"></td><td data-m="5"></td></tr>
+              <tr><td data-m="6"></td><td data-m="7"></td><td data-m="8"></td></tr>
+            </tbody>
+          </table>
+          <p class="det mono">det R = <output class="m-det">1.000</output></p>
+        </div>
+        <p class="sliders-head">Look offset, added to the walk</p>
+        <div class="sliders">
+          <label for="rot-yaw"><span>Yaw</span><output id="rot-yaw-out" for="rot-yaw">0°</output></label>
+          <input id="rot-yaw" type="range" min="-180" max="180" step="1" value="0">
+          <label for="rot-pitch"><span>Pitch</span><output id="rot-pitch-out" for="rot-pitch">0°</output></label>
+          <input id="rot-pitch" type="range" min="-55" max="55" step="1" value="0">
+          <label for="rot-roll"><span>Roll</span><output id="rot-roll-out" for="rot-roll">0°</output></label>
+          <input id="rot-roll" type="range" min="-45" max="45" step="1" value="0">
+        </div>
+        <div class="row-btns">
+          <button type="button" class="plate" id="scene-reset">Reset look</button>
+          <button type="button" class="plate" id="scene-auto" aria-pressed="false" aria-describedby="motion-note">Auto-rotate</button>
+        </div>
+        <p id="motion-note" class="motion-note" hidden>Auto-rotate is off because your device asks for reduced motion. Manual controls still work.</p>
+        <p id="scene-help" class="help">Scroll to walk. Drag the room, or focus it and use the arrow keys (<kbd>Q</kbd>/<kbd>E</kbd> roll, <kbd>0</kbd> resets), to look around; the look eases back as you walk. On a phone, swipe sideways to look and up or down to walk.</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="room" id="work" aria-labelledby="work-title">
+    <div class="room-head" data-panel="workhead">
+      <div class="room-plaque"><span class="room-no" aria-hidden="true">Room 1</span><h2 id="work-title">Selected work</h2></div>
+    </div>
+
+    <div class="cards">
+      <article data-panel="project" class="card card-wide">
+        <header>
+          <p class="card-meta mono">Senior design project · Sep 2026 – now</p>
+          <h3>HORUS: an LLM-directed drone autonomy stack</h3>
+        </header>
+        <figure class="shot">
+          <img src="page/media/horus-sitl.jpg" width="480" height="360" loading="lazy" decoding="async"
+            alt="Simulated park scene from above: two people and a bench, each inside a green detection box labelled with a class and confidence.">
+          <figcaption class="mono">Gazebo SITL frame, simulated people. Boxes come from the onboard YOLOv8n detector.</figcaption>
+        </figure>
+        <p>An AI model flies an ArduPilot drone one decision at a time through an authenticated MCP tool server. The model chooses moves; a closed-loop velocity executor (MAVLink 2, 10–20 Hz) carries them out; ArduPilot's own safety layer always has the last word.</p>
+        <details>
+          <summary>How it works</summary>
+          <ul>
+            <li>The drone returns home on link loss, and the operator can lock the model out at any time.</li>
+            <li>Perception: ONNX YOLOv8n with an OSNet re-identification tracker, open-vocabulary grounding and MAVLink gimbal control.</li>
+            <li>Runs in Gazebo SITL and in a GTA V simulation backend (C# mod plus C++ Direct3D frame capture).</li>
+            <li>Covered by a pytest suite with hundreds of cases.</li>
+          </ul>
+        </details>
+        <p class="stack mono">Python · ArduPilot · MAVLink 2 · MCP · ONNX Runtime · Gazebo · C# · C++</p>
+        <p class="links"><a href="https://github.com/seros-cimenstein/horus-drone" aria-label="HORUS source on GitHub">Source on GitHub</a></p>
+      </article>
+
+      <article data-panel="project" class="card">
+        <header>
+          <p class="card-meta mono">2026 · this site</p>
+          <h3>Level 0: a software-rendered Backrooms you can walk</h3>
+        </header>
+        <p>A raycast renderer written from scratch in vanilla JS (no WebGL, no libraries) draws a procedural office maze. Rooms you are not looking at can collapse to a different layout, and a room on screen never changes.</p>
+        <details>
+          <summary>How it works</summary>
+          <ul>
+            <li>Each region keeps a weighted superposition of authored layouts; observation freezes it, and leaving lets it evolve again.</li>
+            <li>A frame scheduler sizes each moving frame to a 22 ms budget under a 30 fps cap; golden-image tests hold 152 frames pixel-identical since v18.</li>
+            <li>Works offline as a PWA; no trackers and no third-party requests.</li>
+          </ul>
+        </details>
+        <p class="stack mono">JavaScript · Canvas 2D · Service Worker · Playwright</p>
+      </article>
+
+      <article data-panel="project" class="card">
+        <header>
+          <p class="card-meta mono ringed">Oct – Nov 2026</p>
+          <h3>DevDeck: supervise AI coding agents from a phone</h3>
+        </header>
+        <p>An Android app and a Python daemon for driving coding agents that run in tmux, built for slow relays with 0.5–5 s round trips.</p>
+        <details>
+          <summary>How it works</summary>
+          <ul>
+            <li>Custom JSON-lines protocol over TCP, streaming zlib-compressed incremental transcripts and screen diffs.</li>
+            <li>Offline queue with persistent message ids and retry until acknowledged, resumable uploads, and native controls for answering the agent's questions.</li>
+            <li>Android app in Java built without Gradle; the chat view is a TypeScript WebView UI.</li>
+          </ul>
+        </details>
+        <p class="stack mono">Python · Java · Android · TypeScript · TCP · zlib</p>
+        <p class="links"><a href="https://github.com/seros-cimenstein/devdeck" aria-label="DevDeck source on GitHub">Source on GitHub</a></p>
+      </article>
+
+      <article data-panel="project" class="card">
+        <header>
+          <p class="card-meta mono">May – Nov 2026</p>
+          <h3>Rust trading engine for Binance spot</h3>
+        </header>
+        <p>A tokio workspace ported from Python, with a native signed REST client and fail-closed safety. It ran live on a Raspberry Pi with a small test wallet. None of its strategies showed an edge; the engineering is the point.</p>
+        <details>
+          <summary>How it works</summary>
+          <ul>
+            <li>Handles rate limits and clock skew, and never retries blindly after an ambiguous 5xx. Order sizes use exact decimals. The client is tested against wiremock.</li>
+            <li>Kill-switch, <code>order/test</code> pre-checks, fill reconciliation, and halts that need a human review to clear.</li>
+            <li>fsync'd audit log, a backtester, and a localhost dashboard with DNS-rebinding protection. Deployed with Docker and systemd.</li>
+          </ul>
+        </details>
+        <p class="stack mono">Rust · tokio · Docker · systemd · Raspberry Pi</p>
+        <p class="links"><a href="https://github.com/seros-cimenstein/binance-bot" aria-label="Rust trading engine source on GitHub">Source on GitHub</a></p>
+      </article>
+
+      <article data-panel="project" class="card">
+        <header>
+          <p class="card-meta mono">Sep – Nov 2026 · Public, MIT</p>
+          <h3>LanPad: an Android phone as a real Linux touchpad</h3>
+        </header>
+        <p>The phone streams multitouch frames over USB or Wi-Fi, and a Python daemon on the PC replays them through uinput. libinput treats the phone like a laptop touchpad, so pointer acceleration, tap-to-click, two-finger scroll and three- or four-finger swipes come from the desktop's own settings.</p>
+        <details>
+          <summary>How it works</summary>
+          <ul>
+            <li>Packets are authenticated with truncated HMAC-SHA256 and per-session sequence numbers against replay. Traffic is authenticated, not encrypted.</li>
+            <li>Each finger is smoothed with a 1€ filter, because coarse panels turn a slow drag into stalls and jumps that libinput accelerates like flicks.</li>
+            <li>A single-activity Java app built with javac, d8 and aapt2 (no Gradle), plus a Python daemon with systemd user units. Tested on one phone and a sway desktop; not security-audited.</li>
+          </ul>
+        </details>
+        <p class="stack mono">Java · Android · Python · evdev/uinput · libinput · HMAC</p>
+        <p class="links"><a href="https://github.com/seros-cimenstein/lanpad" aria-label="LanPad source on GitHub">Source on GitHub</a></p>
+      </article>
+
+      <article data-panel="project" class="card card-more">
+        <header><h3>More work</h3></header>
+        <ul class="more-list">
+          <li><strong>AdaptiveMirror</strong>: Miracast phone-to-TV mirroring in Kotlin; RTSP and MPEG-TS/RTP written from scratch; found a 14.5 fps pacer cap and restored 24 fps. <span class="muted">Private</span></li>
+          <li><strong>Inkboard</strong>: BiLSTM-CTC handwriting keyboard trained in PyTorch, inference ported to pure Java with a parity test. <span class="muted">Private</span></li>
+          <li><strong>Price prediction study</strong>: pre-registered test; no trading edge after costs, reported as a negative result. <a href="https://github.com/seros-cimenstein/price-prediction">Source</a></li>
+          <li><strong>Crypto arbitrage scanner</strong>: async ccxt across 9 exchanges with VWAP depth pricing; <code>mypy --strict</code>. <span class="muted">Private</span></li>
+          <li><strong>Agent loop tooling</strong>: supervised task loops and review tooling for the omp coding agent. <a href="https://github.com/seros-cimenstein/omp-agent-tools">Source</a></li>
+          <li><strong>LAN tools</strong>: clipboard sync and a machine dashboard. <a href="https://github.com/seros-cimenstein/lan-tools">Source</a></li>
+          <li><strong>Linux systems work</strong>: keyboard-driven mouse for Wayland/X11 in C, a Ly PAM fingerprint patch in Zig. <a href="https://github.com/seros-cimenstein/linux-desktop-tools">Source</a></li>
+          <li><strong>XCover root kit</strong>: Magisk-based root tooling for the Galaxy XCover Pro. <a href="https://github.com/seros-cimenstein/xcover-root-kit">Source</a></li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="room" id="profile" aria-labelledby="profile-title">
+    <div class="room-head" data-panel="profilehead">
+      <div class="room-plaque"><span class="room-no" aria-hidden="true">Room 2</span><h2 id="profile-title">Profile</h2></div>
+    </div>
+    <div class="board">
+      <section class="pinned" data-panel="pinned" aria-labelledby="how-title">
+        <h3 id="how-title">How I work</h3>
+        <p>I work AI-natively. I design the architecture, write the safety rules and acceptance tests, then steer coding agents (Claude Code, Codex) to build it, and I check the result by measuring it on real hardware. Several of my projects exist to make that loop trustworthy.</p>
+      </section>
+      <section class="pinned" data-panel="pinned" aria-labelledby="edu-title">
+        <h3 id="edu-title">Education <span class="pinned-meta">2023 – Jun 2027</span></h3>
+        <p><strong>Yaşar University, İzmir</strong><br>B.Sc. Computer Engineering, taught in English. Graduation expected June 2027.</p>
+        <p class="muted">Relevant courses: Embedded Systems (register-level AVR C term project), Software Engineering, Computer Network Programming, Graduation Design Project (HORUS), Linear Algebra, Differential Equations.</p>
+      </section>
+      <section class="pinned" data-panel="pinned" aria-labelledby="skills-title">
+        <h3 id="skills-title">Skills</h3>
+        <dl class="skills">
+          <div><dt>Languages</dt><dd>Python, Rust, TypeScript, Java, Kotlin, C, C#, Bash; AVR, ARM and MIPS assembly</dd></div>
+          <div><dt>AI / ML</dt><dd>LLM agents, MCP, Anthropic, OpenAI and Gemini APIs, PyTorch, ONNX Runtime, OpenCV</dd></div>
+          <div><dt>Systems</dt><dd>Linux (systemd, evdev/uinput, Wayland, PAM), Android, Raspberry Pi, ArduPilot/MAVLink, Gazebo</dd></div>
+          <div><dt>Backend</dt><dd>FastAPI, asyncio, tokio, SQLite, Docker, GitHub Actions, pytest, hypothesis</dd></div>
+        </dl>
+      </section>
+      <section class="pinned" data-panel="pinned" aria-labelledby="act-title">
+        <h3 id="act-title">Activities <span class="pinned-meta">2024 – now</span></h3>
+        <p><strong>Google Developer Student Clubs, Yaşar University.</strong> Helped organise and run Python, machine learning and embedded-systems workshops.</p>
+      </section>
+    </div>
+  </section>
+
+  <section class="room" id="contact" aria-labelledby="contact-title">
+    <div class="contact-wall" data-panel="contact">
+      <div class="room-head">
+        <div class="room-plaque"><span class="room-no" aria-hidden="true">Room 3</span><h2 id="contact-title">Contact</h2></div>
+      </div>
+      <div class="contact-note clark">
+        <p class="contact-name"><span lang="tr">Şeref Çimen</span></p>
+        <p class="contact-line">The fastest way to reach me is email. My CV has the full details.</p>
+        <div class="actions">
+          <a class="exit exit-big" href="Seref_Cimen_CV.pdf" type="application/pdf">CV · PDF <span class="exit-sub">Download</span></a>
+          <a class="plate" href="mailto:serefcimen15@gmail.com">serefcimen15@gmail.com</a>
+          <a class="plate" href="https://github.com/seros-cimenstein">GitHub</a>
+          <a class="plate" href="https://www.linkedin.com/in/%C5%9Feref-%C3%A7imen-b1bb43201">LinkedIn</a>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div id="walk-space" aria-hidden="true"></div>
+</main>
+
+<footer class="foot">
+  <div class="foot-in" data-panel="footer">
+    <p class="again"><a href="#top">Room 0</a> <span>You have been here before.</span></p>
+    <p>© 2026 <span lang="tr">Şeref Çimen</span> · <span lang="tr">İzmir, Türkiye</span></p>
+    <p class="mono">Static HTML, CSS and vanilla JS. No trackers, no external requests. <span id="offline-status"></span></p>
+    <p><button class="plate plate-small" id="install" type="button" hidden>Install app</button></p>
+  </div>
+</footer>
+
+<nav class="dock" aria-label="Quick links">
+  <a href="#work">Work</a>
+  <a href="#profile">Profile</a>
+  <a href="#contact">Contact</a>
+  <button type="button" class="dock-roam" data-roam aria-pressed="false" hidden>Roam</button>
+  <a class="dock-cv" href="Seref_Cimen_CV.pdf" type="application/pdf">CV · PDF</a>
+</nav>
+
+<div class="touch-pad" id="touch-pad" hidden>
+  <div class="stick" aria-hidden="true"><span class="stick-knob"></span></div>
+  <div class="touch-acts" role="group" aria-label="Free roam actions">
+    <button type="button" data-touch="crouch" aria-pressed="false">Crouch</button>
+    <button type="button" data-touch="jump">Jump</button>
+  </div>
+</div>
+
+<canvas class="sketch-map" id="sketch-map" width="220" height="220" aria-hidden="true" hidden></canvas>
+</body>
+</html>

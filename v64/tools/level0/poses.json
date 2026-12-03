@@ -1,0 +1,1378 @@
+{
+ "about": "Poses for tools/bench.py (deep scenarios) and the Node golden tests. Written by `python3 tools/bench.py --poses`.",
+ "source": "http://127.0.0.1:8417/?bench",
+ "generated": "2026-11-11T07:04:25+03:00",
+ "sha256": {
+  "world.js": "111a02fa648404656227c518ea3808f262044629ccb2dbe3798113f469f74332",
+  "render.js": "b332cbf927a41004846a64fb5061f2384b9a59dfd928e074b4afecf67bace222"
+ },
+ "conventions": {
+  "units": "x, z in world metres (cells are 1 m, a chunk is CS = 16 cells; the core is 0-48 x 0-32); yaw, pitch, roll in degrees.",
+  "yaw": "heading; 0 looks along +z, 90 along +x (world.js:1264, 1305-1307). Pitch positive looks up.",
+  "rotation": "Level0.setRotation(yaw, pitch, roll): R = Rz(roll) . Rx(pitch) . Ry(-yaw) (render.js:650-662).",
+  "eye": "eye = [x, ey, z]. At a tour stop the still is drawn at stopScroll(i) = start of the crane, where world.js poseAt() (world.js:392-397) gives ey = eyArrive; stored as `ey`. In free roam (deep poses) ey = Level0.EYE = 1.6 (world.js:441).",
+  "focal": "kf = f / w with f = 0.5 * sqrt(w * h) / tan(37 deg), w, h = the #scene canvas CSS size (world.js:269-278 measureView); render(target, eye, R, 0, target.h, kf) scales it by the target width. Stored per viewport as `kf`.",
+  "still": "the #scene canvas size the still renders at (world.js resizeTarget: DPR 1 on coarse pointers, cap 300000 desktop / 200000 touch).",
+  "look": "camera = stop pose + look offset: yaw = wrap(stop yaw + look yaw), pitch = clamp(look pitch, -60, 60), roll = look roll (world.js:467-470)."
+ },
+ "viewports": {
+  "desktop": {
+   "viewport": {
+    "w": 1440,
+    "h": 900,
+    "dpr": 1
+   },
+   "canvasCss": [
+    1440,
+    900
+   ],
+   "still": [
+    693,
+    433
+   ],
+   "f": 755.3671548214238,
+   "kf": 0.5245605241815443,
+   "coarse": false,
+   "scrollRange": 27468,
+   "tourCount": 24,
+   "tour": [
+    {
+     "i": 0,
+     "kind": "plaque",
+     "slot": 0,
+     "room": "Room 0",
+     "loop": false,
+     "x": 6,
+     "z": 6.2804138773214016,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.0610000000000002,
+     "eyLeave": 1.0610000000000002,
+     "scroll": 248,
+     "ey": 1.0610000000000002,
+     "roll": 0
+    },
+    {
+     "i": 1,
+     "kind": "memo",
+     "slot": 0,
+     "room": "Room 0",
+     "loop": false,
+     "x": 6.08328141944447,
+     "z": 3.6,
+     "yaw": 90,
+     "pitch": 0,
+     "eyArrive": 1.0855555555555556,
+     "eyLeave": 1.0855555555555556,
+     "scroll": 1148,
+     "ey": 1.0855555555555556,
+     "roll": 0
+    },
+    {
+     "i": 2,
+     "kind": "matrix",
+     "slot": 0,
+     "room": "Room 0 \u00b7 Matrix",
+     "loop": false,
+     "x": 3.8,
+     "z": 7.9584671491312875,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.4121621621621625,
+     "eyLeave": 0.9121621621621625,
+     "scroll": 2283,
+     "ey": 1.4121621621621625,
+     "roll": 0
+    },
+    {
+     "i": 3,
+     "kind": "workhead",
+     "slot": 0,
+     "room": "Room 1 \u00b7 Work",
+     "loop": false,
+     "x": 12.8,
+     "z": 8.967513822512736,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1496428571428572,
+     "eyLeave": 1.1496428571428572,
+     "scroll": 4140,
+     "ey": 1.1496428571428572,
+     "roll": 0
+    },
+    {
+     "i": 4,
+     "kind": "project",
+     "slot": 0,
+     "room": "Room 1 \u00b7 Work 1/12",
+     "loop": false,
+     "x": 15.2,
+     "z": 7.809149487907598,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.3362547288776798,
+     "eyLeave": 0.9679066834804542,
+     "scroll": 5040,
+     "ey": 1.3362547288776798,
+     "roll": 0
+    },
+    {
+     "i": 5,
+     "kind": "project",
+     "slot": 1,
+     "room": "Room 1 \u00b7 Work 2/12",
+     "loop": false,
+     "x": 17.8,
+     "z": 9.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 6067,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 6,
+     "kind": "project",
+     "slot": 2,
+     "room": "Room 1 \u00b7 Work 3/12",
+     "loop": false,
+     "x": 20.4,
+     "z": 6.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222225,
+     "eyLeave": 1.1422222222222225,
+     "scroll": 7001,
+     "ey": 1.1422222222222225,
+     "roll": 0
+    },
+    {
+     "i": 7,
+     "kind": "project",
+     "slot": 3,
+     "room": "Room 1 \u00b7 Work 4/12",
+     "loop": false,
+     "x": 23,
+     "z": 9.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 7935,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 8,
+     "kind": "project",
+     "slot": 4,
+     "room": "Room 1 \u00b7 Work 5/12",
+     "loop": false,
+     "x": 25.6,
+     "z": 6.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 8869,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 9,
+     "kind": "project",
+     "slot": 5,
+     "room": "Room 1 \u00b7 Work 6/12",
+     "loop": false,
+     "x": 28.4,
+     "z": 6.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 9769,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 10,
+     "kind": "project",
+     "slot": 6,
+     "room": "Room 1 \u00b7 Work 7/12",
+     "loop": false,
+     "x": 31,
+     "z": 9.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 10703,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 11,
+     "kind": "project",
+     "slot": 7,
+     "room": "Room 1 \u00b7 Work 8/12",
+     "loop": false,
+     "x": 33.6,
+     "z": 6.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 11637,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 12,
+     "kind": "project",
+     "slot": 8,
+     "room": "Room 1 \u00b7 Work 9/12",
+     "loop": false,
+     "x": 36.2,
+     "z": 9.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 12571,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 13,
+     "kind": "project",
+     "slot": 9,
+     "room": "Room 1 \u00b7 Work 10/12",
+     "loop": false,
+     "x": 38.8,
+     "z": 6.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 13505,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 14,
+     "kind": "project",
+     "slot": 10,
+     "room": "Room 1 \u00b7 Work 11/12",
+     "loop": false,
+     "x": 41.4,
+     "z": 9.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 14439,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 15,
+     "kind": "project",
+     "slot": 11,
+     "room": "Room 1 \u00b7 Work 12/12",
+     "loop": false,
+     "x": 42.92257825813494,
+     "z": 7.8,
+     "yaw": 90,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 15339,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 16,
+     "kind": "profilehead",
+     "slot": 0,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 40.4,
+     "z": 20.967513822512736,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1496428571428572,
+     "eyLeave": 1.1496428571428572,
+     "scroll": 17672,
+     "ey": 1.1496428571428572,
+     "roll": 0
+    },
+    {
+     "i": 17,
+     "kind": "pinned",
+     "slot": 0,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 37.6,
+     "z": 18.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 18618,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 18,
+     "kind": "pinned",
+     "slot": 1,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 34.4,
+     "z": 21.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 19615,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 19,
+     "kind": "pinned",
+     "slot": 2,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 29.4,
+     "z": 18.92257825813494,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222225,
+     "eyLeave": 1.1422222222222225,
+     "scroll": 20818,
+     "ey": 1.1422222222222225,
+     "roll": 0
+    },
+    {
+     "i": 20,
+     "kind": "pinned",
+     "slot": 3,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 26.2,
+     "z": 21.07742174186506,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.1422222222222222,
+     "eyLeave": 1.1422222222222222,
+     "scroll": 21815,
+     "ey": 1.1422222222222222,
+     "roll": 0
+    },
+    {
+     "i": 21,
+     "kind": "contact",
+     "slot": 0,
+     "room": "Room 3 \u00b7 Contact",
+     "loop": false,
+     "x": 9.948510127475625,
+     "z": 20,
+     "yaw": -90,
+     "pitch": 0,
+     "eyArrive": 1.0334090909090912,
+     "eyLeave": 1.0334090909090912,
+     "scroll": 24290,
+     "ey": 1.0334090909090912,
+     "roll": 0
+    },
+    {
+     "i": 22,
+     "kind": "footer",
+     "slot": 0,
+     "room": "Room 0?",
+     "loop": false,
+     "x": 9.4,
+     "z": 13.8,
+     "yaw": -90,
+     "pitch": 0,
+     "eyArrive": 1.1204427590037411,
+     "eyLeave": 1.1204427590037411,
+     "scroll": 25597,
+     "ey": 1.1204427590037411,
+     "roll": 0
+    },
+    {
+     "i": 23,
+     "kind": "plaque",
+     "slot": 0,
+     "room": "Room 0 \u00b7 again",
+     "loop": true,
+     "x": 6,
+     "z": 6.2804138773214016,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.0610000000000002,
+     "eyLeave": 1.0610000000000002,
+     "scroll": 27165,
+     "ey": 1.0610000000000002,
+     "roll": 0
+    }
+   ]
+  },
+  "phone": {
+   "viewport": {
+    "w": 390,
+    "h": 844,
+    "dpr": 3
+   },
+   "canvasCss": [
+    390,
+    844
+   ],
+   "still": [
+    304,
+    658
+   ],
+   "f": 380.67917793377364,
+   "kf": 0.9761004562404453,
+   "coarse": true,
+   "scrollRange": 26113,
+   "tourCount": 24,
+   "tour": [
+    {
+     "i": 0,
+     "kind": "plaque",
+     "slot": 0,
+     "room": "Room 0",
+     "loop": false,
+     "x": 6,
+     "z": 3.9990002494239256,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.2868721461187218,
+     "eyLeave": 1.2868721461187218,
+     "scroll": 232,
+     "ey": 1.2868721461187218,
+     "roll": 0
+    },
+    {
+     "i": 1,
+     "kind": "memo",
+     "slot": 0,
+     "room": "Room 0",
+     "loop": false,
+     "x": 8.168280106176404,
+     "z": 3.6,
+     "yaw": 90,
+     "pitch": 0,
+     "eyArrive": 1.2879707112970713,
+     "eyLeave": 1.2879707112970713,
+     "scroll": 1076,
+     "ey": 1.2879707112970713,
+     "roll": 0
+    },
+    {
+     "i": 2,
+     "kind": "matrix",
+     "slot": 0,
+     "room": "Room 0 \u00b7 Matrix",
+     "loop": false,
+     "x": 3.8,
+     "z": 9.036785358363389,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.5492299229922994,
+     "eyLeave": 1.0381188118811884,
+     "scroll": 2447,
+     "ey": 1.5492299229922994,
+     "roll": 0
+    },
+    {
+     "i": 3,
+     "kind": "workhead",
+     "slot": 0,
+     "room": "Room 1 \u00b7 Work",
+     "loop": false,
+     "x": 12.8,
+     "z": 8.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 4286,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 4,
+     "kind": "project",
+     "slot": 0,
+     "room": "Room 1 \u00b7 Work 1/12",
+     "loop": false,
+     "x": 15.2,
+     "z": 8.826324250338232,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.352412868632708,
+     "eyLeave": 1.2321715817694372,
+     "scroll": 5130,
+     "ey": 1.352412868632708,
+     "roll": 0
+    },
+    {
+     "i": 5,
+     "kind": "project",
+     "slot": 1,
+     "room": "Room 1 \u00b7 Work 2/12",
+     "loop": false,
+     "x": 17.8,
+     "z": 8.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3123931623931624,
+     "eyLeave": 1.3123931623931624,
+     "scroll": 6013,
+     "ey": 1.3123931623931624,
+     "roll": 0
+    },
+    {
+     "i": 6,
+     "kind": "project",
+     "slot": 2,
+     "room": "Room 1 \u00b7 Work 3/12",
+     "loop": false,
+     "x": 20.4,
+     "z": 7.8110947268808015,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.2856250000000002,
+     "eyLeave": 1.2856250000000002,
+     "scroll": 6857,
+     "ey": 1.2856250000000002,
+     "roll": 0
+    },
+    {
+     "i": 7,
+     "kind": "project",
+     "slot": 3,
+     "room": "Room 1 \u00b7 Work 4/12",
+     "loop": false,
+     "x": 23,
+     "z": 8.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 7701,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 8,
+     "kind": "project",
+     "slot": 4,
+     "room": "Room 1 \u00b7 Work 5/12",
+     "loop": false,
+     "x": 25.6,
+     "z": 7.613976662523356,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.324928774928775,
+     "eyLeave": 1.324928774928775,
+     "scroll": 8545,
+     "ey": 1.324928774928775,
+     "roll": 0
+    },
+    {
+     "i": 9,
+     "kind": "project",
+     "slot": 5,
+     "room": "Room 1 \u00b7 Work 6/12",
+     "loop": false,
+     "x": 28.4,
+     "z": 7.613976662523356,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304846,
+     "eyLeave": 1.3343304843304846,
+     "scroll": 9389,
+     "ey": 1.3343304843304846,
+     "roll": 0
+    },
+    {
+     "i": 10,
+     "kind": "project",
+     "slot": 6,
+     "room": "Room 1 \u00b7 Work 7/12",
+     "loop": false,
+     "x": 31,
+     "z": 8.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304846,
+     "eyLeave": 1.3343304843304846,
+     "scroll": 10233,
+     "ey": 1.3343304843304846,
+     "roll": 0
+    },
+    {
+     "i": 11,
+     "kind": "project",
+     "slot": 7,
+     "room": "Room 1 \u00b7 Work 8/12",
+     "loop": false,
+     "x": 33.6,
+     "z": 7.613976662523356,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 11077,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 12,
+     "kind": "project",
+     "slot": 8,
+     "room": "Room 1 \u00b7 Work 9/12",
+     "loop": false,
+     "x": 36.2,
+     "z": 8.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304846,
+     "eyLeave": 1.3343304843304846,
+     "scroll": 11921,
+     "ey": 1.3343304843304846,
+     "roll": 0
+    },
+    {
+     "i": 13,
+     "kind": "project",
+     "slot": 9,
+     "room": "Room 1 \u00b7 Work 10/12",
+     "loop": false,
+     "x": 38.8,
+     "z": 7.613976662523356,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 12765,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 14,
+     "kind": "project",
+     "slot": 10,
+     "room": "Room 1 \u00b7 Work 11/12",
+     "loop": false,
+     "x": 41.4,
+     "z": 8.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 13609,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 15,
+     "kind": "project",
+     "slot": 11,
+     "room": "Room 1 \u00b7 Work 12/12",
+     "loop": false,
+     "x": 43.613976662523356,
+     "z": 7.8,
+     "yaw": 90,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 14453,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 16,
+     "kind": "profilehead",
+     "slot": 0,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 40.4,
+     "z": 20.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 16714,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 17,
+     "kind": "pinned",
+     "slot": 0,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 37.6,
+     "z": 19.613976662523356,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304842,
+     "eyLeave": 1.3343304843304842,
+     "scroll": 17558,
+     "ey": 1.3343304843304842,
+     "roll": 0
+    },
+    {
+     "i": 18,
+     "kind": "pinned",
+     "slot": 1,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 34.4,
+     "z": 20.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 18450,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 19,
+     "kind": "pinned",
+     "slot": 2,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 29.4,
+     "z": 19.848741746320197,
+     "yaw": 0,
+     "pitch": 0,
+     "eyArrive": 1.285872235872236,
+     "eyLeave": 1.285872235872236,
+     "scroll": 19568,
+     "ey": 1.285872235872236,
+     "roll": 0
+    },
+    {
+     "i": 20,
+     "kind": "pinned",
+     "slot": 3,
+     "room": "Room 2 \u00b7 Profile",
+     "loop": false,
+     "x": 26.2,
+     "z": 20.386023337476644,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 20454,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 21,
+     "kind": "contact",
+     "slot": 0,
+     "room": "Room 3 \u00b7 Contact",
+     "loop": false,
+     "x": 7.703428228108326,
+     "z": 20,
+     "yaw": -90,
+     "pitch": 0,
+     "eyArrive": 1.2888132295719847,
+     "eyLeave": 1.2888132295719847,
+     "scroll": 22775,
+     "ey": 1.2888132295719847,
+     "roll": 0
+    },
+    {
+     "i": 22,
+     "kind": "footer",
+     "slot": 0,
+     "room": "Room 0?",
+     "loop": false,
+     "x": 8.386023337476644,
+     "z": 13.8,
+     "yaw": -90,
+     "pitch": 0,
+     "eyArrive": 1.3343304843304844,
+     "eyLeave": 1.3343304843304844,
+     "scroll": 24050,
+     "ey": 1.3343304843304844,
+     "roll": 0
+    },
+    {
+     "i": 23,
+     "kind": "plaque",
+     "slot": 0,
+     "room": "Room 0 \u00b7 again",
+     "loop": true,
+     "x": 6,
+     "z": 3.9990002494239256,
+     "yaw": 180,
+     "pitch": 0,
+     "eyArrive": 1.2868721461187218,
+     "eyLeave": 1.2868721461187218,
+     "scroll": 25825,
+     "ey": 1.2868721461187218,
+     "roll": 0
+    }
+   ]
+  }
+ },
+ "deepRule": "Chunk (cx, cz) = (-d, 0), west of the core (depth from world.js:576). Over its 16 x 16 cells, every open cell (solid & 3 == 0; today 0/1, render.js isSolid) and the four cardinal headings; free cells = consecutive open cells straight ahead from the next cell (neighbour chunks included), counted up to 40. A cardinal line through cell centres keeps the 0.3 m body 0.2 m clear of side walls. Pick the largest min(free, 8); ties: smallest |i - 7.5| + |j - 7.5| (near the chunk centre, so 3 s of W stays in the chunk), then lower j, lower i, heading order 0, 90, 180, -90. freeRunM = free + 0.5 - 0.3 (cell centre to the wall face, minus the body radius). cross = for k = 1, 2, 3 the open cell centre in chunk (cx, cz + k) nearest to (x, z + 16 k) (depth max(d, k - 1) = d for d >= 2): the bench roamTo()s there in turn to time three single-row chunk crossings. bakeSets = the open cell centre nearest to the chunk centre (ties: lower j, lower i) in chunk (d + 2, 0) (east of the core) and in chunk (-d, -d), both at depth d: two more teleports, each baking a fresh 3 x 3 chunk set, that the bench times after the crossings at 1x to get three bake-per-chunk samples per run (with the pose itself).",
+ "tourCount": 24,
+ "constants": {
+  "EYE": 1.6,
+  "CEIL": 2.6,
+  "CS": 16
+ },
+ "deep": [
+  {
+   "name": "seed20261109-d2",
+   "seed": 20261109,
+   "d": 2,
+   "cx": -2,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -24.5,
+   "z": 7.5,
+   "yaw": 0,
+   "freeCells": 8,
+   "freeRunM": 8.2,
+   "cross": [
+    {
+     "cx": -2,
+     "cz": 1,
+     "d": 2,
+     "x": -24.5,
+     "z": 23.5
+    },
+    {
+     "cx": -2,
+     "cz": 2,
+     "d": 2,
+     "x": -24.5,
+     "z": 39.5
+    },
+    {
+     "cx": -2,
+     "cz": 3,
+     "d": 2,
+     "x": -24.5,
+     "z": 55.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 4,
+     "cz": 0,
+     "d": 2,
+     "x": 71.5,
+     "z": 7.5
+    },
+    {
+     "cx": -2,
+     "cz": -2,
+     "d": 2,
+     "x": -24.5,
+     "z": -24.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed20261109-d3",
+   "seed": 20261109,
+   "d": 3,
+   "cx": -3,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -40.5,
+   "z": 7.5,
+   "yaw": 180,
+   "freeCells": 17,
+   "freeRunM": 17.2,
+   "cross": [
+    {
+     "cx": -3,
+     "cz": 1,
+     "d": 3,
+     "x": -40.5,
+     "z": 23.5
+    },
+    {
+     "cx": -3,
+     "cz": 2,
+     "d": 3,
+     "x": -40.5,
+     "z": 38.5
+    },
+    {
+     "cx": -3,
+     "cz": 3,
+     "d": 3,
+     "x": -40.5,
+     "z": 55.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 5,
+     "cz": 0,
+     "d": 3,
+     "x": 87.5,
+     "z": 7.5
+    },
+    {
+     "cx": -3,
+     "cz": -3,
+     "d": 3,
+     "x": -40.5,
+     "z": -39.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed20261109-d4",
+   "seed": 20261109,
+   "d": 4,
+   "cx": -4,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -56.5,
+   "z": 7.5,
+   "yaw": 0,
+   "freeCells": 10,
+   "freeRunM": 10.2,
+   "cross": [
+    {
+     "cx": -4,
+     "cz": 1,
+     "d": 4,
+     "x": -56.5,
+     "z": 23.5
+    },
+    {
+     "cx": -4,
+     "cz": 2,
+     "d": 4,
+     "x": -56.5,
+     "z": 39.5
+    },
+    {
+     "cx": -4,
+     "cz": 3,
+     "d": 4,
+     "x": -56.5,
+     "z": 54.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 6,
+     "cz": 0,
+     "d": 4,
+     "x": 103.5,
+     "z": 7.5
+    },
+    {
+     "cx": -4,
+     "cz": -4,
+     "d": 4,
+     "x": -56.5,
+     "z": -56.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed20261109-d6",
+   "seed": 20261109,
+   "d": 6,
+   "cx": -6,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -88.5,
+   "z": 7.5,
+   "yaw": 0,
+   "freeCells": 8,
+   "freeRunM": 8.2,
+   "cross": [
+    {
+     "cx": -6,
+     "cz": 1,
+     "d": 6,
+     "x": -88.5,
+     "z": 23.5
+    },
+    {
+     "cx": -6,
+     "cz": 2,
+     "d": 6,
+     "x": -88.5,
+     "z": 39.5
+    },
+    {
+     "cx": -6,
+     "cz": 3,
+     "d": 6,
+     "x": -88.5,
+     "z": 55.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 8,
+     "cz": 0,
+     "d": 6,
+     "x": 135.5,
+     "z": 7.5
+    },
+    {
+     "cx": -6,
+     "cz": -6,
+     "d": 6,
+     "x": -88.5,
+     "z": -88.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed20261109-d8",
+   "seed": 20261109,
+   "d": 8,
+   "cx": -8,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -120.5,
+   "z": 7.5,
+   "yaw": 0,
+   "freeCells": 24,
+   "freeRunM": 24.2,
+   "cross": [
+    {
+     "cx": -8,
+     "cz": 1,
+     "d": 8,
+     "x": -120.5,
+     "z": 23.5
+    },
+    {
+     "cx": -8,
+     "cz": 2,
+     "d": 8,
+     "x": -120.5,
+     "z": 38.5
+    },
+    {
+     "cx": -8,
+     "cz": 3,
+     "d": 8,
+     "x": -120.5,
+     "z": 54.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 10,
+     "cz": 0,
+     "d": 8,
+     "x": 167.5,
+     "z": 8.5
+    },
+    {
+     "cx": -8,
+     "cz": -8,
+     "d": 8,
+     "x": -120.5,
+     "z": -120.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed20261109-d10",
+   "seed": 20261109,
+   "d": 10,
+   "cx": -10,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -152.5,
+   "z": 7.5,
+   "yaw": 0,
+   "freeCells": 12,
+   "freeRunM": 12.2,
+   "cross": [
+    {
+     "cx": -10,
+     "cz": 1,
+     "d": 10,
+     "x": -152.5,
+     "z": 23.5
+    },
+    {
+     "cx": -10,
+     "cz": 2,
+     "d": 10,
+     "x": -152.5,
+     "z": 38.5
+    },
+    {
+     "cx": -10,
+     "cz": 3,
+     "d": 10,
+     "x": -152.5,
+     "z": 55.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 12,
+     "cz": 0,
+     "d": 10,
+     "x": 199.5,
+     "z": 7.5
+    },
+    {
+     "cx": -10,
+     "cz": -10,
+     "d": 10,
+     "x": -152.5,
+     "z": -152.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed296128405-d4",
+   "seed": 296128405,
+   "d": 4,
+   "cx": -4,
+   "cz": 0,
+   "cell": [
+    9,
+    11
+   ],
+   "x": -54.5,
+   "z": 11.5,
+   "yaw": 0,
+   "freeCells": 13,
+   "freeRunM": 13.2,
+   "cross": [
+    {
+     "cx": -4,
+     "cz": 1,
+     "d": 4,
+     "x": -54.5,
+     "z": 27.5
+    },
+    {
+     "cx": -4,
+     "cz": 2,
+     "d": 4,
+     "x": -54.5,
+     "z": 43.5
+    },
+    {
+     "cx": -4,
+     "cz": 3,
+     "d": 4,
+     "x": -54.5,
+     "z": 59.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 6,
+     "cz": 0,
+     "d": 4,
+     "x": 103.5,
+     "z": 7.5
+    },
+    {
+     "cx": -4,
+     "cz": -4,
+     "d": 4,
+     "x": -56.5,
+     "z": -56.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  },
+  {
+   "name": "seed296128405-d8",
+   "seed": 296128405,
+   "d": 8,
+   "cx": -8,
+   "cz": 0,
+   "cell": [
+    7,
+    7
+   ],
+   "x": -120.5,
+   "z": 7.5,
+   "yaw": 0,
+   "freeCells": 16,
+   "freeRunM": 16.2,
+   "cross": [
+    {
+     "cx": -8,
+     "cz": 1,
+     "d": 8,
+     "x": -120.5,
+     "z": 23.5
+    },
+    {
+     "cx": -8,
+     "cz": 2,
+     "d": 8,
+     "x": -120.5,
+     "z": 39.5
+    },
+    {
+     "cx": -8,
+     "cz": 3,
+     "d": 8,
+     "x": -120.5,
+     "z": 54.5
+    }
+   ],
+   "bakeSets": [
+    {
+     "cx": 10,
+     "cz": 0,
+     "d": 8,
+     "x": 167.5,
+     "z": 7.5
+    },
+    {
+     "cx": -8,
+     "cz": -8,
+     "d": 8,
+     "x": -120.5,
+     "z": -120.5
+    }
+   ],
+   "pitch": 0,
+   "roll": 0,
+   "ey": 1.6
+  }
+ ],
+ "look": [
+  {
+   "name": "plaque-pitched",
+   "stop": {
+    "kind": "plaque",
+    "slot": 0
+   },
+   "look": {
+    "yaw": 0,
+    "pitch": 20,
+    "roll": 0
+   },
+   "perViewport": {
+    "desktop": {
+     "i": 0,
+     "x": 6,
+     "z": 6.2804138773214016,
+     "ey": 1.0610000000000002,
+     "yaw": -180,
+     "pitch": 20,
+     "roll": 0
+    },
+    "phone": {
+     "i": 0,
+     "x": 6,
+     "z": 3.9990002494239256,
+     "ey": 1.2868721461187218,
+     "yaw": -180,
+     "pitch": 20,
+     "roll": 0
+    }
+   }
+  },
+  {
+   "name": "matrix-pitched-rolled",
+   "stop": {
+    "kind": "matrix",
+    "slot": 0
+   },
+   "look": {
+    "yaw": 25,
+    "pitch": -15,
+    "roll": 10
+   },
+   "perViewport": {
+    "desktop": {
+     "i": 2,
+     "x": 3.8,
+     "z": 7.9584671491312875,
+     "ey": 1.4121621621621625,
+     "yaw": 25,
+     "pitch": -15,
+     "roll": 10
+    },
+    "phone": {
+     "i": 2,
+     "x": 3.8,
+     "z": 9.036785358363389,
+     "ey": 1.5492299229922994,
+     "yaw": 25,
+     "pitch": -15,
+     "roll": 10
+    }
+   }
+  }
+ ],
+ "baseCheck": {
+  "url": "http://127.0.0.1:8418/?bench",
+  "sameTourPoses": {
+   "desktop": true,
+   "phone": true
+  }
+ }
+}
