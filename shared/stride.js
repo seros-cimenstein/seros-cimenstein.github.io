@@ -44,6 +44,8 @@
   const STEP_GAP = 0.13, CROSS_SLOPE = 0.47, CROSS_MAX = 0.3, CARRY = 0.45, CATCH_W = 0.25;
   const SWING_GAP = 0.2, SWING_NEAR = 0.32, FOOT_GAP = 0.16;
   const KNEE_OUT = 0.9, KNEE_ORDER = 0.15;
+  // The quickest a swing cut short by a catch may finish coming down (s).
+  const CATCH_DOWN = 0.12;
   const gapAt = (along) => STEP_GAP - CROSS_SLOPE * along;
   // Distance between two floor segments (a-b, c-d), clamped to their ends.
   function seg2(ax, az, bx, bz, cx, cz, dx, dz) {
@@ -106,10 +108,12 @@
   }
 
   function foot() {
-    // x, z: support point on the floor; h: the ball's lift; yaw, pitch (heel up > 0).
-    // l*: where the swing started; t*: where it is going.
+    // x, z: support point on the floor (the heel); h: the ball's lift; yaw, pitch (heel up > 0).
+    // l*: where the swing started; t*: where it is going. land: the toe-up angle this swing
+    // meets the floor at, peak: how far through the swing the sole is highest, td: when it
+    // came down, roll: how long the forefoot takes to settle after the heel lands.
     return { down: true, x: 0, z: 0, h: 0, yaw: 0, pitch: 0, lx: 0, lz: 0, lyaw: 0, lpitch: 0, lt: 0,
-      tx: 0, tz: 0, tyaw: 0, bx: 0, bz: 0, sx: 0, sz: 0, scuff: 1 };
+      tx: 0, tz: 0, tyaw: 0, bx: 0, bz: 0, sx: 0, sz: 0, scuff: 1, land: 0, peak: 1 / 3, td: -1, roll: 0.1 };
   }
   const stepDraw = () => ({ T: 0.56, L: 0, W: 0.17, th: 0, yawN: 0, arm: 1, lift: 1 });
 
@@ -145,6 +149,7 @@
       latestLook: true,
       fs: { rs: (((seed >>> 0) ^ 0x5bd1e995) >>> 0) || 0x9e3779b9 },
       cs: { rs: (Math.imul((seed >>> 0) ^ 0x27d4eb2f, 0x85ebca6b) >>> 0) || 0x9e3779b9 },
+      ls: { rs: (Math.imul((seed >>> 0) ^ 0x165667b1, 0xc2b2ae35) >>> 0) || 0x9e3779b9 },
       org: new Float64Array(6), orgG: new Float64Array(6), orgT: new Float64Array(6),
       flA: [0, 0], flP: [0, 0], flAT: [0, 0], flPT: [0, 0], flEnd: 0, flNext: 0.8,
       guard: [1, 1], balance: 'steady', tripSize: 0, tripStyle: 0, tripX: 0, tripZ: 0, tripArm: 0,
@@ -183,7 +188,7 @@
     const rx = Math.cos(heading), rz = -Math.sin(heading);
     for (let s = 0; s < 2; s++) {
       const f = w.feet[s];
-      f.down = true; f.h = 0; f.pitch = 0; f.yaw = heading; f.scuff = 1;
+      f.down = true; f.h = 0; f.pitch = 0; f.yaw = heading; f.scuff = 1; f.land = 0; f.td = -1;
       f.x = x + rx * SGN[s] * w.hipHalf; f.z = z + rz * SGN[s] * w.hipHalf;
     }
     w.stance = 0; w.sx = w.feet[0].x; w.sz = w.feet[0].z; w.stepStart = 0;
@@ -249,8 +254,16 @@
     w.runGoal = w.stagger > 0 ? 0 : clamp(+inp.run || 0, 0, 1);
   }
 
+  // Each swing draws how it will land (its own stream, so the steps themselves never move): a
+  // sober heel strike comes in toe-up and the forefoot rolls down after; a drunk one is
+  // sloppier, some flat-footed slaps, some barely toe-up, the forefoot dropping sooner; the
+  // sole peaks a third of the way through the swing, give or take.
   function lift(w, f) {
     f.down = false; f.lx = f.x; f.lz = f.z; f.lyaw = f.yaw; f.lpitch = f.pitch; f.lt = w.t;
+    const r = w.ls;
+    f.land = clamp(byT(w, -0.24, -0.13) + byT(w, 0.03, 0.09) * (rand(r) + rand(r) + rand(r) - 1.5) * 2, -0.34, 0.02);
+    f.peak = 0.26 + 0.14 * rand(r);
+    f.roll = byT(w, 0.12, 0.07) * (0.75 + 0.5 * rand(r));
   }
   // Floor distance from foot `side`'s hip to its support point.
   function footFar(w, f, side) {
@@ -329,7 +342,9 @@
 
   function touchdown(w, side, inp) {
     const f = w.feet[side];
-    f.down = true; f.x = f.tx; f.z = f.tz; f.yaw = f.tyaw; f.h = 0; f.pitch = 0;
+    // The heel meets the floor at the swing's landing angle; the forefoot settles in stance.
+    f.down = true; f.x = f.tx; f.z = f.tz; f.yaw = f.tyaw; f.td = w.t;
+    f.pitch = f.land; f.h = HEEL * Math.max(0, -Math.sin(f.land));
     w.sx = f.x; w.sz = f.z; w.stance = side;
     w.stepStart += w.cur.T;
     w.steps++; w.footfall = 1;
@@ -430,11 +445,15 @@
     const far = legReach(w);
     if (fo.down && footFar(w, fo, 1 - w.stance) > far) lift(w, fo);
     if (fs.down && footFar(w, fs, w.stance) > far) lift(w, fs); // a stagger hop
-    // Heels rise as the body passes over a planted foot.
+    // A landed foot rolls down onto its forefoot, then its heel rises as the body passes over;
+    // the ball lifts while the toe is up, so the foot turns about its heel on the floor.
     const bfx = Math.sin(w.yaw), bfz = Math.cos(w.yaw), heelMax = lerp(0.55, 0.85, w.run);
     for (let s = 0; s < 2; s++) {
       const f = w.feet[s];
-      if (f.down) f.pitch = heelMax * smooth(((w.x - f.x) * bfx + (w.z - f.z) * bfz - 0.10) / 0.30);
+      if (!f.down) continue;
+      const roll = f.land * (1 - smooth((w.t - f.td) / f.roll));
+      f.pitch = roll + heelMax * smooth(((w.x - f.x) * bfx + (w.z - f.z) * bfz - 0.10) / 0.30);
+      f.h = HEEL * Math.max(0, -Math.sin(f.pitch));
     }
     // Lift-off: walking keeps both feet down a moment; running leaves the ground.
     const ph = (w.t - w.stepStart) / w.cur.T, hold = lerp(0.18, -0.32, w.run);
@@ -443,10 +462,11 @@
     if (!fo.down) {
       target(w, fo, 1 - w.stance);
       // Out of reach, or the body already far past the stance foot: the balance is running
-      // away, so the foot comes down as soon as it can. The rest of the swing is squeezed into
-      // the time left, from where the foot is now.
+      // away, so the foot comes down as soon as it can, but no faster than CATCH_DOWN: the rest
+      // of the swing is squeezed into the time left, from where the foot is now, and still
+      // lands softly rather than dropping from mid-air in a frame.
       if (w.over > 0.02 || (fs.down && footFar(w, fs, w.stance) > 0.9 * far)) {
-        const end = w.stepStart + w.cur.T, tEnd = Math.max(fo.lt + 0.2, w.t + 0.02);
+        const end = w.stepStart + w.cur.T, tEnd = Math.max(fo.lt + 0.2, w.t + CATCH_DOWN);
         if (tEnd < end) {
           const u0 = clamp((w.t - fo.lt) / Math.max(1e-3, end - fo.lt), 0, 0.95);
           fo.lt = Math.min(w.t, w.t - u0 * (tEnd - w.t) / (1 - u0));
@@ -482,8 +502,14 @@
         while (b > 0.005 && !openAt(w.inp, fo.x + b * own * brx, fo.z + b * own * brz)) b *= 0.5;
         if (b > 0.005) { fo.x += b * own * brx; fo.z += b * own * brz; }
       }
-      fo.h = lerp(0.06, 0.15, w.run) * w.cur.lift * fo.scuff * Math.pow(Math.sin(PI * u), 0.8);
-      fo.pitch = u < 0.8 ? lerp(fo.lpitch, -0.2, smooth(u / 0.8)) : lerp(-0.2, 0, (u - 0.8) / 0.2);
+      // The sole rises fast after toe-off, peaks early and comes in slowly: it meets the floor
+      // with no downward speed, heel first at the drawn angle (Winter 1992: heel contact speed
+      // is near zero vertically). u^m (1-u)^2 peaks at m / (m + 2).
+      const m = 2 * fo.peak / (1 - fo.peak);
+      const sole = lerp(0.06, 0.15, w.run) * w.cur.lift * fo.scuff
+        * Math.pow(u, m) * (1 - u) * (1 - u) / (Math.pow(fo.peak, m) * (1 - fo.peak) * (1 - fo.peak));
+      fo.pitch = lerp(fo.lpitch, fo.land, smooth(u / 0.75));
+      fo.h = sole + HEEL * Math.max(0, -Math.sin(fo.pitch));
     }
     if (w.t >= w.stepStart + w.cur.T) touchdown(w, 1 - w.stance, inp);
 
@@ -620,21 +646,27 @@
     const dropT = (fs.down ? (w.stance === 0 ? 0.035 : -0.035) : 0) * (1 - w.run) * (g ? 1 - 2 * g.weight : 1);
     w.drop += (dropT - w.drop) * k * 0.3;
 
-    // Pelvis height: a bob, never higher than the planted legs reach.
+    // Pelvis height: a bob, never higher than the planted legs reach; and as a swing foot comes
+    // in to land, its leg counts too, so the pelvis is lowest at heel strike and the reaching
+    // leg never comes up short (the ankle hovering, then dropping to the floor on contact).
     const load = g ? 0.021 * Math.sin(PI * g.weight) * (w.standing ? 0 : 1) :
       w.balance === 'settle' && w.settle === 2 ? 0.048 * w.tripSize * (1 - smooth(ph / 0.7)) : 0;
     w.load += (load - w.load) * (1 - Math.exp(-dt * 15));
     const bob = w.standing ? 0 : lerp(-0.016 * Math.cos(TAU * ph), -0.035 * Math.cos(TAU * (ph - 0.3)), w.run);
     let pel = rest[PEL * 3 + 1] - 0.012 - 0.03 * w.run + bob - w.load;
     euler(R, PEL * 9, w.twist * 0.6, lean * 0.25, roll * 0.3 + w.drop);
+    const free = pel;
     for (let s = 0; s < 2; s++) {
-      if (!w.feet[s].down) continue;
+      const f = w.feet[s];
+      const reach = f.down ? 1 : smooth((clamp((w.t - f.lt) / Math.max(1e-3, w.stepStart + w.cur.T - f.lt), 0, 1) - 0.45) / 0.45);
+      if (reach <= 0) continue;
       const hip = LEG[s][0], an = LEG[s][2], Lmax = 0.995 * (w.L1[s] + w.L2[s]);
       const x = rest[hip * 3] - rest[PEL * 3], y = rest[hip * 3 + 1] - rest[PEL * 3 + 1], z = rest[hip * 3 + 2] - rest[PEL * 3 + 2];
       const dx = rest[PEL * 3] + R[0] * x + R[1] * y + R[2] * z - P[an * 3];
       const dz = rest[PEL * 3 + 2] + R[6] * x + R[7] * y + R[8] * z - P[an * 3 + 2];
       const dh = Math.min(Lmax * 0.999, Math.hypot(dx, dz));
-      pel = Math.min(pel, P[an * 3 + 1] + Math.sqrt(Lmax * Lmax - dh * dh) - (R[3] * x + R[4] * y + R[5] * z));
+      const top = P[an * 3 + 1] + Math.sqrt(Lmax * Lmax - dh * dh) - (R[3] * x + R[4] * y + R[5] * z);
+      pel = Math.min(pel, f.down ? top : lerp(free, Math.min(free, top), reach));
     }
     // A drunk body rolls and lurches further off its feet: let the knees take up to 5 cm more.
     w.pelY = Math.max(rest[PEL * 3 + 1] - dipMax(w) - 0.05 * hot, dt > 0 ? Math.min(pel, w.pelY + (pel - w.pelY) * Math.min(1, dt * 14)) : pel);
