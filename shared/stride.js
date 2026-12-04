@@ -154,7 +154,7 @@
       flA: [0, 0], flP: [0, 0], flAT: [0, 0], flPT: [0, 0], flEnd: 0, flNext: 0.8,
       guard: [1, 1], balance: 'steady', tripSize: 0, tripStyle: 0, tripX: 0, tripZ: 0, tripArm: 0,
       check: 0, lurch: 0, load: 0, settle: 0, catchNow: 0, fallNow: 0, mayFall: false,
-      standing: false, transfer: 0, idle: 0,
+      standing: false, transfer: 0, idle: 0, calm: 1,
       side: Math.max(0.3, Math.hypot(rest[ARM[0][3] * 3], rest[ARM[0][3] * 3 + 2]) + 0.15),
       recovery: { t: 0, pos: new Float64Array(NAMES.length * 3), rot: new Float64Array(NAMES.length * 9) },
       jointV: new Float64Array(NAMES.length * 3), prev: new Float64Array(NAMES.length * 3),
@@ -181,6 +181,10 @@
 
   // Temperature spreads, set at the sober (0.15) and drunk (0.85) ends of docs/PEOPLE.md's table.
   const byT = (w, sober, drunk) => Math.max(0, sober + (drunk - sober) * (w.T - 0.15) / 0.7);
+  // Like byT, for what knocks his balance (sway, misplaced feet, step jitter, stumbles): eased by
+  // w.calm when he walks slowly, so a slow drunk drags along instead of pattering in catch steps.
+  // His posture, arms and landings keep the full temperature.
+  const byB = (w, sober, drunk) => Math.max(0, sober + (drunk - sober) * (w.T - 0.15) * w.calm / 0.7);
 
   function reset(w, x, z, heading) {
     w.t = 0; w.x = x; w.z = z; w.vx = 0; w.vz = 0; w.yaw = heading;
@@ -213,17 +217,19 @@
   // The next step's own duration, length, width and heading.
   function draw(w, s, inp) {
     const spd = Math.max(0, +inp.speed || 0);
-    const T0 = lerp(0.50, 0.34, w.run) * w.me.cad;
-    let T = T0 * (1 + byT(w, 0.03, 0.35) * 0.5 * gauss(w)), Lmul = 1;
+    // Slow walkers take slower steps, not just shorter ones: below 0.9 m/s the step stretches,
+    // up to 1.6x at 0.3 m/s and under, so a shuffle doesn't patter.
+    const T0 = lerp(0.50, 0.34, w.run) * w.me.cad * (1 + 0.6 * clamp((0.9 - spd) / 0.6, 0, 1));
+    let T = T0 * (1 + byB(w, 0.03, 0.35) * 0.5 * gauss(w)), Lmul = 1;
     if (rand(w) < byT(w, 0, 0.10)) { T *= 1.4; Lmul = 0.5; }            // a hesitation
     T = clamp(T, 0.26, 0.95);
-    let L = spd * T * Lmul * (1 + byT(w, 0.04, 0.30) * 0.5 * gauss(w)) * (1 + w.me.limp * SGN[w.stance]);
+    let L = spd * T * Lmul * (1 + byB(w, 0.04, 0.30) * 0.5 * gauss(w)) * (1 + w.me.limp * SGN[w.stance]);
     L = clamp(L, -0.1, lerp(0.75, 1.3, w.run));
-    const W = clamp(w.me.width + byT(w, 0.02, 0.18) * 0.5 * gauss(w), -0.06, 0.40);
-    let th = w.cur.th + byT(w, 0.008, 0.16) * gauss(w);
+    const W = clamp(w.me.width + byB(w, 0.02, 0.18) * 0.5 * gauss(w), -0.06, 0.40);
+    let th = w.cur.th + byB(w, 0.008, 0.16) * gauss(w);
     // A hot walker follows his lean: the heading drifts toward where the body is going.
     const sp = Math.hypot(w.vx, w.vz);
-    if (sp > 0.2) th += byT(w, 0, 0.15) * wrapPi(Math.atan2(w.vx, w.vz) - w.cur.th);
+    if (sp > 0.2) th += byB(w, 0, 0.15) * wrapPi(Math.atan2(w.vx, w.vz) - w.cur.th);
     // He still means to go somewhere: pulled back to the goal, never more than so far off it.
     if (Number.isFinite(inp.goal)) {
       const off = wrapPi(th - inp.goal) * (1 - lerp(0.25, 0.08, w.T)), lim = lerp(0.35, 0.6, w.T);
@@ -359,11 +365,11 @@
     const om = w.omega, ex = w.x + w.vx / om - w.sx, ez = w.z + w.vz / om - w.sz;
     if (Math.hypot(ex, ez) > 0.22 + Math.abs(c.L) * 0.4) c.T = Math.max(0.26, c.T * 0.6);
     // This swing's placement error, and now and then a caught toe: the foot lands short.
-    const sd = byT(w, 0.004, 0.035);
+    const sd = byB(w, 0.004, 0.035);
     w.etaX = sd * gauss(w); w.etaZ = sd * gauss(w);
     const other = w.feet[1 - side];
     other.scuff = 1;
-    if (rand(w) < byT(w, 0, 0.12)) {
+    if (rand(w) < byB(w, 0, 0.12)) {
       const fx = Math.sin(c.th), fz = Math.cos(c.th);
       w.etaX -= 0.45 * c.L * fx + 0.08 * gauss(w) * fz; w.etaZ -= 0.45 * c.L * fz - 0.08 * gauss(w) * fx;
       other.scuff = 0.3;
@@ -412,7 +418,7 @@
     w.run += (w.runGoal - w.run) * Math.min(1, h * 3);
     // His own sway: a push redrawn every few tenths of a second, eased in.
     if (w.t >= w.pushNext) {
-      const A = byT(w, 0.03, 1.0);
+      const A = byB(w, 0.03, 1.0);
       w.pushTx = A * gauss(w); w.pushTz = A * gauss(w); w.pushNext = w.t + 0.3 + 0.4 * rand(w);
     }
     w.px += (w.pushTx - w.px) * Math.min(1, h * 4); w.pz += (w.pushTz - w.pz) * Math.min(1, h * 4);
@@ -522,6 +528,7 @@
 
   function step(w, dt, inp) {
     w.footfall = 0; w.stumbleNow = 0; w.catchNow = 0; w.inp = inp;
+    w.calm = 0.15 + 0.85 * clamp(((+inp.speed || 0) - 0.2) / 0.7, 0, 1);
     w.standing = Math.hypot(w.vx, w.vz) < 0.12 && (+inp.speed || 0) < 0.1;
     if (dt > 0 && byT(w, 0, 1) > 0) {
       for (let i = 0; i < 6; i++) {

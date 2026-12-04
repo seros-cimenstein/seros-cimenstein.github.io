@@ -191,19 +191,19 @@
       let m = forceMood;
       if (!MOODS.has(m)) {
         const u = Math.random();
-        if (u < 0.18) m = 'creep';
-        else if (u < 0.46) m = 'amble';
-        else if (u < 0.64) m = 'lurch';
-        else if (u < 0.79) m = 'run';
+        if (u < 0.26) m = 'creep';
+        else if (u < 0.70) m = 'amble';
+        else if (u < 0.82) m = 'lurch';
+        else if (u < 0.85) m = 'run';
         else m = 'pause';
       }
       // Don't start a run right into a dead end.
       if (m === 'run' && freeRun(w.x, w.z, p.goalTarget, p.feet) < 3.0) m = 'amble';
       p.mood = m;
-      if (m === 'creep') { p.speedGoal = roll(0.32, 0.58); p.runGoal = 0; p.moodT = roll(5, 11); }
-      else if (m === 'amble') { p.speedGoal = roll(0.68, 1.05); p.runGoal = 0; p.moodT = roll(6, 13); }
-      else if (m === 'lurch') { p.speedGoal = roll(1.15, 1.55); p.runGoal = roll(0.18, 0.42); p.moodT = roll(4, 9); }
-      else if (m === 'run') { p.speedGoal = roll(1.85, 2.75); p.runGoal = roll(0.68, 1.0); p.moodT = roll(3.0, 6.8); }
+      if (m === 'creep') { p.speedGoal = roll(0.18, 0.30); p.runGoal = 0; p.moodT = roll(5, 11); }
+      else if (m === 'amble') { p.speedGoal = roll(0.30, 0.50); p.runGoal = 0; p.moodT = roll(6, 13); }
+      else if (m === 'lurch') { p.speedGoal = roll(0.55, 0.75); p.runGoal = roll(0, 0.10); p.moodT = roll(3, 6); }
+      else if (m === 'run') { p.speedGoal = roll(1.00, 1.30); p.runGoal = roll(0.35, 0.55); p.moodT = roll(1.8, 3.2); }
       else if (m === 'pause') { p.speedGoal = roll(0.03, 0.11); p.runGoal = 0; p.moodT = roll(2.4, 5.6); }
       // Slightly longer pause if right beside you.
       if (m === 'pause' && d < 3.5) p.moodT = roll(2.2, 4.8);

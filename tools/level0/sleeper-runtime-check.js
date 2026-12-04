@@ -67,9 +67,10 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   const ramp = z => Math.max(0, Math.min(0.4, z * 0.18));
   const g = game({ floor: (x, z) => ramp(z) });
   const start = g.place([0, 0, 0]);
-  const moved = g.step(110);
-  // He veers as he walks, so count the ground covered, not just progress along z.
-  assert.ok(Math.hypot(moved.x - start.x, moved.z - start.z) > 1.2 && moved.steps >= 4, 'lost ordinary supported locomotion');
+  const moved = g.step(200);
+  // He veers as he walks, so count the ground covered, not just progress along z. An amble
+  // is 0.30–0.50 m/s and eases up from a slower start, so 6.7 s covers about a metre.
+  assert.ok(Math.hypot(moved.x - start.x, moved.z - start.z) > 0.8 && moved.steps >= 4, 'lost ordinary supported locomotion');
   assert.equal(moved.feet, ramp(moved.z), 'root did not follow the ramp');
   assert.equal(g.place([0, 0, 0], { mood: 'pause' }).mood, 'pause');
 }
