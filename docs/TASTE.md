@@ -34,6 +34,7 @@
 - "keep him upright but get the v73 drunkness back" … "his upper body arms, his back, spine etc not moving that much": the Sleeper walks visibly drunk like Pushistov. He weaves off his line, scuffs and catches himself, and throws his arms out. His back rounds and rolls, and his head lolls. He never falls or sits.
 - "i mean side moves are there but not back and front bobbing" (2026-12-03): the Sleeper's drunk walk needs fore-and-aft motion too — the chest and head ride forward over the planted foot and rock back on the catch, varied step to step, not just lateral arm sway.
 - "his feet just drop sudden" (2026-12-04): the Sleeper's feet must land, not drop: each foot comes in and settles on the floor heel first, never falling the last few centimetres in a frame, even on a rushed catch step.
+- "the old sleeper model was better it had a transient feel … but it had a chip on his shoulder" (2026-12-04): the Sleeper keeps the pre-v76 look (worn cream, scruffy clumped fur, bowed faceless head, damp shins, no apple) without the matted shoulder patch.
 
 ## Words
 

@@ -1376,7 +1376,7 @@
     if (!r.seat.mode) apartCrown(r);
   }
 
-  // The head ball misses any crown shape above it, e.g. the Sleeper's apple.
+  // The head ball misses any crown shape above it, such as a tall head of hair.
   // Use a head-local proxy so a mitt rolling over it has a contact to slide around.
   function apartCrown(r) {
     const P = r.P, m = r.m, h = HEA * 3;

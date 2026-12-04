@@ -34,15 +34,15 @@ The first model came from a tiny, blurry Instagram story (58×266 px) and came o
 
 The Sleeper lives in the Level 0 maze. His silhouette, coat and stagger take their cue from Pushistov in *Atomic Heart*.
 
-- **What he is:** a faceless figure about 1.74 m tall, in short off-white fur. The waist and knees read through the coat; the mitts and calves keep their weight.
+- **What he is:** a faceless figure about 1.74 m tall, in worn cream plush fur about 2.3 cm deep, clumped and scruffy at the outline, like someone who has been sleeping rough in these halls. The fur darkens to a dingy yellow-grey where carpet damp has soaked up from his feet.
 - **Body:** a soft S-curve back (rounded upper back, the lumbar easing in, one round seat blending into the thighs), thick legs right down to the ankle, heavy arms hanging a little forward into round mitts. Şeref's note on the earlier shape, "ass and back of him is weird also legs of his are skinny", set these three.
-- **Crown:** an apple sits in a patch of stained, compressed fur. The blank face stays clean enough to read from across the room.
+- **Head:** bowed and faceless, as if he dozed off standing and never woke. No apple and no bald patch: since v80 he wears the pre-v76 look again, without the matted patch that read as a chip on his left shoulder.
 - **Where it fits here:** a lost, harmless thing in the yellow rooms. That fits the Kane Pixels mood the taste file asks for: things that are "wrong" but still look real, and quiet that keeps you listening.
-- **How he is built:** the same 21-joint rig drives the walker and ragdoll. Round cones form the body under its fur shell; the apple is a separate material fixed to the head, rendered and occluded with the rest of him.
+- **How he is built:** the same 21-joint rig drives the walker and ragdoll. Round cones form the body under its fur shell, rendered and occluded with the rest of the room.
 
 ### Pushistov feel: movement and acceptance criteria
 
-- Use `1ba2c0b` as a silhouette reference, not a rollback: human waist and knees, substantial calves and mitts, short off-white fur under the room lights, apple seated in the stained crown. Keep the corrected back and seat. At ten metres the weight shift and catch-step should identify him before the apple does.
+- Keep the v64–v75 look (`c3829b6^`): worn cream fur, a scruffy clumped outline, a bowed head, damp up to the shins, no apple and no shoulder patch. The renderer's v78 peel stays, so no see-through gaps show between his limbs. At ten metres the weight shift and catch-step should identify him.
 - Extend the seeded walker and active ragdoll rather than adding animation clips. Every action and handoff — idle, turn, shuffle, run, stumble, fall, crawl, sit, rest, rise and resume walking — should grow out of his actual pose, momentum, balance and available contacts. Vary choices per action, not per frame; steady moments should stay steady.
 - **Random choices, believable weight:** use the seed to choose among reachable supports and vary hesitation, effort and step placement within the body's limits. Don't shake joints for variety. If only one mitt can reach the carpet, use that mitt every time. If his weight carries him past it, let him take a catch-step or fall instead of snapping him upright.
 - **Sitting:** choose where his weight can land and which foot or mitt can take it. In open carpet he might step back, bend and lower himself onto one hip; beside a wall he might brace and slide down. Never reach for a wall that is not there.

@@ -20,7 +20,7 @@
   'use strict';
 
   // Material ids, shared with the renderer.
-  const M = { SKIN: 0, HEAD: 1, HAIR: 2, SHIRT: 3, TROUSERS: 4, SHOE: 5, SLEEVE: 6, TEE: 7, SCARF: 8, FUR: 9, FUR_HEAD: 10, APPLE: 11 };
+  const M = { SKIN: 0, HEAD: 1, HAIR: 2, SHIRT: 3, TROUSERS: 4, SHOE: 5, SLEEVE: 6, TEE: 7, SCARF: 8, FUR: 9, FUR_HEAD: 10 };
 
   // Şeref, 1.78 m: fair skin, narrower oval face, thick wavy dark hair, semi-rimless glasses,
   // dark charcoal neck gaiter, open olive-brown utility overshirt over a dark green graphic tee,
@@ -131,18 +131,19 @@
     ],
   };
 
-  // The Sleeper, ~1.74 m: a blank-faced figure in short off-white fur, with a round seat,
-  // strong calves and heavy mitts. His shape keeps the Sleeper's rig; the head geometry is
-  // upright at rest so the crown and its lodged apple follow the head through any pose.
+  // The Sleeper, ~1.74 m: our own Level 0 resident. A stocky plush figure in worn cream fur,
+  // faceless, head bowed as if he dozed off standing and never woke. Soft S-curve back (rounded
+  // upper back, lumbar in, one round seat), thick legs right down to the ankle, heavy arms
+  // hanging a little forward into round mitts. The renderer adds the wear: carpet damp soaked
+  // up from the feet.
   const SLEEPER = {
     name: 'the Sleeper',
     kind: 'sleeper',
     height: 1.74,
     glasses: false,
     palette: {
-      [M.FUR]: [0.92, 0.925, 0.91],
-      [M.FUR_HEAD]: [0.93, 0.935, 0.92],
-      [M.APPLE]: [0.68, 0.16, 0.072],
+      [M.FUR]: [0.86, 0.84, 0.78],
+      [M.FUR_HEAD]: [0.86, 0.84, 0.78],
     },
     joints: {
       head: [0, 1.585, 0.050],
@@ -167,32 +168,32 @@
       ftR: [0.110, 0.050, 0.050],
       ftL: [-0.110, 0.050, 0.050],
     },
-    // Radii are the core; the renderer adds the short fur shell.
+    // Radii are the plush core; the renderer's fur shell (about 2 cm) sits on top of it.
     shapes: [
-      // Ovoid cranium and blank face. The jaw recedes toward the neck rather than tucking in.
-      ['head', [0, 0.019, -0.020], 'head', [0, 0.042, -0.019], 0.086, 0.082, M.FUR_HEAD],
-      ['head', [0, 0.001, 0.004], 'head', [0, -0.038, 0.009], 0.083, 0.067, M.FUR_HEAD],
-      ['head', [0, -0.043, 0.011], 'head', [0, -0.074, 0.012], 0.060, 0.041, M.FUR_HEAD],
-      ['head', [0, 0.009, -0.038], 'head', [0, -0.041, -0.038], 0.074, 0.059, M.FUR_HEAD],
+      // Bowed faceless head: cranium, face, chin, back of the skull.
+      ['head', [0, 0.020, -0.012], 'head', [0, 0.040, -0.004], 0.092, 0.086, M.FUR_HEAD],
+      ['head', [0, 0.000, 0.014], 'head', [0, -0.044, 0.030], 0.088, 0.070, M.FUR_HEAD],
+      ['head', [0, -0.050, 0.026], 'head', [0, -0.078, 0.036], 0.064, 0.052, M.FUR_HEAD],
+      ['head', [0, 0.006, -0.034], 'head', [0, -0.048, -0.040], 0.080, 0.064, M.FUR_HEAD],
 
-      // The neck rises out of the sloped shoulders without hiding the jaw.
-      ['head', [0, -0.070, -0.026], 'neck', [0, -0.006, -0.004], 0.056, 0.072, M.FUR],
-      ['neck', [0.030, 0, -0.012], 'shR', [-0.020, 0.010, -0.006], 0.073, 0.070, M.FUR],
-      ['neck', [-0.030, 0, -0.012], 'shL', [0.020, 0.010, -0.006], 0.073, 0.070, M.FUR],
+      // A thick collar of fur for a neck, and shoulders sloping down from it.
+      ['head', [0, -0.068, -0.012], 'neck', [0, 0, 0], 0.074, 0.086, M.FUR],
+      ['neck', [0.030, 0, -0.012], 'shR', [-0.020, 0.010, -0.006], 0.076, 0.070, M.FUR],
+      ['neck', [-0.030, 0, -0.012], 'shL', [0.020, 0.010, -0.006], 0.076, 0.070, M.FUR],
 
       // Torso: rounded upper back, middle, two sides, upper chest into the shoulders.
       ['chest', [0, 0.110, -0.040], 'chest', [0, 0.000, -0.036], 0.104, 0.100, M.FUR],
-      ['chest', [0, 0.060, 0.012], 'waist', [0, 0, 0.016], 0.120, 0.094, M.FUR],
-      ['chest', [0.070, 0.040, -0.004], 'waist', [0.044, 0, 0.005], 0.118, 0.084, M.FUR],
-      ['chest', [-0.070, 0.040, -0.004], 'waist', [-0.044, 0, 0.005], 0.118, 0.084, M.FUR],
+      ['chest', [0, 0.060, 0.012], 'waist', [0, 0, 0.016], 0.120, 0.105, M.FUR],
+      ['chest', [0.070, 0.040, -0.004], 'waist', [0.055, 0, -0.002], 0.118, 0.106, M.FUR],
+      ['chest', [-0.070, 0.040, -0.004], 'waist', [-0.055, 0, -0.002], 0.118, 0.106, M.FUR],
       ['chest', [0.070, 0.100, 0], 'shR', [-0.030, -0.010, 0], 0.108, 0.080, M.FUR],
       ['chest', [-0.070, 0.100, 0], 'shL', [0.030, -0.010, 0], 0.108, 0.080, M.FUR],
 
       // Waist into the hips, lower back easing into one round seat, crotch.
-      ['waist', [0, 0, 0.012], 'pelvis', [0, 0, 0], 0.094, 0.112, M.FUR],
-      ['waist', [0.044, 0, 0.005], 'pelvis', [0.070, 0, -0.012], 0.084, 0.104, M.FUR],
-      ['waist', [-0.044, 0, 0.005], 'pelvis', [-0.070, 0, -0.012], 0.084, 0.104, M.FUR],
-      ['waist', [0, 0.020, -0.017], 'pelvis', [0, -0.010, -0.044], 0.092, 0.104, M.FUR],
+      ['waist', [0, 0, 0.004], 'pelvis', [0, 0, 0], 0.105, 0.112, M.FUR],
+      ['waist', [0.055, 0, 0], 'pelvis', [0.070, 0, -0.012], 0.106, 0.104, M.FUR],
+      ['waist', [-0.055, 0, 0], 'pelvis', [-0.070, 0, -0.012], 0.106, 0.104, M.FUR],
+      ['waist', [0, 0.020, -0.026], 'pelvis', [0, -0.010, -0.044], 0.098, 0.104, M.FUR],
       ['pelvis', [0.052, -0.010, -0.050], 'hipR', [-0.040, -0.040, -0.030], 0.090, 0.072, M.FUR],
       ['pelvis', [-0.052, -0.010, -0.050], 'hipL', [0.040, -0.040, -0.030], 0.090, 0.072, M.FUR],
       ['pelvis', [0, -0.050, 0], 'pelvis', [0, -0.105, 0.004], 0.080, 0.062, M.FUR],
@@ -209,20 +210,17 @@
       ['haR', [0, -0.012, 0.004], 'haR', [0, -0.030, 0.008], 0.056, 0.046, M.FUR],
       ['haL', [0, -0.012, 0.004], 'haL', [0, -0.030, 0.008], 0.056, 0.046, M.FUR],
 
-      // Thighs narrow to the knees; the calf has its own belly behind the shin.
-      ['hipR', [0, -0.010, 0], 'knR', [0, 0, 0.008], 0.080, 0.052, M.FUR],
-      ['hipL', [0, -0.010, 0], 'knL', [0, 0, 0.008], 0.080, 0.052, M.FUR],
-      ['knR', [0, 0, 0.006], 'anR', [0, 0, 0], 0.050, 0.051, M.FUR],
-      ['knL', [0, 0, 0.006], 'anL', [0, 0, 0], 0.050, 0.051, M.FUR],
-      ['knR', [0, -0.074, -0.020], 'knR', [0, -0.176, -0.023], 0.063, 0.055, M.FUR],
-      ['knL', [0, -0.074, -0.020], 'knL', [0, -0.176, -0.023], 0.063, 0.055, M.FUR],
+      // Legs, thick to the ankle: thigh, shin, calf, ankle and a round foot.
+      ['hipR', [0, -0.010, 0], 'knR', [0, 0, 0], 0.078, 0.060, M.FUR],
+      ['hipL', [0, -0.010, 0], 'knL', [0, 0, 0], 0.078, 0.060, M.FUR],
+      ['knR', [0, 0, 0], 'anR', [0, 0, 0], 0.060, 0.050, M.FUR],
+      ['knL', [0, 0, 0], 'anL', [0, 0, 0], 0.060, 0.050, M.FUR],
+      ['knR', [0, -0.050, -0.014], 'knR', [0, -0.160, -0.016], 0.058, 0.054, M.FUR],
+      ['knL', [0, -0.050, -0.014], 'knL', [0, -0.160, -0.016], 0.058, 0.054, M.FUR],
       ['anR', [0, -0.010, -0.010], 'ftR', [0, 0, -0.010], 0.052, 0.048, M.FUR],
       ['anL', [0, -0.010, -0.010], 'ftL', [0, 0, -0.010], 0.052, 0.048, M.FUR],
       ['ftR', [0, 0, -0.010], 'ftR', [0, -0.004, 0.045], 0.048, 0.040, M.FUR],
       ['ftL', [0, 0, -0.010], 'ftL', [0, -0.004, 0.045], 0.048, 0.040, M.FUR],
-
-      // Apple centre below the bare crown and stem tip above it; both ride the head joint.
-      ['head', [0.012, 0.119, -0.022], 'head', [0.019, 0.158, -0.025], 0.037, 0.037, M.APPLE],
     ],
   };
 
