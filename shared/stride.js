@@ -44,8 +44,15 @@
   const STEP_GAP = 0.13, CROSS_SLOPE = 0.47, CROSS_MAX = 0.3, CARRY = 0.45, CATCH_W = 0.25;
   const SWING_GAP = 0.2, SWING_NEAR = 0.32, FOOT_GAP = 0.16;
   const KNEE_OUT = 0.9, KNEE_ORDER = 0.15;
-  // The quickest a swing cut short by a catch may finish coming down (s).
-  const CATCH_DOWN = 0.12;
+  // The quickest a swing cut short by a catch may finish coming down (s), and the shortest such
+  // a swing may be from lift-off: at walking pace and up, then as slow walking eases in (w.slow).
+  // Under about 0.3 s a foot reads as snapping into place; at pace a quick catch is what keeps
+  // the legs out of each other.
+  const CATCH_DOWN = 0.12, CATCH_DOWN_SLOW = 0.2, CATCH_SWING = 0.2, CATCH_SWING_SLOW = 0.3;
+  // How fast a slow walker's swinging foot follows the balance's changing aim (1/s). The aim,
+  // extrapolated to touchdown, jumps with every wobble early in the swing; followed at once, the
+  // foot would too. At pace the foot follows it at once.
+  const AIM = 10;
   const gapAt = (along) => STEP_GAP - CROSS_SLOPE * along;
   // Distance between two floor segments (a-b, c-d), clamped to their ends.
   function seg2(ax, az, bx, bz, cx, cz, dx, dz) {
@@ -109,11 +116,12 @@
 
   function foot() {
     // x, z: support point on the floor (the heel); h: the ball's lift; yaw, pitch (heel up > 0).
-    // l*: where the swing started; t*: where it is going. land: the toe-up angle this swing
-    // meets the floor at, peak: how far through the swing the sole is highest, td: when it
-    // came down, roll: how long the forefoot takes to settle after the heel lands.
+    // l*: where the swing started; t*: where it is going; r*: the balance's aim, eased (aim:
+    // whether this swing has one yet). land: the toe-up angle this swing meets the floor at,
+    // peak: how far through the swing the sole is highest, td: when it came down, roll: how long
+    // the forefoot takes to settle after the heel lands.
     return { down: true, x: 0, z: 0, h: 0, yaw: 0, pitch: 0, lx: 0, lz: 0, lyaw: 0, lpitch: 0, lt: 0,
-      tx: 0, tz: 0, tyaw: 0, bx: 0, bz: 0, sx: 0, sz: 0, scuff: 1, land: 0, peak: 1 / 3, td: -1, roll: 0.1 };
+      tx: 0, tz: 0, tyaw: 0, rx: 0, rz: 0, aim: false, bx: 0, bz: 0, sx: 0, sz: 0, scuff: 1, land: 0, peak: 1 / 3, td: -1, roll: 0.1 };
   }
   const stepDraw = () => ({ T: 0.56, L: 0, W: 0.17, th: 0, yawN: 0, arm: 1, lift: 1 });
 
@@ -154,7 +162,7 @@
       flA: [0, 0], flP: [0, 0], flAT: [0, 0], flPT: [0, 0], flEnd: 0, flNext: 0.8,
       guard: [1, 1], balance: 'steady', tripSize: 0, tripStyle: 0, tripX: 0, tripZ: 0, tripArm: 0,
       check: 0, lurch: 0, load: 0, settle: 0, catchNow: 0, fallNow: 0, mayFall: false,
-      standing: false, transfer: 0, idle: 0, calm: 1,
+      standing: false, transfer: 0, idle: 0, calm: 1, slow: 0,
       side: Math.max(0.3, Math.hypot(rest[ARM[0][3] * 3], rest[ARM[0][3] * 3 + 2]) + 0.15),
       recovery: { t: 0, pos: new Float64Array(NAMES.length * 3), rot: new Float64Array(NAMES.length * 9) },
       jointV: new Float64Array(NAMES.length * 3), prev: new Float64Array(NAMES.length * 3),
@@ -219,7 +227,7 @@
     const spd = Math.max(0, +inp.speed || 0);
     // Slow walkers take slower steps, not just shorter ones: below 0.9 m/s the step stretches,
     // up to 1.6x at 0.3 m/s and under, so a shuffle doesn't patter.
-    const T0 = lerp(0.50, 0.34, w.run) * w.me.cad * (1 + 0.6 * clamp((0.9 - spd) / 0.6, 0, 1));
+    const T0 = lerp(0.50, 0.34, w.run) * w.me.cad * (1 + 0.6 * w.slow);
     let T = T0 * (1 + byB(w, 0.03, 0.35) * 0.5 * gauss(w)), Lmul = 1;
     if (rand(w) < byT(w, 0, 0.10)) { T *= 1.4; Lmul = 0.5; }            // a hesitation
     T = clamp(T, 0.26, 0.95);
@@ -265,7 +273,7 @@
   // sloppier, some flat-footed slaps, some barely toe-up, the forefoot dropping sooner; the
   // sole peaks a third of the way through the swing, give or take.
   function lift(w, f) {
-    f.down = false; f.lx = f.x; f.lz = f.z; f.lyaw = f.yaw; f.lpitch = f.pitch; f.lt = w.t;
+    f.down = false; f.lx = f.x; f.lz = f.z; f.lyaw = f.yaw; f.lpitch = f.pitch; f.lt = w.t; f.aim = false;
     const r = w.ls;
     f.land = clamp(byT(w, -0.24, -0.13) + byT(w, 0.03, 0.09) * (rand(r) + rand(r) + rand(r) - 1.5) * 2, -0.34, 0.02);
     f.peak = 0.26 + 0.14 * rand(r);
@@ -285,7 +293,7 @@
 
   // Where the swing foot (side) must land: the capture point at touchdown, less the offset
   // the next step needs, plus this swing's placement error; never past the leg's reach.
-  function target(w, f, side) {
+  function target(w, f, side, h) {
     const om = w.omega, tau = Math.max(0, w.stepStart + w.cur.T - w.t);
     const down = w.feet[w.stance].down;
     const xix = w.x + w.vx / om, xiz = w.z + w.vz / om;
@@ -302,6 +310,8 @@
     const fx = Math.sin(n.th), fz = Math.cos(n.th), rx = fz, rz = -fx;
     const a = n.L * Ts / n.T / (e2 - 1), b = SGN[side] * n.W / (e2 + 1);
     let tx = tdx - a * fx + b * rx + w.etaX, tz = tdz - a * fz + b * rz + w.etaZ;
+    if (f.aim && w.slow > 0) { const k = Math.min(1, h * AIM / w.slow); tx = f.rx + (tx - f.rx) * k; tz = f.rz + (tz - f.rz) * k; }
+    f.rx = tx; f.rz = tz; f.aim = true;
     let ty = n.th + SGN[side] * w.me.toe + n.yawN;
     // Light floor: side by side, the landing ankle keeps STEP_GAP on its own side of the planted
     // one; the further fore or aft it lands, the further across it may go (a drunk crossover, legs
@@ -466,13 +476,14 @@
     if (fo.down && ph >= Math.max(0, hold)) lift(w, fo);
     if (hold < 0 && fs.down && ph >= 1 + hold) lift(w, fs);
     if (!fo.down) {
-      target(w, fo, 1 - w.stance);
+      target(w, fo, 1 - w.stance, h);
       // Out of reach, or the body already far past the stance foot: the balance is running
       // away, so the foot comes down as soon as it can, but no faster than CATCH_DOWN: the rest
       // of the swing is squeezed into the time left, from where the foot is now, and still
       // lands softly rather than dropping from mid-air in a frame.
       if (w.over > 0.02 || (fs.down && footFar(w, fs, w.stance) > 0.9 * far)) {
-        const end = w.stepStart + w.cur.T, tEnd = Math.max(fo.lt + 0.2, w.t + CATCH_DOWN);
+        const end = w.stepStart + w.cur.T;
+        const tEnd = Math.max(fo.lt + lerp(CATCH_SWING, CATCH_SWING_SLOW, w.slow), w.t + lerp(CATCH_DOWN, CATCH_DOWN_SLOW, w.slow));
         if (tEnd < end) {
           const u0 = clamp((w.t - fo.lt) / Math.max(1e-3, end - fo.lt), 0, 0.95);
           fo.lt = Math.min(w.t, w.t - u0 * (tEnd - w.t) / (1 - u0));
@@ -528,7 +539,10 @@
 
   function step(w, dt, inp) {
     w.footfall = 0; w.stumbleNow = 0; w.catchNow = 0; w.inp = inp;
-    w.calm = 0.15 + 0.85 * clamp(((+inp.speed || 0) - 0.2) / 0.7, 0, 1);
+    const spd = +inp.speed || 0;
+    w.calm = 0.15 + 0.85 * clamp((spd - 0.2) / 0.7, 0, 1);
+    // How far into slow walking: 0 from 0.9 m/s up, 1 at 0.3 m/s and under.
+    w.slow = clamp((0.9 - spd) / 0.6, 0, 1);
     w.standing = Math.hypot(w.vx, w.vz) < 0.12 && (+inp.speed || 0) < 0.1;
     if (dt > 0 && byT(w, 0, 1) > 0) {
       for (let i = 0; i < 6; i++) {
