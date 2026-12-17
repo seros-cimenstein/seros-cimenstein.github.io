@@ -1,4 +1,4 @@
-/* People in the halls (docs/PEOPLE.md, phase 5). Now and then, out in the maze during free
+/* People in the halls (docs/PEOPLE.md, section 4). Now and then, out in the maze during free
    roam, the Sleeper is somewhere in the building. His behaviour drifts smoothly and
    unpredictably: slow heavy shuffles, drunk ambles, hurried lurches, erratic run bursts
    and dazed swaying pauses. He sometimes crosses your path, sometimes wanders off, and
@@ -25,7 +25,7 @@
     const { L, bench, cam, wrap, DEG } = S;
     let requestFrame, syncSettings;
 
-    const SLOT = 1;                     // figure slot (the bench's walk and meet use 0)
+    const SLOT = 1;                     // figure slot
     const PI = Math.PI, TAU = PI * 2, R2D = 180 / PI;
     const NEAR = 9, FAR = 18;           // spawn ring, metres from you
     const GONE = 35;                    // unseen and this far: he has wandered off

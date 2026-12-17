@@ -61,7 +61,6 @@
         state.decals.forEach((q, i) => els.push(['decal ' + i + ' ' + q.dc.file, q.el]));
         return els.map(([key, el]) => { const m = shown.get(el), on = !!m && m !== OFF; return { key, shown: on, transform: on ? m : null }; });
       }
-      let walker = null;
       // Instrument startup, but don't permit a walk while storage is restoring
       // and the scene controls and layout are still uninitialized.
       S.benchAPI = {
@@ -83,7 +82,6 @@
         prewarm: () => ({ built: L.prewarmStats(), lights: L.lightStats ? L.lightStats() : null, windows: L.windowStats ? L.windowStats() : null, planMisses: prewarmStats.misses, queued: state.prewarmQ.length, toBake: state.prebakeQ.length }),
         settled, roamTo, timings, shownCore,
         checkpoint: () => state.checkpoint,
-        encounters: () => S.encounterStats?.(),
         // The plan actually displayed around (x,z), for the visual-proof tool. Test-only.
         quantum: (x, z) => {
           if (!state.Q) return null;
@@ -107,70 +105,6 @@
           state.roam.pitch = clamp(+pitch || 0, -55, 55);
           requestFrame();
           return { yaw: state.roam.yaw, pitch: state.roam.pitch };
-        },
-        // Stand Şeref or the Sleeper d metres ahead of the roam body, turned by `turn` degrees from
-        // facing it (0 faces the camera, 180 shows his back), for the people tools. meet(null) clears.
-        meet: (d = 2.5, turn = 0, side = 0, who = 'seref') => {
-          walker = null;
-          if (d === null) { L.figureClear(0); state.stale = true; requestFrame(); return null; }
-          if (!state.roam || !window.Figure) return null;
-          const r = state.roam, a = r.yaw * Math.PI / 180;
-          const x = r.x + Math.sin(a) * d + Math.cos(a) * side, z = r.z + Math.cos(a) * d - Math.sin(a) * side;
-          const feet = L.supportAt(x, z, r.ey - r.eyeH).floorY;
-          const recipe = who === 'sleeper' ? window.Figure.SLEEPER : window.Figure.SEREF;
-          L.figureSet(0, window.Figure.place(recipe, x, feet, z, wrap(r.yaw + 180 + turn), {}));
-          state.stale = true;
-          requestFrame();
-          return { x, z, feet };
-        },
-        // A walking person d metres ahead, heading `turn` degrees off facing
-        // the camera; walkTick(n, dt) advances him n fixed frames, so the people tools film
-        // the same walk every time. T is his temperature (0.15 sober, 0.85 drunk).
-        // For the Sleeper, walkTick's optional third argument is a new world heading in degrees.
-        walk: (who = 'sleeper', o = {}) => {
-          if (!state.roam || !window.Figure || !(who === 'sleeper' ? window.Ragdoll : window.Stride)) return null;
-          const { d = 4, side = 0, turn = 0, T = who === 'sleeper' ? 0.85 : 0.15, speed = 1.1, run = 0, seed = 1 } = o;
-          const r = state.roam, a = r.yaw * Math.PI / 180;
-          const x = r.x + Math.sin(a) * d + Math.cos(a) * side, z = r.z + Math.cos(a) * d - Math.sin(a) * side;
-          const recipe = who === 'sleeper' ? window.Figure.SLEEPER : window.Figure.SEREF;
-          const heading = wrap(r.yaw + 180 + turn) * Math.PI / 180;
-          const sleeper = who === 'sleeper';
-          const w = sleeper ? window.Ragdoll.create(recipe, seed) : window.Stride.create(recipe, seed, T);
-          const next = { w, recipe, feet: r.ey - r.eyeH, body: {}, inp: { speed, run, goal: heading, solid: (sx, sz) => L.isSolid(sx, sz) } };
-          if (sleeper) {
-            next.world = S.sleeperTerrain(() => next.feet, false);
-            window.Ragdoll.walk(w, x, z, next.feet, heading, T);
-          } else window.Stride.reset(w, x, z, heading);
-          walker = next;
-          return window.__l0.walkTick(0);
-        },
-        walkTick: (n = 1, dt = 1 / 30, goalDeg) => {
-          if (!walker) return null;
-          const { w } = walker;
-          if (w.wk) {
-            if (Number.isFinite(goalDeg)) walker.inp.goal = goalDeg * Math.PI / 180;
-            for (let i = 0; i < n && Number.isFinite(walker.feet); i++) {
-              window.Ragdoll.step(w, dt, walker.world, walker.inp);
-              walker.feet = w.y;
-            }
-            if (!Number.isFinite(walker.feet)) {
-              walker = null;
-              L.figureClear(0);
-              state.stale = true;
-              requestFrame();
-              return null;
-            }
-          } else {
-            for (let i = 0; i < n; i++) window.Stride.step(w, dt, walker.inp);
-            walker.feet = L.supportAt(w.x, w.z, walker.feet).floorY;
-          }
-          L.figureSet(0, window.Figure.place(walker.recipe, w.x, walker.feet, w.z, w.wk ? 0 : w.yawDeg, walker.body, w.pose));
-          state.stale = true;
-          requestFrame();
-          if (!w.wk) return { x: w.x, z: w.z, yaw: w.yawDeg, steps: w.steps, stumbles: w.stumbles };
-          const k = w.wk;
-          return { x: w.x, z: w.z, yaw: k.yaw * 180 / Math.PI, steps: k.steps, stumbles: k.catches,
-            stance: k.st, weight: k.weight, vx: w.vx, vz: w.vz, catch: k.catchNow };
         },
         solid: (x, z) => L.isSolid(x, z),
         // The Sleeper in the halls (16-people.js), off under ?bench until a tool asks; see peopleTool.

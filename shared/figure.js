@@ -8,9 +8,8 @@
 
    Figure.place(recipe, x, y, z, yaw, out, pose?) writes the shapes in world space: 9 numbers
    per shape (ax ay az bx by bz r1 r2 material), and fills out.frame with the body and head
-   frames that the materials paint in (collar, glasses, hairline). Yaw is the heading in
-   degrees, the camera's convention: 0 faces +z, 90 faces +x. Without a pose the body stands
-   at rest; a pose (shared/stride.js) gives each joint a body-local position and rotation
+   frames. Yaw is in degrees: 0 faces +z, 90 faces +x. Without a pose the body stands
+   at rest; a pose (shared/ragdoll.js) gives each joint a body-local position and rotation
    (pose.names, pose.pos 3 per joint, pose.rot 9 per joint, row-major), and each shape point
    is its joint's position plus the offset turned by that joint's rotation.
    out.xf holds 12 numbers per shape so the renderer can paint in rest space: the rest point
@@ -20,116 +19,7 @@
   'use strict';
 
   // Material ids, shared with the renderer.
-  const M = { SKIN: 0, HEAD: 1, HAIR: 2, SHIRT: 3, TROUSERS: 4, SHOE: 5, SLEEVE: 6, TEE: 7, SCARF: 8, FUR: 9, FUR_HEAD: 10 };
-
-  // Şeref, 1.78 m: fair skin, narrower oval face, thick wavy dark hair, semi-rimless glasses,
-  // dark charcoal neck gaiter, open olive-brown utility overshirt over a dark green graphic tee,
-  // dark charcoal relaxed trousers, and black/orange Merrell Vapor Glove barefoot shoes.
-  const SEREF = {
-    name: 'Şeref',
-    height: 1.78,
-    glasses: true,
-    palette: {
-      [M.SKIN]: [0.55, 0.40, 0.33],
-      [M.HEAD]: [0.56, 0.405, 0.335],
-      [M.HAIR]: [0.062, 0.050, 0.046],
-      [M.SHIRT]: [0.220, 0.184, 0.124],
-      [M.TROUSERS]: [0.072, 0.075, 0.084],
-      [M.SHOE]: [0.066, 0.068, 0.074],
-      [M.SLEEVE]: [0.220, 0.184, 0.124],
-      [M.TEE]: [0.102, 0.152, 0.124],
-      [M.SCARF]: [0.115, 0.120, 0.136],
-    },
-    joints: {
-      head: [0, 1.638, 0.016],
-      neck: [0, 1.498, -0.004],
-      chest: [0, 1.320, 0.004],
-      waist: [0, 1.050, 0.000],
-      pelvis: [0, 0.895, -0.004],
-      shR: [0.188, 1.394, -0.010],
-      shL: [-0.188, 1.398, -0.008],
-      elR: [0.236, 1.106, -0.020],
-      elL: [-0.238, 1.110, -0.016],
-      wrR: [0.234, 0.854, 0.028],
-      wrL: [-0.238, 0.858, 0.020],
-      haR: [0.226, 0.768, 0.042],
-      haL: [-0.230, 0.772, 0.034],
-      hipR: [0.090, 0.835, -0.004],
-      hipL: [-0.090, 0.835, -0.006],
-      knR: [0.104, 0.475, 0.014],
-      knL: [-0.106, 0.475, 0.006],
-      anR: [0.114, 0.106, -0.002],
-      anL: [-0.114, 0.106, -0.016],
-      ftR: [0.124, 0.023, 0.086],
-      ftL: [-0.122, 0.023, 0.070],
-    },
-    // [jointA, offA, jointB, offB, r1, r2, material] — 48 shapes total (limit 48).
-    shapes: [
-      // Head: longer, narrower oval skull, leaner cheekbones, structured jaw/chin and straight nose.
-      ['head', [0, 0.018, -0.002], 'head', [0, 0.042, -0.020], 0.064, 0.066, M.HEAD],
-      ['head', [0, -0.004, 0.012], 'head', [0, -0.077, 0.026], 0.056, 0.032, M.HEAD],
-      ['head', [0.026, -0.004, 0.004], 'head', [0.023, -0.055, 0.009], 0.034, 0.026, M.HEAD],
-      ['head', [-0.026, -0.004, 0.004], 'head', [-0.023, -0.055, 0.009], 0.034, 0.026, M.HEAD],
-      ['head', [0, 0.016, 0.056], 'head', [0, -0.024, 0.082], 0.0085, 0.0095, M.HEAD],
-      ['head', [0.064, 0.002, -0.012], 'head', [0.062, -0.026, -0.014], 0.012, 0.010, M.HEAD],
-      ['head', [-0.064, 0.002, -0.012], 'head', [-0.062, -0.026, -0.014], 0.012, 0.010, M.HEAD],
-
-      // Hair: tall tousled curly crown, proportional sides framing the narrower face, wavy bangs and nape.
-      ['head', [-0.013, 0.074, 0.002], 'head', [0.013, 0.076, -0.034], 0.065, 0.063, M.HAIR],
-      ['head', [-0.025, 0.094, 0.002], 'head', [0.025, 0.096, -0.018], 0.046, 0.046, M.HAIR],
-      ['head', [-0.042, 0.056, 0.044], 'head', [0.042, 0.058, 0.042], 0.027, 0.027, M.HAIR],
-      ['head', [0.053, 0.062, 0.008], 'head', [0.054, 0.020, -0.032], 0.037, 0.031, M.HAIR],
-      ['head', [-0.053, 0.060, 0.010], 'head', [-0.054, 0.018, -0.032], 0.037, 0.031, M.HAIR],
-      ['head', [-0.024, 0.038, -0.052], 'head', [0.024, 0.038, -0.052], 0.056, 0.056, M.HAIR],
-      ['head', [-0.022, -0.018, -0.054], 'head', [0.022, -0.018, -0.054], 0.042, 0.042, M.HAIR],
-
-      // Neck gaiter (dark folded snood) recessed cleanly under the chin, framed by the shirt collar.
-      ['neck', [0, 0.028, -0.002], 'neck', [0, -0.032, -0.004], 0.052, 0.062, M.SCARF],
-      ['neck', [-0.022, 0.026, 0.002], 'neck', [0.022, 0.026, 0.002], 0.042, 0.042, M.SCARF],
-      ['neck', [0.058, 0.026, -0.012], 'neck', [0.076, -0.028, 0.050], 0.023, 0.020, M.SHIRT],
-      ['neck', [-0.058, 0.026, -0.012], 'neck', [-0.076, -0.028, 0.050], 0.023, 0.020, M.SHIRT],
-      ['neck', [-0.048, 0.006, -0.038], 'neck', [0.048, 0.006, -0.038], 0.029, 0.029, M.SHIRT],
-
-      // Inner torso: recessed dark forest-green graphic tee ending cleanly at the waist.
-      ['chest', [0, 0.118, 0.008], 'waist', [0, 0.120, 0.010], 0.088, 0.086, M.TEE],
-      ['waist', [0, 0.120, 0.010], 'pelvis', [0, 0.092, 0.008], 0.086, 0.082, M.TEE],
-
-      // Open olive-brown overshirt: sloped shoulders, straight proud front panels and level flat back.
-      ['chest', [0.062, 0.145, -0.012], 'shR', [-0.010, 0.008, -0.002], 0.058, 0.061, M.SHIRT],
-      ['chest', [-0.062, 0.145, -0.012], 'shL', [0.010, 0.008, -0.002], 0.058, 0.061, M.SHIRT],
-      ['chest', [0.110, 0.082, 0.024], 'pelvis', [0.112, -0.005, 0.020], 0.082, 0.079, M.SHIRT],
-      ['chest', [-0.110, 0.082, 0.024], 'pelvis', [-0.112, -0.005, 0.020], 0.082, 0.079, M.SHIRT],
-      ['chest', [0.094, 0.088, -0.026], 'pelvis', [0.098, -0.005, -0.024], 0.082, 0.080, M.SHIRT],
-      ['chest', [-0.094, 0.088, -0.026], 'pelvis', [-0.098, -0.005, -0.024], 0.082, 0.080, M.SHIRT],
-      ['chest', [0, 0.095, -0.026], 'pelvis', [0, 0.006, -0.024], 0.082, 0.080, M.SHIRT],
-
-      // Arms: relaxed overshirt sleeves separated cleanly from the waist, plus palms and fingers.
-      ['shR', [0, -0.008, 0], 'elR', [0, 0, 0], 0.055, 0.048, M.SLEEVE],
-      ['shL', [0, -0.008, 0], 'elL', [0, 0, 0], 0.055, 0.048, M.SLEEVE],
-      ['elR', [0, 0, 0], 'wrR', [0, 0.008, 0], 0.047, 0.036, M.SLEEVE],
-      ['elL', [0, 0, 0], 'wrL', [0, 0.008, 0], 0.047, 0.036, M.SLEEVE],
-      ['wrR', [0, -0.010, 0.004], 'haR', [0, 0.006, 0], 0.030, 0.025, M.SKIN],
-      ['wrL', [0, -0.010, 0.004], 'haL', [0, 0.006, 0], 0.030, 0.025, M.SKIN],
-      ['haR', [-0.004, 0, 0.002], 'haR', [-0.012, -0.036, -0.008], 0.022, 0.016, M.SKIN],
-      ['haL', [0.004, 0, 0.002], 'haL', [0.012, -0.036, -0.008], 0.022, 0.016, M.SKIN],
-
-      // Pelvis and legs: dark charcoal relaxed-fit trousers draping cleanly over the low barefoot heel.
-      ['pelvis', [0.068, 0.002, 0.000], 'hipR', [0, -0.015, 0], 0.088, 0.086, M.TROUSERS],
-      ['pelvis', [-0.068, 0.002, 0.000], 'hipL', [0, -0.015, 0], 0.088, 0.086, M.TROUSERS],
-      ['hipR', [0, -0.015, 0], 'knR', [0, 0, 0], 0.085, 0.068, M.TROUSERS],
-      ['hipL', [0, -0.015, 0], 'knL', [0, 0, 0], 0.085, 0.068, M.TROUSERS],
-      ['knR', [0, 0, 0], 'anR', [0, 0.000, 0], 0.066, 0.050, M.TROUSERS],
-      ['knL', [0, 0, 0], 'anL', [0, 0.000, 0], 0.066, 0.050, M.TROUSERS],
-
-      // Merrell Vapor Glove barefoot shoes: ultra-flat zero-drop profile with wide rounded toe box.
-      ['anR', [0, -0.072, -0.028], 'ftR', [0.002, 0.003, -0.006], 0.032, 0.024, M.SHOE],
-      ['anL', [0, -0.072, -0.028], 'ftL', [-0.002, 0.003, -0.006], 0.032, 0.024, M.SHOE],
-      ['ftR', [-0.009, -0.002, -0.004], 'ftR', [-0.007, -0.005, 0.082], 0.020, 0.018, M.SHOE],
-      ['ftL', [0.009, -0.002, -0.004], 'ftL', [0.007, -0.005, 0.082], 0.020, 0.018, M.SHOE],
-      ['ftR', [0.015, -0.003, -0.002], 'ftR', [0.022, -0.006, 0.074], 0.019, 0.017, M.SHOE],
-      ['ftL', [-0.015, -0.003, -0.002], 'ftL', [-0.022, -0.006, 0.074], 0.019, 0.017, M.SHOE],
-    ],
-  };
+  const M = { FUR: 9, FUR_HEAD: 10 };
 
   // The Sleeper, ~1.74 m: our own Level 0 resident. A stocky plush figure in worn cream fur,
   // faceless, head bowed as if he dozed off standing and never woke. Soft S-curve back (rounded
@@ -138,9 +28,7 @@
   // up from the feet.
   const SLEEPER = {
     name: 'the Sleeper',
-    kind: 'sleeper',
     height: 1.74,
-    glasses: false,
     palette: {
       [M.FUR]: [0.86, 0.84, 0.78],
       [M.FUR_HEAD]: [0.86, 0.84, 0.78],
@@ -306,42 +194,10 @@
     }
     out.n = n;
     out.palette = recipe.palette;
-    out.glasses = !!recipe.glasses;
-    out.kind = recipe.kind || 'seref';
     return out;
   }
 
-  // A distant, faceless crossing. No facial materials, hair, glasses or fur.
-  const TRACE = {
-    kind:'trace', height:1.69, palette:{0:[.18,.17,.14],3:[.24,.23,.2],4:[.12,.12,.1]},
-    joints:{head:[0,1.58,0],neck:[0,1.43,0],chest:[0,1.28,0],hip:[0,.87,0]},
-    shapes:[['neck',[0,.084,0],'head',[0,.005,0],.089,.105,3],
-      ['chest',[0,.055,0],'hip',[0,.05,0],.183,.145,3]]
-  };
-  for (const side of [-1,1]) {
-    for (const [name,x,y] of [['sh',.17,1.36],['el',.22,1.08],['hand',.24,.82],
-      ['leg',.09,.89],['knee',.1,.48],['foot',.1,.061]]) TRACE.joints[name+side]=[x*side,y,0];
-    const link=(a,b,r,t,m)=>TRACE.shapes.push([a+side,[0,0,0],b+side,[0,0,0],r,t,m]);
-    link('sh','el',.072,.058,3); link('el','hand',.058,.044,3);
-    link('leg','knee',.093,.07,4); link('knee','foot',.07,.052,4);
-    TRACE.shapes.push(['foot'+side,[0,0,-.025],'foot'+side,[0,0,.13],.06,.048,4]);
-  }
-  function tracePose(phase) {
-    const names=Object.keys(TRACE.joints), pos=new Float64Array(names.length*3), rot=new Float64Array(names.length*9);
-    names.forEach((name,i)=>{
-      pos.set(TRACE.joints[name],3*i);rot.set(IDENT,i*9);
-      const side=name.endsWith('-1')?-1:1, swing=Math.cos(phase)*side;
-      if (name.startsWith('foot')) {
-        pos[3*i+2]=.29*swing;
-        pos[3*i+1]+=.12*Math.max(0,-side*Math.sin(phase));
-      } else if (name.startsWith('knee')) pos[3*i+2]=.09+.15*swing;
-      else if (name.startsWith('hand')) pos[3*i+2]=.04-.22*swing;
-      else if (name.startsWith('el')) pos[3*i+2]=-.035-.11*swing;
-      else pos[3*i+1]+=.023*Math.abs(Math.sin(phase));
-    });
-    return {names,pos,rot};
-  }
-  const Figure = { M, SEREF, SLEEPER, TRACE, tracePose, STRIDE, XF, place };
+  const Figure = { M, SLEEPER, STRIDE, XF, place };
   if (typeof window !== 'undefined') window.Figure = Figure;
   if (typeof module !== 'undefined') module.exports = Figure;
 })();

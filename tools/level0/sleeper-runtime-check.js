@@ -15,7 +15,6 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   const window = {
     Figure,
     Ragdoll: { ...Ragdoll, create(...args) { return walker = Ragdoll.create(...args); } },
-    get Stride() { assert.fail('the live Sleeper used the legacy walker'); },
   };
   const S = {
     bench: true, DEG: Math.PI / 180, wrap: a => ((a + 180) % 360 + 360) % 360 - 180,
@@ -56,7 +55,7 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   };
 }
 
-// The ambient timer can still spawn an upright Sleeper (random = 0.04 used to spawn him seated).
+// The ambient timer spawns an upright Sleeper and keeps him moving.
 {
   const { S } = game();
   S.peopleTool({ on: true });
@@ -109,14 +108,13 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   assert.equal(g.place([0, 0, 0], { mood: 'pause' }).mood, 'pause');
 }
 
-// The old bench options cannot summon a seated Sleeper, lower one or force a trip/get-up.
+// Unknown moods fall back to a valid choice at spawn and leave a live walker alone.
 {
   const g = game();
-  const a = g.place([0, 0, 0], { sit: true, trip: 1, mood: 'sit' });
-  const b = g.S.peopleTool({ sit: 'down', stand: true, trip: 1, mood: 'sit' });
+  const a = g.place([0, 0, 0], { mood: 'unknown' });
+  const b = g.S.peopleTool({ mood: 'unknown' });
   assert.equal(b.mood, a.mood);
-  assert.notEqual(b.mood, 'sit');
-  assert.ok(!('down' in b), 'exposed a removed action');
+  assert.notEqual(b.mood, 'unknown');
 }
 
 // Walk toward a trench, remain on the near bank, and never plant in the void.
@@ -192,4 +190,4 @@ for (const trench of [true, false]) {
   assert.equal(g.renders, n);
   assert.equal(g.S.sleeperAt(), null);
 }
-console.log('SLEEPER runtime ok: 250 ms encounter, room turns, supported walk, old controls ignored, trench and swept corrections blocked, floor-loss exit');
+console.log('SLEEPER runtime ok: 250 ms encounter, room turns, supported walk, mood fallback, trench and swept corrections blocked, floor-loss exit');
