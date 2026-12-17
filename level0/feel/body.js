@@ -24,7 +24,9 @@
   function world(L, Storeys) {
     const CHUTE = Storeys ? Storeys.CHUTE : 8;
     const WATER = Storeys?.WATER ?? 12;
-    const eyeHeight = (c, w) => STAND_EYE + (CROUCH_EYE - STAND_EYE) * c - 0.22 * w * w * (3 - 2 * w);
+    // Bend into a partial crouch when wading. A crouched player already
+    // has bent knees; keep the eye clear of the deepest water.
+    const eyeHeight = (c, w) => STAND_EYE + (CROUCH_EYE - STAND_EYE) * c - (0.42 - 0.20*c) * w*w*(3 - 2*w);
     const bodyH = (r) => STAND_H + (CROUCH_H - STAND_H) * (r.crouch || 0);
     const feetOf = (r) => r.ey - r.eyeH;
 

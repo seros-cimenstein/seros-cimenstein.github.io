@@ -2,7 +2,7 @@
  "about": "Pixel and light goldens of render.js, written by `node tools/level0/golden.js --write`; see its header.",
  "format": 1,
  "deep": {
-  "renderJs": "3f834531a32ee779c88ccda363788af9dbfbf521079e393647744b78e7ca7794",
+  "renderJs": "de5023600162d6e127a589559bb89cde7b3a2d1faecb2706e18a2fe122aab979",
   "posesJson": "03a3cbede264d1eea87c30f00982a75e4b3468d85891919ef86272d6a626c2cb",
   "sizes": {
    "desktop": {
@@ -715,8 +715,8 @@
     },
     "light": {
      "-12,-2": {
-      "light": "2f89a11b1186bddd8dcc8dbfe99f22e241bba5295acdb4aba94010be0a17665b",
-      "floor": "54bbde61826fb5cae4ce13830523b9604953d9e0b67f7ba6297d6317b2c76e7e"
+      "light": "9310f1fb94788e26f936d5371e8f090c079bd96bf2a9701252a50a0212c0d9f4",
+      "floor": "ef61e4ae793a891864e60def80386c45172bf928da4b2e507ce6d7e23bbb7c35"
      },
      "-11,-2": {
       "light": "de670201a737eed8307de04f8320cc6198ed0c8f969989046905e0c4ba26e4bb",

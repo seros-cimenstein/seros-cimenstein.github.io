@@ -1136,8 +1136,8 @@ function territorySheet(seed, out, grid) {
   const scale = 28, size = 27 * scale, rows = Math.ceil((Arch.BIOMES.length - 1) / 3);
   const img = new ImageData(size, size + 29 + 25 * rows);
   const palette = [[73,70,55], [255,64,215], [28,226,212], [151,91,255],
-    [255,36,51], [48,119,255], [244,243,242], [209,255,0], [255,123,31], [68,219,65],
-    [141,219,255], [255,158,174]];
+    [255,36,51], [58,82,255], [244,243,242], [209,255,0], [255,123,31], [68,219,65],
+    [149,253,244], [255,158,174]];
   const counts = Object.fromEntries(Arch.BIOMES.slice(1).map(row => [row.id, 0])), nearest = {};
   for (let cz = -13; cz <= 13; cz++) for (let cx = -13; cx <= 13; cx++) {
     const t = grid.get(idOf(cx, cz));
@@ -1153,18 +1153,18 @@ function territorySheet(seed, out, grid) {
     const colour = base.map(v => v * (t ? .25 + .25 * t.level : 1));
     const boundary = (dx,dz) => t && t.site !== grid.get(idOf(cx+dx,cz+dz))?.site;
     const left = boundary(-1,0), right = boundary(1,0), top = boundary(0,-1), bottom = boundary(0,1);
-    const dash = (n, side) => t.hard & side || n % 14 < 8;
+    const stroke = (d, n, side) => d < 7 && (t.hard & side ? 2 : d < 4 && n % 14 < 7 ? 1 : 0);
     for (let j = 0; j < scale; j++) for (let i = 0; i < scale; i++) {
       // Inset both outlines so adjacent sites never share a single stroke.
-      const dx = left && i < 4 ? i : right && i >= scale-4 ? scale-1-i : 4;
-      const dz = top && j < 4 ? j : bottom && j >= scale-4 ? scale-1-j : 4;
+      const dx = left && i < 7 ? i : right ? scale-1-i : scale;
+      const dz = top && j < 7 ? j : bottom ? scale-1-j : scale;
       const gap = dx < 2 || dz < 2;
-      const border = dx < 4 && dash(j, i < 4 ? 1 : 2) || dz < 4 && dash(i, j < 4 ? 4 : 8);
-      const rgb = gap ? [20,19,17] : border ? [253,249,230] : i && j ? colour : [40,38,30];
+      const border = Math.max(stroke(dx, j, i < 7 ? 1 : 2), stroke(dz, i, j < 7 ? 4 : 8));
+      const rgb = gap ? [20,19,17] : border === 2 ? [255,204,42] : border ? [253,249,230] : i && j ? colour : [40,38,30];
       paint(img, (cx+13)*scale+i, (cz+13)*scale+j, ...rgb);
     }
   }
-  caption(img, 0, `SEED ${seed}    SOLID HARD    DASHED SLOW    LEVELS 1-3`, size, size);
+  caption(img, 0, `SEED ${seed}    GOLD HARD    DASHED SLOW    LEVELS 1-3`, size, size);
   Arch.BIOMES.slice(1).forEach((row,i) => {
     const x = (i % 3) * 252, y = size + 25 * (1 + Math.floor(i / 3));
     caption(img,x+24,`${row.id} ${counts[row.id]}`,y,228);

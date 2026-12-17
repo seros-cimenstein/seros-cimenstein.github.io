@@ -14,14 +14,24 @@
     }
 
     const { CS, NC, winnerAt } = S;
-    const { physCx, storeyOf, depthAt } = S.Arch.level0;
+    const { physCx, storeyOf, depthAt, connectorAt, STOREY_SPAN } = S.Arch.level0;
     const NO_FINISH = Object.freeze({ finF: new Uint8Array(NC), finW: 0, finC: 0 });
     const code = (index, axis) => index | (S.Arch.BIOMES[index].floorAxis && axis === 'z' ? 0x80 : 0);
 
     function finishPlanes(cx, cz, seed, territory) {
       if (depthAt(cx, cz) < 3) return NO_FINISH;
-      const finW = territory && territory.level >= 2 ? territory.index : 0;
-      const finC = territory && territory.level === 3 ? territory.index : 0;
+      // The room nearest ground owns the entire open volume, even when the
+      // footprint thins away upstairs (or downstairs). Keep each storey's
+      // layout, perimeter contract and ordinary floor fringe independent.
+      const c = territory || storeyOf(cx) ? connectorAt(cx, cz, seed) : null;
+      const hall = c && (c.kind === 'atrium' || c.kind === 'mezzanine');
+      let room = territory;
+      if (hall) {
+        const anchor = Math.max(c.lower, Math.min(0, c.lower + c.stories - 1));
+        if (anchor !== c.storey) room = S.territoryOf(cx + (anchor - c.storey) * STOREY_SPAN, cz, seed);
+      }
+      const finW = room && room.level >= 2 ? room.index : 0;
+      const finC = room && room.level === 3 ? room.index : 0;
       const finF = new Uint8Array(NC);
       const x = physCx(cx), thinning = 0.13 * Math.abs(storeyOf(cx));
       let hard = territory?.hard;
@@ -37,6 +47,8 @@
           : inside ? code(w.t.index, w.t.alongX ? 'x' : 'z') : 0;
         for (let i = z0 * CS + x0, end = i + 4 * CS; i < end; i += CS) finF.fill(f, i, i + 4);
       }
+      // Don't cut a 4 m carpet joint through the stairs or their landing.
+      if (hall && finC) for (const { i } of c.cells) finF[i] = code(finC, room.axis);
       return { finF, finW, finC };
     }
 

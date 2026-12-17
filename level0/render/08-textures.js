@@ -144,7 +144,7 @@
     });
 
     const vein = rng(0xb10e0005), runner = rng(0xb10e0006);
-    textures['red-vein'] = carpet([0.65, 0.065, 0.075], (x, y) =>
+    textures['red-vein'] = carpet([0.39, 0.042, 0.048], (x, y) =>
       ((x + y) & 15) === 0 || ((x - y * 2) & 31) === 3 ? 0.45 : 0.95 + 0.1 * vein(),
       () => 0.2 * (vein() - 0.5));
     textures['pale-runner'] = carpet([0.66, 0.64, 0.58], (x, y) =>
@@ -197,8 +197,8 @@
       (x, y) => !(x & 3) || !(y & 3) ? -0.24 : 0.08);
     textures['mosaic-wall'] = makeTexture(64, [0.45, 0.70, 0.82], (x, y) =>
       !(x & 7) || !(y & 7) ? 0.54 : squares[(y >> 3) * 8 + (x >> 3)]);
-    textures['gallery-white'] = makeTexture(64, [0.93, 0.92, 0.92], () => 0.97 + 0.03 * paint());
-    textures.terrazzo = carpet([0.80, 0.78, 0.76], () => 0.95 + 0.05 * stone(), () => {
+    textures['gallery-rose'] = makeTexture(64, [0.85, 0.54, 0.63], () => 0.97 + 0.03 * paint());
+    textures.terrazzo = carpet([0.80, 0.78, 0.78], () => 0.95 + 0.05 * stone(), () => {
       const p = stone();
       return p < 0.05 ? 0.25 : p < 0.10 ? -0.2 : 0;
     });

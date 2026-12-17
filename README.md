@@ -85,7 +85,7 @@ node tools/level0/quantum-eviction.js
 node tools/level0/storey-check.js            # 19/19
 node tools/level0/boxiness.js
 node tools/level0/ceiling-check.js
-node tools/level0/biome-check.js             # v9 replay, territory coverage and fitted walks
+node tools/level0/biome-check.js             # v10 replay, territory coverage and fitted walks
 node tools/level0/biome-material-check.js    # finishes, sound, reflections and wading
 node tools/level0/people-check.js            # the Sleeper's walk and posed body
 node tools/level0/sleeper-runtime-check.js

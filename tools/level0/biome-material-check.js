@@ -231,6 +231,28 @@ function check(index, level) {
 for (let index = 1; index < Arch.BIOMES.length; index++) check(index, 3);
 check(1, 1);
 
+// The first two atria thin from a full member to a partial one; the
+// third crosses the storey line in the other direction. Sample every level,
+// not just the three that can be seen at once from the ground.
+for (const [seed,x,z,id] of [[777,0,10,'pink-galleries'], [3,-6,-4,'pink-galleries'],
+  [1,11,-5,'blue-passage'], [1234,-7,-3,'pink-galleries']]) {
+  const { connectorAt, STOREY_SPAN } = Arch.level0;
+  const sys = Q.create({ seed }), base = connectorAt(x,z,seed);
+  assert(['atrium','mezzanine'].includes(base.kind));
+  const index = Arch.BIOMES.findIndex(b => b.id === id);
+  for (let i = 0; i < base.stories; i++) {
+    const cx = x + (base.lower+i)*STOREY_SPAN, r = sys.prepare(cx,z,0);
+    sys.measure(r,0);
+    const plan = sys.layout(r);
+    assert.equal(plan.finW,index,`wall at ${seed}:${r.id}`);
+    assert.equal(plan.finC,index,`roof at ${seed}:${r.id}`);
+    assert(plan.tint.every(v => v === index+2), `lamp at ${seed}:${r.id}`);
+    for (const { i } of connectorAt(cx,z,seed).cells) {
+      assert.equal(plan.finF[i] & 127,index,`landing at ${seed}:${r.id}:${i}`);
+    }
+  }
+}
+
 // The basin is one water plane across two depths and the submerged stair
 // treads. The body stands on the mosaic below it, not on the optical plane.
 {
@@ -264,14 +286,22 @@ check(1, 1);
     assert(treads);
   }
   assert.deepEqual(depths, new Set([-525,-700]));
+  // One metre from the pier at x=11.68. A ray at -47 degrees
+  // refracts into its submerged face; at -49 it clears the pier and
+  // hits the bed (without refraction it would still hit the wall).
+  const pier = pitch => sample(draw(10.68,-53.5,90,pitch,.655),1);
+  const dry = pier(-39), line = pier(-43.7), wet = pier(-47), bed = pier(-49);
+  assert(line[2] > dry[2] && wet[2] < dry[2], 'missing waterline or submerged band');
+  assert(wet[2]/wet[0] > 1.5*dry[2]/dry[0], 'missing blue absorption under water');
+  assert(bed[2] > 1.3*wet[2], 'submerged pier does not end at the refracted depth');
   const r = world.place({yaw:90},3.5,-55.5,0);
   const walk = f => world.step(r,{f,s:0},1/60);
   let eased = false;
   for (let i = 0; i < 180; i++) {
     walk(1);
-    if (r.eyeH > 1.39 && r.eyeH < 1.59) eased = true;
+    if (r.eyeH > 1.19 && r.eyeH < 1.59) eased = true;
   }
-  assert(eased && r.x > 6 && Math.abs(r.eyeH - 1.38) < 1e-6);
+  assert(eased && r.x > 6 && Math.abs(r.eyeH - 1.18) < 1e-6);
   assert(Math.abs(r.vx - Body.WALK*.7) < .001 && Math.abs(r.ey-r.eyeH+.525) < .001);
   assert.equal(L.lampFieldAt(r.x,r.z,r.ey).vari,WATER);
   const { wLamp, WW, windowState: { wox, woz } } = parts;
@@ -321,7 +351,10 @@ check(1, 1);
     assert(L.probeRay(x,1.9,z,0,0,1).bottom > 1.2);
     return sample(draw(x,z,0,0,1.9));
   };
-  assert.deepEqual(screen(9),screen(8));
+  const steel = screen(9);
+  assert.deepEqual(steel,screen(8));
+  assert.deepEqual(steel,screen(0), 'a floor-only fringe still needs a structural screen');
+  assert(steel[0] < 20 && steel[2] < 20, 'screen is as bright as a wall');
 }
 
 // A stair side arrives as a floor transition (hit 5). Use the same measured
@@ -344,6 +377,23 @@ check(1, 1);
   install(5,10,{ ...plan, finW: 8 });
   const [br,bg] = side(90.5,1.85), [wr,wg] = side(90.5,1.95);
   assert(br/bg > 1.5 * wr/wg, 'school stair dado does not end at 1.9 m');
+}
+
+// The solid tour guard uses a one-cell jamb, not a thin seam cap.
+{
+  const { L, sys, install, draw } = fixture(42);
+  const r = sys.prepare(2,-3,0);
+  sys.measure(r,0);
+  const plan = sys.layout(r);
+  L.focus(40,-40,1.6);
+  const side = finW => {
+    install(2,-3,{ ...plan, finW });
+    assert.equal(L.probeRay(35.5,1.6,-31.25,-1,0,0).t,.5);
+    return [sample(draw(35.5,-31.25,270,0,.6)),sample(draw(35.5,-30.7,270,0,.6))];
+  };
+  const [classic,behind] = side(0), [tile,far] = side(plan.finW);
+  assert(tile[2] > tile[0] && classic[0] > classic[2], 'pool mosaic stops short of jamb');
+  assert.deepEqual(behind,far,'jamb wraps past the turn');
 }
 
 // A west seam belongs to the eastern chunk. Only the room facing each
@@ -374,4 +424,4 @@ const tip = f => {
   return sample(draw(x+.15,z,180,0));
 };
 assert.notDeepEqual(tip(0),tip(9), 'classic patch on steel wall end');
-console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, gloss, water, wading, column/volume, depth, neighbour, shift');
+console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, gloss, atria, waterline, refraction, wading, column/volume, depth, neighbour, shift');

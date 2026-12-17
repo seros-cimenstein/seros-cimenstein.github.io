@@ -959,9 +959,13 @@
         occl[k] = n ? o / n : 0.6;
       }
       const L1 = new Float32Array(CL * CL), F1 = new Float32Array(CL * CL), off = PAD * LR;
+      // Pale floor and wall tile return more light into unlit bays than
+      // carpet. Retain the contact shadow and roll off in working light.
+      const fill = S.Arch.BIOMES[ch.finC].light.fill || 0;
       for (let j = 0; j < CL; j++) for (let i = 0; i < CL; i++) {
         const k = (j + off) * PL + i + off;
-        L1[j * CL + i] = light[k];
+        const diffuse = fill ? fill / (1 + 4 * light[k]) : 0;
+        L1[j * CL + i] = light[k] + diffuse;
         // Keep bounced wall light, but don't diffuse the footprint of a
         // recessed lens across the entire floor between fixtures.
         let value = light[k];
@@ -969,7 +973,7 @@
           const beam = deepExposure(0.64 * direct[k] + 0.15 * a[k], amb[k]);
           value += (beam - value) * focused[k] / Math.max(0.025, direct[k]);
         }
-        F1[j * CL + i] = value * occl[k];
+        F1[j * CL + i] = (value + diffuse) * occl[k];
       }
       if (thinWalls && anyOpenUp && boundedGrid) {
         bakeMarkPartitionFootprints(open, faces, slabs, boundedGrid, firstCell, PW, PL);

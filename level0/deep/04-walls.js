@@ -38,7 +38,7 @@
         return false;
       };
       const row = r.biome && r.biome.level === 3 ? Arch.BIOMES[r.biome.index] : null;
-      const tint = new Uint8Array(NC).fill(row && row.light.lamp ? 2 + r.biome.index : finish.tint), lamp = new Uint8Array(NC);
+      const tint = new Uint8Array(NC).fill(Arch.BIOMES[r.fin.finC].light.lamp ? 2 + r.fin.finC : finish.tint), lamp = new Uint8Array(NC);
 
       const slabs = [], doorCells = new Set();
       const boundedList = bounded ? bounded.slice() : [];

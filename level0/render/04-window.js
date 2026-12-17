@@ -24,6 +24,7 @@
         hasSeg: false,
         hasLean: false,
         hasProp: false,
+        hasGloss: false,
         hasOpen: false,
         solid: new Uint8Array(WW * WW),
         lamp: new Uint8Array(WW * WW),

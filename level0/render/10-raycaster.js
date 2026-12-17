@@ -68,8 +68,13 @@
     // Cache the nearest palette row per layer. Only cells touching a mixed
     // square need the four-centre lookup. This also keeps the depth haze
     // seam stable when the last coloured lamp leaves the window.
-    function cacheTintRows({ tint, tintRows }) {
-      for (let i = 0; i < tint.length; i++) tintRows[i] = TINT_LUT[tint[i]];
+    function cacheTintRows(layer) {
+      const { tint, tintRows, finF, vari } = layer;
+      layer.hasGloss = false;
+      for (let i = 0; i < tint.length; i++) {
+        tintRows[i] = TINT_LUT[tint[i]];
+        if (GLOSS[finF[i] & 127] || vari[i] === WATER) layer.hasGloss = true;
+      }
       for (let z = 0; z < WW - 1; z++) for (let x = 0; x < WW - 1; x++) {
         const k = z * WW + x;
         const a = tint[k], b = tint[k+1], c = tint[k+WW], d = tint[k+WW+1];
@@ -163,8 +168,15 @@
       // When its room is classic, wrap the other room's finish round the
       // exposed tip. The two long faces still dress independently.
       const along = side ? x : z;
-      if (!f && along >= CS && along % CS < 0.302 && Math.abs(normal - Math.round(normal)) < 0.001) {
-        return activeLayer.finW[k - (side ? 1 : WW)] || 0;
+      if (!f && Math.abs(normal - Math.round(normal)) < 0.001) {
+        const stride = side ? 1 : WW, a = along % CS;
+        if (along >= CS && a < 0.302) return activeLayer.finW[k - stride];
+        // A legacy solid-cell jamb is a whole metre deep, on either side
+        // of the seam. Wrap only its return, never the next wall behind it.
+        if (a < 1 && along >= CS || a >= CS - 1 && along < WW - 1) {
+          const inside = k + (side ? WW * Math.sign(dz) : Math.sign(dx));
+          if (activeLayer.solid[inside]) return activeLayer.finW[k + (a < 1 ? -stride : stride)] || 0;
+        }
       }
       return f;
     }
@@ -187,27 +199,69 @@
       }
     }
 
-    // Trace only after the primary shader has consumed its hit, light and blended tint.
-    // Return linear light without writing depth, grain, vignette or tone twice.
+    // Trace the mirror before entering shade, with the primary hit already
+    // in locals. Only primary floor hits dispatch here; the reflected hit
+    // writes linear light without depth, grain, vignette or a second bounce.
     const mirror = { px: new Float64Array(3), vx: [1], vy: [1] };
     let reflecting = false;
-    function bounce(x, y, z, dx, dy, dz, len, invF) {
-      const layer = activeLayer;
-      reflecting = true;
-      // Break exact x/z corner ties consistently across window shifts.
-      renderVolumePixel(mirror, 0, 0, 0, x + 1e-8, y + layer.yBase + 0.01, z, dx, -dy, dz, len,
-        maxDist / len, invF, layer.storey - windowState.ws + CENTER_LI);
-      reflecting = false;
-      activeLayer = layer;
+    function shadeFloor(out, p, px, py, rowV, vxp, t, len, dy, ex, ey, ez, dx, dz, invF) {
+      const layer = activeLayer, x = ex + dx*t, z = ez + dz*t, y = ey + dy*t;
+      const k = (z | 0)*WW + (x | 0);
+      const wet = layer.vari[k] === WATER || (layer.vari[k] === STAIR && layer.finC[k] === pool &&
+        Math.abs(y - WATER_Y) < 1e-6);
+      const gloss = wet ? 1 : GLOSS[layer.finF[k] & 127];
+      let weight = 0;
+      if (gloss && t*len < 14) {
+        reflecting = true;
+        // Break exact x/z corner ties consistently across window shifts.
+        renderVolumePixel(mirror, 0, 0, 0, x + 1e-8, y + layer.yBase + 0.001, z, dx, -dy, dz, len,
+          maxDist / len, invF, layer.storey - windowState.ws + CENTER_LI);
+        reflecting = false;
+        activeLayer = layer;
+        const grazing = 1 - Math.abs(dy)/len;
+        weight = (wet ? 0.03 + 0.94*grazing*grazing : gloss * (0.25 + 0.75*grazing**3)) *
+          Math.min(1, (14 - t*len)/4);
+      }
+      shade(out, p, px, py, rowV, vxp, 1, t, len, dy, ex, ey, ez, dx, dz, invF, 0, 0, 0, 0, weight, wet);
     }
 
+    // Snell's law preserves the horizontal components if the underwater
+    // direction is scaled to n*len. Start just under the surface so the
+    // short trace stops on the actual pier, rim, tread or bed, not water.
+    const submerged = new Float64Array(11);
+    function underwater(x, z, dx, dy, dz, len, foot) {
+      const layer = activeLayer, down = Math.sqrt((1.33**2 - 1)*len*len + dy*dy);
+      traceVolume(x, layer.yBase + WATER_Y - 1e-6, z, dx, -down, dz, 0.5/down,
+        submerged, layer.storey - windowState.ws + CENTER_LI);
+      activeLayer = layer;
+      const t = submerged[1], depth = t*down, u = x + t*dx, v = z + t*dz;
+      const path = 1.33*len*t;
+      if (submerged[0] === 1) {
+        const bed = FLOORS[pool];
+        const chip = bed.tex[3 * (((v * 16 | 0) & 31) * 32 + ((u * 16 | 0) & 31))];
+        const joint = bed.thread[((v * 64 | 0) & 127) * 128 + ((u * 64 | 0) & 127)];
+        const detail = foot * 64 / Math.max(0.15, -dy/len);
+        const tile = 1 + joint / Math.max(1, detail) + (chip / bed.mean[0] - 1) / Math.max(1, detail * 0.25);
+        wallRGB[0] = 0.45*tile; wallRGB[1] = 0.70*tile; wallRGB[2] = 0.82*tile;
+      } else {
+        sampleJoints(DADOS[pool], u, WATER_Y - depth, v, submerged[4], dx, dz, 1.33*len, foot);
+      }
+      // Light has crossed the water twice: down to the tile and back
+      // towards the eye. The red end of the spectrum disappears first.
+      const travel = path + depth;
+      wallRGB[0] *= 0.66 * Math.exp(-3.6*travel);
+      wallRGB[1] *= 0.85 * Math.exp(-1.3*travel);
+      wallRGB[2] *= 0.94 * Math.exp(-1.1*travel);
+      return submerged[0] !== 1;
+    }
     // One shading routine for both paths. Writes the final colour of pixel p.
     // hit: 0 none (fog), 1 floor, 2 ceiling, 3 wall. For walls, litW/snW/uIdx/side come
     // from the column (fast path) or are computed by the caller (per-pixel path).
-    // bottom/top are the wall's floor and ceiling at the hit; the defaults are the v18
-    // world, where the arithmetic below is unchanged.
-    function shade(out, p, px, py, rowV, vxp, hit, t, len, dy, ex, ey, ez, dx, dz, invF, litW, snW, uIdx, side, bottom, top) {
-      let r, g, b, gloss = 0;
+    // Non-default wall spans already go to shadeFace. Use the two former
+    // height slots for the mirror weight and water flag, keeping the hot
+    // calls at the original arity, without an argument adapter per pixel.
+    function shade(out, p, px, py, rowV, vxp, hit, t, len, dy, ex, ey, ez, dx, dz, invF, litW, snW, uIdx, side, weight, wet) {
+      let r, g, b;
       const dist = t * len;
       if (hit === 0) {
         const tn = wHasTint ? tintAt(ex, ez) : null;
@@ -215,36 +269,25 @@
       } else {
         const foot = dist * invF; // metres covered by one pixel
         const hx = ex + dx * t, hz = ez + dz * t;
-        const tn = wHasTint ? tintAt(hx, hz) : null;
+        let tn = wHasTint ? tintAt(hx, hz) : null;
         let tex = null, idx = 0, mean = null, detail = 0, lit;
         if (hit === 3) {
           let wall;
-          // The default 0..2.6 wall is the v18 arithmetic, unchanged, so flat windows keep
-          // their cost; a floor or ceiling span uses the face-relative branch.
-          if (bottom === 0 && top === CEIL) {
-            let v = ey + dy * t; if (v < 0) v = 0; else if (v > CEIL) v = CEIL;
-            const vf = v / CEIL;
-            let sh = (0.8 + 0.28 * vf) * (side === 0 ? 0.93 : 1);
-            if (v < 0.35) sh *= 0.72 + 0.28 * (v / 0.35);
-            lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
-            const f = wallFinish(hx, hz, side, dx, dz);
-            if (v < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
-            else {
-              wall = v < DADO_H[f] ? DADOS[f] : WALLS[f];
-              idx = ((((CEIL - v) * 128) | 0) & 63) * 64 + uIdx;
-            }
-          } else {
-            let v = ey + dy * t; if (v < bottom) v = bottom; else if (v > top) v = top;
-            const yy = v - bottom, vf = yy / (top - bottom);
-            let sh = (0.8 + 0.28 * vf) * (side === 0 ? 0.93 : 1);
-            if (yy < 0.35) sh *= 0.72 + 0.28 * (yy / 0.35);
-            lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
-            const f = wallFinish(hx, hz, side, dx, dz);
-            if (yy < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
-            else {
-              wall = yy < DADO_H[f] ? DADOS[f] : WALLS[f];
-              idx = ((((top - v) * 128) | 0) & 63) * 64 + uIdx;
-            }
+          // The facing room also supplies the wall's light. Haze can
+          // blend through a doorway, but not through an opaque partition.
+          if (tn === mixedTint) {
+            tn = tintAt(hx - (side ? 0 : 0.5*Math.sign(dx)), hz - (side ? 0.5*Math.sign(dz) : 0));
+          }
+          let v = ey + dy * t; if (v < 0) v = 0; else if (v > CEIL) v = CEIL;
+          const vf = v / CEIL;
+          let sh = (0.8 + 0.28 * vf) * (side === 0 ? 0.93 : 1);
+          if (v < 0.35) sh *= 0.72 + 0.28 * (v / 0.35);
+          lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
+          const f = wallFinish(hx, hz, side, dx, dz);
+          if (v < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
+          else {
+            wall = v < DADO_H[f] ? DADOS[f] : WALLS[f];
+            idx = ((((CEIL - v) * 128) | 0) & 63) * 64 + uIdx;
           }
           if (wall) {
             if (wall.mips) {
@@ -266,8 +309,6 @@
               const sn = stain[((hz * 8 | 0) & 63) * STAIN_N + ((hx * 8 | 0) & 63)];
               lit *= 1 - 0.3 * sn;
             }
-            const wet = vv === WATER || (vv === STAIR && activeLayer.finC[cell] === pool &&
-              Math.abs(ey + dy * t - WATER_Y) < 1e-6);
             if (vv === STAIR && !wet) {
               // A dark line at each nosing and in the crevice at the back of each tread, so the
               // treads read looking down. The foot of a flight has no nosing: its lowest tread
@@ -286,19 +327,12 @@
             const fc = cell >= 0 ? activeLayer.finF[cell] : 0, fi = fc & 127;
             detail = foot * 64 / Math.max(0.15, -dy / len);
             if (wet) {
-              // See the submerged mosaic through the flat surface. Refract the view at
-              // air/water (n=1.33); keep the reflected ray on the surface itself.
-              const floor = vv === WATER ? activeLayer.fl[cell] : tread(planeH(activeLayer.fl[cell],
-                activeLayer.flGx[cell], activeLayer.flGz[cell], ix, iz, hx, hz));
-              const depth = WATER_Y - floor, q = depth / Math.sqrt(0.77 * len * len + dy * dy);
-              const u = hx + dx * q, v = hz + dz * q;
-              const bed = FLOORS[pool], chip = bed.tex[3 * (((v * 16 | 0) & 31) * 32 + ((u * 16 | 0) & 31))];
-              const joint = bed.thread[((v * 64 | 0) & 127) * 128 + ((u * 64 | 0) & 127)];
-              lit *= (1.32 - depth) * (1 + joint / Math.max(1, detail) +
-                (chip / bed.mean[0] - 1) / Math.max(1, detail * 0.25));
-              r = 0.10; g = 0.22; b = 0.26; gloss = 0.6;
+              const wall = underwater(hx, hz, dx, dy, dz, len, foot);
+              r = wallRGB[0]; g = wallRGB[1]; b = wallRGB[2];
+              // Tile bounce through the water keeps the bed legible in
+              // shadow; the submerged wall faces away from the strips.
+              lit = wall ? 0.06 + 0.38*lit : 0.21 + 0.78*lit;
             } else if (fi) {
-              gloss = GLOSS[fi];
               const rug = FLOORS[fi], u = fc & 128 ? hz : hx, v = fc & 128 ? hx : hz;
               tex = rug.tex; mean = rug.mean;
               lit *= 1 + rug.thread[((v * 64 | 0) & 127) * 128 + ((u * 64 | 0) & 127)] / Math.max(1, detail);
@@ -320,7 +354,11 @@
               sampleMap(activeLayer.light, hx, hz - 0.35)) * 0.2;
             lit = (topCap ? 1 : 0.72) * cLit;
             const cap = WALLS[cell >= 0 ? activeLayer.finW[cell] : 0].mean;
-            r = cap[0]; g = cap[1]; b = cap[2];
+            if (!topCap && hangingScreen(cell, ey + dy*t)) {
+              r = 0.025; g = 0.027; b = 0.030;
+            } else {
+              r = cap[0]; g = cap[1]; b = cap[2];
+            }
           } else {
             const lk = cell >= 0 ? activeLayer.lamp[cell] : 0;
             const fc = cell >= 0 ? activeLayer.finC[cell] : 0, fixture = FIXTURE[fc];
@@ -430,12 +468,10 @@
         let fi = (dist * FOG_RES) | 0; if (fi > FOG_N - 1) fi = FOG_N - 1;
         const fog = FOG_LUT[fi];
         const fR = tn ? tn[3] : FOG[0], fG = tn ? tn[4] : FOG[1], fB = tn ? tn[5] : FOG[2];
-        if (gloss && dist < 14 && !reflecting) {
-          bounce(hx, ey + dy * t, hz, dx, dy, dz, len, invF);
-          const w = gloss * (0.25 + 0.75 * (1 - Math.abs(dy) / len) ** 3) * Math.min(1, (14 - dist) / 4);
-          r += (mirror.px[0] - r) * w;
-          g += (mirror.px[1] - g) * w;
-          b += (mirror.px[2] - b) * w;
+        if (weight) {
+          r += (mirror.px[0] - r) * weight;
+          g += (mirror.px[1] - g) * weight;
+          b += (mirror.px[2] - b) * weight;
         }
         r = fR + (r - fR) * fog;
         g = fG + (g - fG) * fog;
@@ -531,13 +567,14 @@
           if (tw < lim) {
             const hy = ey + sy * tw;
             if (hy >= 0 && hy <= CEIL) {
-              shade(out, p, px, py, rowV, vx[px], 3, tw, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, colLit[px], colSn[px], colU[px], colSide[px], 0, CEIL);
+              shade(out, p, px, py, rowV, vx[px], 3, tw, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, colLit[px], colSn[px], colU[px], colSide[px], 0, false);
               continue;
             }
           }
-          if (tFloor < lim) shade(out, p, px, py, rowV, vx[px], 1, tFloor, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, CEIL);
-          else if (tCeil < lim) shade(out, p, px, py, rowV, vx[px], 2, tCeil, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, CEIL);
-          else shade(out, p, px, py, rowV, vx[px], 0, lim, len, sy, ex, ey, ez, 0, 0, invF, 0, 0, 0, 0, 0, CEIL);
+          if (tFloor < lim && activeLayer.hasGloss) shadeFloor(out, p, px, py, rowV, vx[px], tFloor, len, sy, ex, ey, ez, colDx[px], colDz[px], invF);
+          else if (tFloor < lim) shade(out, p, px, py, rowV, vx[px], 1, tFloor, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, false);
+          else if (tCeil < lim) shade(out, p, px, py, rowV, vx[px], 2, tCeil, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, false);
+          else shade(out, p, px, py, rowV, vx[px], 0, lim, len, sy, ex, ey, ez, 0, 0, invF, 0, 0, 0, 0, 0, false);
         }
       }
     }
@@ -584,8 +621,9 @@
           }
           if (hit === 3) {
             wallAt(ex + dx * t, ez + dz * t, side, stepX, stepZ, tmpW, 0);
-            shade(out, p, px, py, rowV, vx[px], 3, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], tmpW.colU[0], side, 0, CEIL);
-          } else shade(out, p, px, py, rowV, vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, 0, 0, 0, 0, 0, CEIL);
+            shade(out, p, px, py, rowV, vx[px], 3, t, len, dy, ex, ey, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], tmpW.colU[0], side, 0, false);
+          } else if (hit === 1 && activeLayer.hasGloss) shadeFloor(out, p, px, py, rowV, vx[px], t, len, dy, ex, ey, ez, dx, dz, invF);
+          else shade(out, p, px, py, rowV, vx[px], hit, t, len, dy, ex, ey, ez, dx, dz, invF, 0, 0, 0, 0, 0, false);
         }
       }
     }
@@ -607,6 +645,17 @@
 
     // Vertical ceiling transitions use face-relative texture coordinates. Shallow
     // edges are ceiling tile; deeper drops are wallpaper, never a smeared baseboard.
+    // Crouch screens have a distinct clearance. Don't blacken eye slots,
+    // floor slots or full-height walls continuing over a stair opening.
+    function hangingScreen(k, bottom) {
+      if (bottom < 1.24 || bottom > 1.43 || k < 0) return false;
+      const { finW, finF } = activeLayer;
+      if (finW[k] || finF[k]) return true;
+      const x = k % WW, z = k / WW | 0;
+      return x > 0 && (finW[k-1] || finF[k-1]) || x+1 < WW && (finW[k+1] || finF[k+1]) ||
+        z > 0 && (finW[k-WW] || finF[k-WW]) || z+1 < WW && (finW[k+WW] || finF[k+WW]);
+    }
+
     // A wall in a stair cell has its foot (baseboard and contact shade) on the pitch line through
     // the nosings, skirt, rather than on each tread: one straight skirting board up the flight.
     // A bounded face that starts above the floor (boundedFoot), or a wall over an open-down cell,
@@ -646,10 +695,8 @@
       let r, g, b;
       // Every wall face stands on a floor, whatever its height: a storey up or a sunken room
       // down shades its foot exactly as the ground floor does.
-      if (f && hit === 3 && skirt === -Infinity && bottom > 0) {
-        // A suspended crouch screen has no wall foot. Expose its dark slab
-        // face rather than continuing panels or tile over an opening.
-        r = 0.16; g = 0.16; b = 0.17;
+      if (hit === 3 && skirt === -Infinity && hangingScreen((hz | 0)*WW + (hx | 0), bottom)) {
+        r = 0.025; g = 0.027; b = 0.030;
       } else if ((hit === 3 || hit === 5 && !edge) && yy < SKIRT_H[f]) {
         r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2];
       } else if (tex.mips) {
@@ -662,14 +709,24 @@
         b = tex.mean[2] + (tex.tex[i + 2] - tex.mean[2]) * k;
       }
       if ((hit === 3 || hit === 5 && !edge) && yy < 0.35) lit *= 0.72 + 0.28 * Math.max(0, yy) / 0.35;
+      if (f === pool && bottom < WATER_Y && y >= WATER_Y && y < WATER_Y + 0.065) {
+        // Dark wet grout just above the water, with a thin glint at contact.
+        const line = Math.max(0, Math.min(1, (WATER_Y + 0.014 - y) / foot + 0.5));
+        lit = 0.42 * lit + 0.52 * line;
+      }
       // A fitting in front of the face (the ladder off its wall) shades it.
       if ((wHasProp || activeLayer.hasProp) && (hit === 3 || hit === 5)) lit *= propShadow(hx, y, hz, side, dx, dz);
       const tn = wHasTint || windowState.hasStack ? tintAt(hx, hz) : null;
       const lR = tn ? tn[0] : LAMP_TINT[0], lG = tn ? tn[1] : LAMP_TINT[1], lB = tn ? tn[2] : LAMP_TINT[2];
       if (hit === 4) {
         if (bottom >= CEIL - 0.02 && top >= CEIL + 0.45) {
-          // Dark structural plenum recess walls inside a missing ceiling tile cavity.
-          const pShade = (0.14 + 0.48 * litW) * (side === 0 ? 0.88 : 1);
+          // The cut tile exposes a folded grid edge and recessed joists,
+          // not a failed lamp. Keep the cavity darker than the ceiling.
+          const along = side ? hx : hz;
+          const frame = v < 0.04 || span - v < 0.03;
+          const joint = Math.abs(along * 2 - Math.round(along * 2)) < 0.045;
+          const trim = activeLayer.finC[(hz | 0)*WW + (hx | 0)] ? frame ? 1.5 : joint ? 0.72 : 0.25 : 0;
+          const pShade = (0.14 + 0.48 * litW + trim) * (side === 0 ? 0.88 : 1);
           r = 0.13 * pShade * lR; g = 0.12 * pShade * lG; b = 0.10 * pShade * lB;
         } else {
           // Subdue the full return toward the ceiling's tile tone, not a stripe on each cell.
@@ -1302,10 +1359,11 @@
           tmpW.colLit[0] += (own - tmpW.colLit[0]) * w;
         }
         const u = kind ? ((((hx * volumeHit[5] + hz * volumeHit[6]) * 128) | 0) & 63) : tmpW.colU[0];
-        if (kind === 3) shade(T.px, p, px, py, T.vy[py], T.vx[px], 6, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
+        if (kind === 3) shade(T.px, p, px, py, T.vy[py], T.vx[px], 6, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, false);
         else if (hit >= 4 || kind === 2 || bottom !== 0 || top !== CEIL || volumeHit[8] === volumeHit[8]) shadeFace(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, bottom, top, volumeHit[8]);
-        else shade(T.px, p, px, py, T.vy[py], T.vx[px], 3, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, CEIL);
-      } else shade(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, eyL, ez, dx, dz, invF, 0, 0, 0, 0, 0, CEIL);
+        else shade(T.px, p, px, py, T.vy[py], T.vx[px], 3, t, len, dy, ex, eyL, ez, dx, dz, invF, tmpW.colLit[0], tmpW.colSn[0], u, side, 0, false);
+      } else if (hit === 1 && activeLayer.hasGloss && !reflecting) shadeFloor(T.px, p, px, py, T.vy[py], T.vx[px], t, len, dy, ex, eyL, ez, dx, dz, invF);
+      else shade(T.px, p, px, py, T.vy[py], T.vx[px], hit, t, len, dy, ex, eyL, ez, dx, dz, invF, 0, 0, 0, 0, 0, false);
       activeLayer = wLayers[CENTER_LI];
     }
 
@@ -1471,12 +1529,13 @@
               : !(tFloor < tw) && !(tCeil < tw));
             if (wallFirst) {
               if (wtop !== CEIL || wbot !== 0) shadeFace(out, p, px, py, rowV, vx[px], 3, tw, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, colLit[px], colSn[px], colU[px], colSide[px], wbot, wtop);
-              else shade(out, p, px, py, rowV, vx[px], 3, tw, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, colLit[px], colSn[px], colU[px], colSide[px], 0, CEIL);
+              else shade(out, p, px, py, rowV, vx[px], 3, tw, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, colLit[px], colSn[px], colU[px], colSide[px], 0, false);
               continue;
             }
-            if (tFloor < lim) shade(out, p, px, py, rowV, vx[px], 1, tFloor, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, CEIL);
-            else if (tCeil < lim) shade(out, p, px, py, rowV, vx[px], 2, tCeil, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, CEIL);
-            else shade(out, p, px, py, rowV, vx[px], 0, lim, len, sy, ex, ey, ez, 0, 0, invF, 0, 0, 0, 0, 0, CEIL);
+            if (tFloor < lim && activeLayer.hasGloss) shadeFloor(out, p, px, py, rowV, vx[px], tFloor, len, sy, ex, ey, ez, colDx[px], colDz[px], invF);
+            else if (tFloor < lim) shade(out, p, px, py, rowV, vx[px], 1, tFloor, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, false);
+            else if (tCeil < lim) shade(out, p, px, py, rowV, vx[px], 2, tCeil, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, 0, 0, 0, 0, 0, false);
+            else shade(out, p, px, py, rowV, vx[px], 0, lim, len, sy, ex, ey, ez, 0, 0, invF, 0, 0, 0, 0, 0, false);
             continue;
           }
           let hit = 0, t = lim, bottom = 0, top = wtop, side = colSide[px], lit = colLit[px], sn = colSn[px], u = colU[px];
@@ -1562,7 +1621,8 @@
             }
           }
           if (hit >= 4 || (hit === 3 && (top !== CEIL || wbot !== 0))) shadeFace(out, p, px, py, rowV, vx[px], hit, t, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, lit, sn, u, side, bottom, top);
-          else shade(out, p, px, py, rowV, vx[px], hit, t, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, lit, sn, u, side, 0, CEIL);
+          else if (hit === 1 && activeLayer.hasGloss) shadeFloor(out, p, px, py, rowV, vx[px], t, len, sy, ex, ey, ez, colDx[px], colDz[px], invF);
+          else shade(out, p, px, py, rowV, vx[px], hit, t, len, sy, ex, ey, ez, colDx[px], colDz[px], invF, lit, sn, u, side, 0, false);
         }
       }
     }

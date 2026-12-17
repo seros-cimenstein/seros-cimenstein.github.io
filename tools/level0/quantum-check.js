@@ -243,8 +243,8 @@ section('QUALITY  plain office plans on orthogonal canonical grammars');
         plans++;
         regionGrammars.add(L.skeleton); regionTiers.add(L.recallTier); regionHashes.add(L.hash);
         grammars.add(L.skeleton);
-        const tint = r.biome?.level === 3 && Arch.BIOMES[r.biome.index].light.lamp
-          ? 2 + r.biome.index : depth >= 6 ? 1 : 2;
+        const tint = Arch.BIOMES[r.fin.finC].light.lamp
+          ? 2 + r.fin.finC : depth >= 6 ? 1 : 2;
         if (L.tint.some((t) => t !== tint)) tintBad++;
         if (cx === 8 && cz === 8) hashes.add(L.hash);
         if (!L.rooms.length) roomBad++;

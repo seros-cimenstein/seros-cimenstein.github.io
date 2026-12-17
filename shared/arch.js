@@ -62,7 +62,7 @@
       sound: { area: 'white', damping: 0, stepHz: 330 }, grammar: 'open-floor', density: 0.04 },
     { ...classic, id: 'service', weight: 12, wall: 'taupe-paint', dado: { tex: 'cream-tile', h: 1.2 },
       skirt: { h: 0.09, rgb: [0.30, 0.29, 0.26] }, floor: 'pale-tile', gloss: 0.18,
-      light: { bias: [4, 6], lamp: [0.98, 1.0, 0.93], fog: [0.13, 0.135, 0.10], power: 1 },
+      light: { bias: [4, 6], lamp: [0.98, 1.0, 0.93], fog: [0.13, 0.135, 0.10], power: 1, fill: 0.115 },
       sound: { area: 'service', damping: 0, stepHz: 340 }, grammar: 'twin-lanes' },
     { ...classic, id: 'school', weight: 10, wall: 'pale-render', dado: { tex: 'brick', h: 1.9 },
       skirt: { h: 0.20, rgb: [0.62, 0.60, 0.56] }, floor: 'concrete', ceiling: 'soffit',
@@ -76,9 +76,9 @@
       skirt: { h: 0.09, rgb: [0.40, 0.56, 0.66] }, floor: 'mosaic', gloss: 0.12, ceiling: 'open-roof', fixture: 'strip',
       light: { bias: [0, 8], lamp: [0.94, 1.02, 1.05], fog: [0.10, 0.14, 0.15], power: 1.12 },
       sound: { area: 'pool', damping: 0, stepHz: 360 }, grammar: 'open-floor', density: 0.15 },
-    { ...classic, id: 'pink-galleries', weight: 6, wall: 'gallery-white', skirt: { h: 0.09, rgb: [0.70, 0.66, 0.68] },
+    { ...classic, id: 'pink-galleries', weight: 6, wall: 'gallery-rose', skirt: { h: 0.09, rgb: [0.70, 0.66, 0.68] },
       floor: 'terrazzo', gloss: 0.25, ceiling: 'open-roof', fixture: 'strip',
-      light: { bias: [-4, 0], lamp: [1.12, 0.66, 0.90], fog: [0.15, 0.08, 0.11], power: 1 },
+      light: { bias: [-4, 0], lamp: [1.02, 0.98, 1.0], fog: [0.14, 0.12, 0.13], power: 1 },
       sound: { area: 'white', damping: 0, stepHz: 330 } },
   ]);
 

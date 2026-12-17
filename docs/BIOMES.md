@@ -1,6 +1,6 @@
 # Level 0: procedural biomes and time
 
-**Generator 9 · 18 December 2026.** Earlier roam checkpoints are incompatible. The runtime rules below distinguish implemented features from the design notes that follow.
+**Generator 10 · 18 December 2026.** Earlier roam checkpoints are incompatible. The runtime rules below distinguish implemented features from the design notes that follow.
 
 At first, the player should think the building is impossibly large. Only later should they wonder whether they have been here before, on another floor or at another time.
 
@@ -26,8 +26,10 @@ The other eight families use existing wing layouts rather than fitted plans. The
 - **Service.** Twin lanes with a 1.2 m band of cream tile under taupe paint, pale half-metre floor tiles and a hard footfall.
 - **School after hours.** Rows of piers and cold, often dim troffers under a dark soffit. Brick runs from the 20 cm skirting to 1.9 m above the floor, with pale render above it. Footsteps ring on saw-cut concrete.
 - **Green concourse.** Green floor stripes follow the wing, not the room. Steel panels divide an open floor. Narrow strip lights pick out joists and pipes in a dark roof texture. Changes of level use the ordinary stairs.
-- **Pool.** Pale blue mosaic rises to 1.1 m beneath white paint. Where the open floor can take a basin, steps descend to a tiled bottom 52.5 or 70 cm below the deck. Still water lies 30 cm below deck across the bottom and lower steps. Wading slows the body to 70% speed and eases the eye down 22 cm in a quarter second. Footsteps splash and the room carries a longer echo.
-- **Pink galleries.** Rose light falls on white walls and chipped terrazzo around an existing multi-storey atrium or mezzanine. A site without such an opening draws another family. Both new looks have strips under exposed roof runs.
+- **Pool.** Pale blue mosaic rises to 1.1 m beneath white paint. Where the open floor can take a basin, steps descend to a tiled bottom 52.5 or 70 cm below the deck. Still water lies 30 cm below deck across the bottom and lower steps. A refracted view of the submerged piers, treads and bed darkens with distance through the water. Wading slows the body to 70% speed and eases the standing eye down 42 cm in a quarter second. Footsteps splash and the room carries a longer echo.
+- **Pink galleries.** Near-neutral light falls on rose paint and pale chipped terrazzo around an existing multi-storey atrium or mezzanine. A site without such an opening draws another family. Both new looks have strips under exposed roof runs.
+
+Across all families, an atrium or mezzanine takes its walls and ceiling from the storey nearest ground. In a full member, the floor finish covers the connector including its stairs and landings.
 
 Water, mosaic, terrazzo, dark planks and service tiles reflect the room with one upward ray. Reflections strengthen at grazing angles and fade between 10 and 14 m. Water reflects at its surface, not on the sloping stair pitch. The body and its collision checks still use the solid treads below.
 
