@@ -8,11 +8,12 @@
       wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wSegN, wSeg, wSegLean,
       wBounded, wProp, wMood, windowState, hasWindowTint, hasWindowSegs, hasWindowLean,
       DIM_LAMP, segOut, segHit, leanHit } = S;
-    const { STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, STAIR, CHUTE, STAIR_RISE,
+    const { STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, STAIR, CHUTE, STAIR_RISE, WATER, WATER_Y,
       storeyOf, physCx, storeyFromY } = S.Arch.level0;
     const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
     const { BIOMES } = S.Arch;
     const damping = BIOMES.map(row => row.sound.damping);
+    const pool = BIOMES.findIndex(row => row.id === 'pool');
 
     // The plan data behind window cell (i, j) on storey s, for physics: the window layer where it
     // holds that chunk (the centre storey always does), else the chunk cache. A stacked layer
@@ -84,7 +85,9 @@
     // to the storey below.
     function supportAt(x, z, feetY) {
       const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
-      const sTop = storeyFromY(feetY + 0.35);
+      // A four-riser basin is exactly at the -0.70 m support limit.
+      // Subtracting eye height on another storey can round just below it.
+      const sTop = storeyFromY(feetY + 0.35 + 1e-9);
       let sawOpenDn = false;
       for (let s = sTop; s >= sTop - 12; s--) {
         const c = cellOnStorey(ix, iz, s);
@@ -132,10 +135,13 @@
         }
         const onCap = capY > floorY;
         const flGx = onCap ? 0 : src.flGx[k], flGz = onCap ? 0 : src.flGz[k];
+        let vari = src.vari[k];
+        if (vari === STAIR && flLocal < WATER_Y && (src.finC[k] ?? src.finC) === pool) vari = WATER;
+        if (onCap && vari === WATER) vari = 0;
         return {
           floorY: capY, ceilY,
           slope: onCap ? 0 : Math.hypot(flGx, flGz), flGx, flGz,
-          vari: src.vari[k], storey: s, solid: false,
+          vari, storey: s, solid: false,
         };
       }
       if (sawOpenDn) {
@@ -253,7 +259,10 @@
           }
         }
       }
-      const sup = ey !== undefined ? supportAt(x, z, ey - 1.6) : null;
+      // The lowered eye can put ey - 1.6 below the storey lookup tolerance in a basin.
+      const basin = cell >= 0 && L0.finC[cell] === pool && (L0.vari[cell] === WATER ||
+        L0.vari[cell] === STAIR && (L0.fl[cell] < 0 || L0.flGx[cell] < 0 || L0.flGz[cell] < 0));
+      const sup = ey !== undefined ? supportAt(x, z, basin ? L0.yBase : ey - 1.6) : null;
       const layer = layerForStorey(sup?.storey ?? s);
       const sample = (dx,dz) => {
         const i = ix + dx, j = iz + dz;
@@ -270,7 +279,7 @@
         openVolume: sampleCells ? openCells / sampleCells : 0,
         crossOpen, crossMuffled, finish, finishMix,
         area: BIOMES[cell < 0 || !L0.loaded ? 0 : L0.finC[cell]].sound.area, stepHz: BIOMES[finish].sound.stepHz,
-        vari: cell < 0 ? 0 : L0.vari[cell],
+        vari: cell < 0 ? 0 : basin && sup ? sup.vari : L0.vari[cell],
         tint: cell < 0 || !hasWindowTint() ? 0 : L0.tint[cell],
         fixtureHash,
       };

@@ -1,6 +1,6 @@
 # Level 0: procedural biomes and time
 
-**Generator 8 · 17 December 2026.** Earlier roam checkpoints are incompatible. The runtime rules below distinguish implemented features from the design notes that follow.
+**Generator 9 · 18 December 2026.** Earlier roam checkpoints are incompatible. The runtime rules below distinguish implemented features from the design notes that follow.
 
 At first, the player should think the building is impossibly large. Only later should they wonder whether they have been here before, on another floor or at another time.
 
@@ -8,9 +8,9 @@ A **biome** is a family of places that share building rules, light, sound and hi
 
 ## What runs now
 
-A building's seed determines a central lobe and two narrowing branches. Neighbouring sites compete for ground coordinates before the upper or lower storey thins the footprint. About one deep chunk in five belongs to a territory. Depth 0–2 stays classic. A hard edge switches at an opening only where more than half the shared boundary is wall. If any outside edge of a room opens onto broad floor, or meets the protected tour, that room takes the slow transition instead. Slow edges start with 4 m blocks of flooring, then change whole rooms of wall finish, then ceiling, lighting and layout. The facing room supplies the finish on each side of a shared wall. Lamp colour and haze blend over a metre between deep rooms.
+A building's seed determines a central lobe and two narrowing branches. Neighbouring sites compete for ground coordinates before the upper or lower storey thins the footprint. About one deep chunk in five belongs to a territory. Depth 0–2 stays classic. Each perimeter seam is decided separately. Where more than half the shared boundary is wall, a hard edge changes finish at the opening and brings the territory room to full membership. Open floor and the protected tour border keep the slow transition. Slow edges start with 4 m blocks of flooring, then change whole rooms of wall finish, then ceiling, lighting and layout. The facing room supplies the finish on each side of a shared wall, with the biome finish wrapping around its exposed end. Lamp colour and haze blend over a metre between deep rooms.
 
-Finishes persist across room layouts. Only full-member open-floor wings can build the special plans below. Bearing structure, ramps and existing connector footprints take priority. Rejected attempts keep the territory finishes and light bias but use ordinary geometry with the original seed and body guard.
+Finishes persist across room layouts. Only open-floor wings in a territory's core can build the special plans below. Bearing structure, ramps and existing connector footprints take priority. Rejected attempts keep the territory finishes and light bias but use ordinary geometry with the original seed and body guard.
 
 Generator ranges, not measurements of the source photographs:
 
@@ -18,7 +18,7 @@ Generator ranges, not measurements of the source photographs:
 - **Offset bays.** Two to four peach screens drift or fold above muted teal diamond weave, with no common straight aperture. Both families use a 2.25–3 m lane roll plus up to 1.25 m at the fringe, before wall thickness or additional aperture variation.
 - **Approach hall.** About a third of cleared-office or offset-bay sites adjoining a multi-storey atrium or mezzanine become cream and grey-green throughout. Where a supported two-way flight has a view back to its foot, two bends can lead through an existing opening at least two cells wide. The ordinary 2.6 m ceiling ends before the climb. Neither the stamp nor its upper floor is moved.
 
-The other six families use existing wing layouts rather than fitted plans. The two runners have round downlights at 55% of the usual lamp power. White boxes and service passages keep acoustic tiles and fluorescent troffers.
+The other eight families use existing wing layouts rather than fitted plans. The two runners have round downlights at 55% of the usual lamp power. White boxes and service passages keep acoustic tiles and fluorescent troffers.
 
 - **Red runner.** Warm light over dark-veined red carpet, black panels, 22 cm white skirting and a smooth plaster ceiling. Paired passages and muffled footsteps.
 - **Blue passage.** A pale diamond weave between navy panels with metal mullions. Cooler light, plaster ceilings and paired passages.
@@ -26,10 +26,14 @@ The other six families use existing wing layouts rather than fitted plans. The t
 - **Service.** Twin lanes with a 1.2 m band of cream tile under taupe paint, pale half-metre floor tiles and a hard footfall.
 - **School after hours.** Rows of piers and cold, often dim troffers under a dark soffit. Brick runs from the 20 cm skirting to 1.9 m above the floor, with pale render above it. Footsteps ring on saw-cut concrete.
 - **Green concourse.** Green floor stripes follow the wing, not the room. Steel panels divide an open floor. Narrow strip lights pick out joists and pipes in a dark roof texture. Changes of level use the ordinary stairs.
+- **Pool.** Pale blue mosaic rises to 1.1 m beneath white paint. Where the open floor can take a basin, steps descend to a tiled bottom 52.5 or 70 cm below the deck. Still water lies 30 cm below deck across the bottom and lower steps. Wading slows the body to 70% speed and eases the eye down 22 cm in a quarter second. Footsteps splash and the room carries a longer echo.
+- **Pink galleries.** Rose light falls on white walls and chipped terrazzo around an existing multi-storey atrium or mezzanine. A site without such an opening draws another family. Both new looks have strips under exposed roof runs.
+
+Water, mosaic, terrazzo, dark planks and service tiles reflect the room with one upward ray. Reflections strengthen at grazing angles and fade between 10 and 14 m. Water reflects at its surface, not on the sloping stair pitch. The body and its collision checks still use the solid treads below.
 
 Run `node tools/level0/map-sheet.js --biomes --seed 20261109 --out DIR` for the territory map, counts, nearest full-member centres, paths and misses. `prepare` reports the territory; `layout` after measurement reports whether a special plan was wanted and whether it was built.
 
-`biome-check.js` checks two separate ranges. Territories cover 12–28% of deep chunks per seed. Across the twelve seeds, approach halls occupy 12–28% of chunks on sites originally rolled as cleared offices or offset bays, including those converted to halls. The six newer families never convert.
+`biome-check.js` checks that territories cover 12–28% of deep chunks per seed. Across the twelve seeds, 12–30% of perimeter seams must be hard. Approach halls occupy 12–28% of chunks on sites rolled as cleared offices or offset bays, including those converted to halls.
 
 **Controls.** Under HUD → Settings, Plain rooms is on by default: a region already measured keeps the plan it first showed. Turning it off brings back the full observation model, in which unseen regions may change.
 
@@ -102,7 +106,7 @@ Generate the route as well as the destination. Vary the outline, branches, neste
 
 ## Phase 3 — Environmental identity
 
-All nine families have original finishes in `render/08-textures.js`, selected by `BIOMES` in `shared/arch.js`. Keep other spaces in ordinary yellow materials until a new finish has a reason to be there, such as a resurfaced wing where the old carpet survives on the stairs. Next, vary fixture circuits, reflected light and failed housings coherently. Avoid uniform darkening, sudden palette swaps and a separate audio loop for every chunk.
+All eleven families have original finishes in `render/08-textures.js`, selected by `BIOMES` in `shared/arch.js`. Keep other spaces in ordinary yellow materials until a new finish has a reason to be there, such as a resurfaced wing where the old carpet survives on the stairs. Next, vary fixture circuits, reflected light and failed housings coherently. Avoid uniform darkening, sudden palette swaps and a separate audio loop for every chunk.
 
 Use `deep/02-finishes.js`, `07-faces-lights.js` and `render/07-lighting.js` for finishes, circuits and occlusion. Build on `app/09-roam.js` and `feel/audio.js` for hum, footsteps and reverb. A shaft should carry distant sound; a solid slab should muffle it. Test in clean and VHS views, with sound off as well as on. A transition should still read without an effect or interface cue.
 

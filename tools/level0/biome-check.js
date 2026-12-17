@@ -8,16 +8,17 @@ const { checkReachability, index } = require('./reachability.js');
 const Arch = requireArch(), Q = requireQuantum(), { CS } = Q;
 const { STAND_EYE } = Body;
 const current = Q.create({ seed: 20261109 }).serialize();
-assert.equal(current.v, 8);
-assert.equal(current.generatorRevision, 8);
-for (const revision of [null, undefined, 2, 3, 4, 5, 6, 7, '8', 9]) {
+assert.equal(current.v, 9);
+assert.equal(current.generatorRevision, 9);
+for (const revision of [null, undefined, 2, 3, 4, 5, 6, 7, 8, '9', 10]) {
   assert.throws(() => Q.restore({ ...current, generatorRevision: revision }), /unsupported snapshot/);
 }
-for (const v of [1, 2, 3, 4, 5, 6, 7, '8', 9]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
+for (const v of [1, 2, 3, 4, 5, 6, 7, 8, '9', 10]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
 
 function territories() {
   const { depthAt, STOREY_SPAN } = Arch.level0;
-  const shares = [], sizes = [], families = {}, levels = new Set(), edges = new Set();
+  const shares = [], sizes = [], families = {}, levels = new Set();
+  let hard = 0, perimeter = 0, pink = 0, rerolls = 0;
   const stripeAxes = new Set();
   let fringes = 0, ordinary = 0;
   for (const seed of [20261109, 42, 7, 1, 2, 3, 99, 1234, 777, 31337, 2027, 555]) {
@@ -51,8 +52,25 @@ function territories() {
       covered++;
       if (b.family === 'approach-hall') halls++;
       if (siteFamilies.has(b.site)) assert.equal(b.family, siteFamilies.get(b.site), label);
-      else siteFamilies.set(b.site, b.family);
-      levels.add(b.level); edges.add(b.edge);
+      else {
+        siteFamilies.set(b.site, b.family);
+        const [gx, gz] = b.site.split(',').map(Number);
+        const rand = Arch.rng(Arch.hash(gx, gz, 0xb108, seed));
+        rand(); // occupancy
+        const rolledPink = rand() >= .94;
+        if (rolledPink) pink++;
+        if (b.family === 'pink-galleries') {
+          assert(rolledPink, label);
+          const { sx, sz } = Arch.siteAt(gx, gz, seed);
+          let opening = false;
+          for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+            const c = Arch.level0.connectorAt(Math.floor(sx) + dx, Math.floor(sz) + dz, seed);
+            if (c?.level === 0 && c.stories > 1 && ['atrium','mezzanine'].includes(c.kind)) opening = true;
+          }
+          assert(opening, label);
+        } else if (rolledPink) rerolls++;
+      }
+      levels.add(b.level);
       families[b.family] = (families[b.family] || 0) + 1;
       const [gx, gz] = b.site.split(',').map(Number);
       if (Math.abs(gx) <= 3 && Math.abs(gz) <= 3) sites.set(b.site, (sites.get(b.site) || 0) + 1);
@@ -63,16 +81,24 @@ function territories() {
         assert(r.fin.finF.some(f => f === (b.index | (b.axis === 'z' ? 128 : 0))), label);
       }
       for (const room of [r, upper]) {
-        if (room.biome?.edge !== 'hard') continue;
-        for (const [side, dx, dz] of [['W',-1,0],['E',1,0],['N',0,-1],['S',0,1]]) {
-          if (sys.prepare(room.cx+dx,z+dz,0)?.biome?.site === b.site) continue;
-          assert(room.edge[side].reduce((n,v) => n+v,0) < CS/2, `hard edge on open floor: ${seed}:${room.id} ${side}`);
+        if (!room.biome) continue;
+        for (const [side, dx, dz, bit, opposite] of [['W',-1,0,1,2],['E',1,0,2,1],['N',0,-1,4,8],['S',0,1,8,4]]) {
+          const nb = sys.prepare(room.cx+dx,z+dz,0);
+          if (nb?.biome?.site === b.site) continue;
+          const cut = !!(room.biome.hard & bit);
+          if (room === r) { perimeter++; if (cut) hard++; }
+          if (nb?.biome) assert.equal(cut, !!(nb.biome.hard & opposite), label);
+          const mask = new Uint8Array(CS);
+          const deepSeam = Arch.level0.deepEdgeOpenings(room.cx+Math.max(dx,0),z+Math.max(dz,0),dx?'W':'N',seed,mask);
+          assert.equal(cut, deepSeam && mask.reduce((n,v) => n+v,0) < CS/2, `${label} ${side}`);
+          if (!cut) continue;
+          assert.equal(room.biome.level, 3);
+          for (let i = 0; i < CS; i++) {
+            const k = dx ? i * CS + (dx > 0 ? CS-1 : 0) : i + (dz > 0 ? CS*(CS-1) : 0);
+            assert.equal(room.fin.finF[k] & 127, b.index, label);
+            assert.equal(nb.fin.finF[k - (dx + dz*CS)*(CS-1)] & 127, nb.biome?.index || 0, label);
+          }
         }
-      }
-      if (b.edge === 'hard') {
-        const striped = b.family === 'green-concourse';
-        const code = b.index | (striped && b.axis === 'z' ? 128 : 0);
-        assert(b.level === 3 && r.fin.finF.every(f => f === code), label);
       }
     }
     assert(halls <= covered / 2, `${seed}: ${halls} halls out of ${covered}`);
@@ -86,7 +112,9 @@ function territories() {
   const median = sizes[Math.floor(sizes.length / 2)];
   assert(mean >= 18 && mean <= 23 && median >= 9 && median <= 14, `${mean}%, median ${median}`);
   assert.deepEqual(levels, new Set([1,2,3]));
-  assert.deepEqual(edges, new Set(['hard','slow']));
+  assert(hard/perimeter >= .12 && hard/perimeter <= .30, `hard seams ${hard}/${perimeter}`);
+  assert(rerolls > 0 && pink > rerolls);
+  console.log(`EDGES ok: ${hard}/${perimeter} hard (${(100*hard/perimeter).toFixed(1)}%); ${rerolls}/${pink} pink sites re-rolled`);
   assert.deepEqual(stripeAxes, new Set(['x','z']));
   for (const row of Arch.BIOMES.slice(1)) assert(families[row.id], `missing ${row.id}`);
   // Only the original fitted families are eligible for the site-wide hall override.
@@ -173,7 +201,7 @@ for (const seed of [20261109, 42, 1, 7, 2, 3, 99]) {
     for (const key of [`${x - 1},${z}`, `${x},${z - 1}`]) if (built.get(key) === r.biome.family) adjacent++;
     built.set(r.id, r.biome.family);
     if (!plan.biome) continue;
-    assert(plan.wanted && r.biome.level === 3);
+    assert(plan.wanted && r.biome.level === 3 && r.biome.core);
     assert.equal(baseline.biome, null);
     assert.notEqual(plan.hash, baseline.hash);
     assert.equal(r.macro.role, 'wing');

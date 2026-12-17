@@ -396,7 +396,7 @@
       const v = vari | 0;
       if (v === 7) {
         playNoiseBurst(now, 'bandpass', 310 * fm, 3.5, 0.058 * dm, 0.24 * mul, lowpassHz, out);
-      } else if (v === 9) {
+      } else if (v === 9 || v === window.Arch.level0.WATER) {
         playNoiseBurst(now, 'bandpass', 1050 * fm, 2.4, 0.042 * dm, 0.22 * mul, lowpassHz, out);
         if (muffled) return true;
         const refl = 0.08 * clamp((ceilH || 3.0) / 3.0, 0.5, 1.8) * mul;

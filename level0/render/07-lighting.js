@@ -432,8 +432,8 @@
       const light = lamps[l + 3] * trofferFalloff(d2, height);
       const beam = lamps.beams && lamps.beams[l >> 2];
       if (!beam) return light;
-      const q = 1 + 4 * (beam === 2 ? d2 - 0.65 * dz * dz : d2) / (height * height);
-      return light * (0.35 + 1.85 / (q * q));
+      const q = 1 + 6 * (beam === 2 ? d2 - 0.65 * dz * dz : d2) / (height * height);
+      return light * (0.25 + 2.15 / (q * q));
     }
 
     function trofferFalloff(d2, height) {
@@ -735,6 +735,7 @@
       }
       const contact = thinWalls ? bakeContactCells(grid, segGrid, GW, firstCell, PW) : null;
       const open = new Uint8Array(PL * PL), direct = new Float32Array(PL * PL), occl = new Float32Array(PL * PL), amb = new Float32Array(PL * PL);
+      const focused = lamps.beams ? new Float32Array(PL * PL) : null;
       if (thinWalls) yield;
       for (let j = 0; j < PL; j++) {
         for (let i = 0; i < PL; i++) {
@@ -756,7 +757,9 @@
               if (d2 >= 64) continue;
               const height = by - flr;
               if (height <= 0.035 || !bakeThinSee(paths, faces, slabs, c, x, z, ay, dx, dz, height - 0.035)) continue;
-              e += lampFalloff(lamps, l, d2, dz, height);
+              const intensity = lampFalloff(lamps, l, d2, dz, height);
+              if (focused && lamps.beams[l >> 2]) focused[k] += intensity;
+              e += intensity;
             }
             if (crossLayers) e += bakeCrossLight(crossLayers, paths, faces, slabs, c, bin, x, z, flr, ay);
           } else
@@ -959,7 +962,14 @@
       for (let j = 0; j < CL; j++) for (let i = 0; i < CL; i++) {
         const k = (j + off) * PL + i + off;
         L1[j * CL + i] = light[k];
-        F1[j * CL + i] = light[k] * occl[k];
+        // Keep bounced wall light, but don't diffuse the footprint of a
+        // recessed lens across the entire floor between fixtures.
+        let value = light[k];
+        if (focused && focused[k]) {
+          const beam = deepExposure(0.64 * direct[k] + 0.15 * a[k], amb[k]);
+          value += (beam - value) * focused[k] / Math.max(0.025, direct[k]);
+        }
+        F1[j * CL + i] = value * occl[k];
       }
       if (thinWalls && anyOpenUp && boundedGrid) {
         bakeMarkPartitionFootprints(open, faces, slabs, boundedGrid, firstCell, PW, PL);

@@ -42,36 +42,44 @@
   };
   const BIOMES = Object.freeze([
     classic,
-    { ...classic, id: 'cleared-office', weight: 16, fitted: 'wing', wall: 'ivory-cloth', floor: 'plum-tile',
+    { ...classic, id: 'cleared-office', weight: 14, fitted: 'wing', wall: 'ivory-cloth', floor: 'plum-tile',
       light: { ...classic.light, bias: [5, 8] }, sound: { area: 'common', damping: 1, stepHz: 145 } },
-    { ...classic, id: 'offset-bays', weight: 11, fitted: 'wing', wall: 'peach-plaster', floor: 'teal-twill',
+    { ...classic, id: 'offset-bays', weight: 10, fitted: 'wing', wall: 'peach-plaster', floor: 'teal-twill',
       light: { ...classic.light, bias: [2, 10] }, sound: { area: 'common', damping: 0.6, stepHz: 182 } },
     { ...classic, id: 'approach-hall', fitted: 'hall', wall: 'cream-sheet', floor: 'greygreen-sheet',
       light: { ...classic.light, bias: [-4, -4] }, sound: { area: 'common', damping: 0.2, stepHz: 310 } },
-    { ...classic, id: 'red-runner', weight: 13, wall: 'black-panel', skirt: { h: 0.22, rgb: [0.86, 0.84, 0.78] },
+    { ...classic, id: 'red-runner', weight: 11, wall: 'black-panel', skirt: { h: 0.22, rgb: [0.86, 0.84, 0.78] },
       floor: 'red-vein', ceiling: 'plaster', fixture: 'downlight',
       light: { bias: [6, 14], lamp: [1.05, 0.82, 0.62], fog: [0.10, 0.045, 0.04], power: 0.55 },
       sound: { area: 'hotel', damping: 1, stepHz: 140 }, grammar: 'twin-lanes' },
-    { ...classic, id: 'blue-passage', weight: 13, wall: 'navy-panel', skirt: { h: 0.09, rgb: [0.05, 0.07, 0.13] },
+    { ...classic, id: 'blue-passage', weight: 11, wall: 'navy-panel', skirt: { h: 0.09, rgb: [0.05, 0.07, 0.13] },
       floor: 'pale-runner', ceiling: 'plaster', fixture: 'downlight',
       light: { bias: [10, 16], lamp: [0.92, 0.97, 1.06], fog: [0.05, 0.065, 0.11], power: 0.55 },
       sound: { area: 'hotel', damping: 0.8, stepHz: 160 }, grammar: 'twin-lanes' },
-    { ...classic, id: 'white-box', weight: 12, wall: 'white-paint', skirt: { h: 0.09, rgb: [0.80, 0.80, 0.78] },
-      floor: 'dark-plank',
+    { ...classic, id: 'white-box', weight: 10, wall: 'white-paint', skirt: { h: 0.09, rgb: [0.80, 0.80, 0.78] },
+      floor: 'dark-plank', gloss: 0.35,
       light: { bias: [-6, -8], lamp: [1.0, 1.0, 0.98], fog: [0.16, 0.16, 0.15], power: 1 },
       sound: { area: 'white', damping: 0, stepHz: 330 }, grammar: 'open-floor', density: 0.04 },
-    { ...classic, id: 'service', weight: 14, wall: 'taupe-paint', dado: { tex: 'cream-tile', h: 1.2 },
-      skirt: { h: 0.09, rgb: [0.30, 0.29, 0.26] }, floor: 'pale-tile',
+    { ...classic, id: 'service', weight: 12, wall: 'taupe-paint', dado: { tex: 'cream-tile', h: 1.2 },
+      skirt: { h: 0.09, rgb: [0.30, 0.29, 0.26] }, floor: 'pale-tile', gloss: 0.18,
       light: { bias: [4, 6], lamp: [0.98, 1.0, 0.93], fog: [0.13, 0.135, 0.10], power: 1 },
       sound: { area: 'service', damping: 0, stepHz: 340 }, grammar: 'twin-lanes' },
-    { ...classic, id: 'school', weight: 12, wall: 'pale-render', dado: { tex: 'brick', h: 1.9 },
+    { ...classic, id: 'school', weight: 10, wall: 'pale-render', dado: { tex: 'brick', h: 1.9 },
       skirt: { h: 0.20, rgb: [0.62, 0.60, 0.56] }, floor: 'concrete', ceiling: 'soffit',
       light: { bias: [18, 22], lamp: [0.80, 0.90, 1.10], fog: [0.045, 0.06, 0.09], power: 0.8 },
       sound: { area: 'common', damping: 0, stepHz: 320 }, grammar: 'pillar-nave' },
-    { ...classic, id: 'green-concourse', weight: 9, wall: 'steel-panel', skirt: { h: 0.09, rgb: [0.22, 0.23, 0.24] },
+    { ...classic, id: 'green-concourse', weight: 8, wall: 'steel-panel', skirt: { h: 0.09, rgb: [0.22, 0.23, 0.24] },
       floor: 'green-stripe', floorAxis: true, ceiling: 'open-roof', fixture: 'strip',
       light: { bias: [2, 6], lamp: [0.93, 1.03, 0.95], fog: [0.07, 0.10, 0.08], power: 0.8 },
       sound: { area: 'service', damping: 0, stepHz: 330 }, grammar: 'open-floor', density: 0.12 },
+    { ...classic, id: 'pool', weight: 8, wall: 'white-paint', dado: { tex: 'mosaic-wall', h: 1.1 },
+      skirt: { h: 0.09, rgb: [0.40, 0.56, 0.66] }, floor: 'mosaic', gloss: 0.12, ceiling: 'open-roof', fixture: 'strip',
+      light: { bias: [0, 8], lamp: [0.94, 1.02, 1.05], fog: [0.10, 0.14, 0.15], power: 1.12 },
+      sound: { area: 'pool', damping: 0, stepHz: 360 }, grammar: 'open-floor', density: 0.15 },
+    { ...classic, id: 'pink-galleries', weight: 6, wall: 'gallery-white', skirt: { h: 0.09, rgb: [0.70, 0.66, 0.68] },
+      floor: 'terrazzo', gloss: 0.25, ceiling: 'open-roof', fixture: 'strip',
+      light: { bias: [-4, 0], lamp: [1.12, 0.66, 0.90], fog: [0.15, 0.08, 0.11], power: 1 },
+      sound: { area: 'white', damping: 0, stepHz: 330 } },
   ]);
 
   /* ---------- the site plan, in module-index space ---------- */
@@ -130,7 +138,9 @@
   const OPEN_UP = 1, OPEN_DN = 2, OPEN_PLENUM = 4;
   // Stair cells (STAIR) cut their floor plane into treads (20 risers per storey); chute cells
   // (CHUTE) are steep one-way angled descents that slide the body down into a lower room.
-  const STAIR = 7, CHUTE = 8, STAIR_RISE = STOREY_H / 20;
+  const STAIR = 7, CHUTE = 8, WATER = 12, STAIR_RISE = STOREY_H / 20;
+  // Water is level across the basin and its lower treads. The solid floor stays below it.
+  const WATER_Y = -0.30;
   const storeyFromY = (y) => Math.floor((y + 0.35) / STOREY_H);
   const coreDepth = (cx, cz) => Math.max(0, -cx, cx - 2, -cz, cz - 1);
   function depthAt(cx, cz) {
@@ -1350,7 +1360,7 @@
     level0: {
       CS, depthAt, deepEdgeOpenings, bayOf, bayLines, structuralColumns,
       STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM,
-      STAIR, CHUTE, STAIR_RISE, storeyOf, physCx, storeyFromY, connectorAt,
+      STAIR, CHUTE, WATER, WATER_Y, STAIR_RISE, storeyOf, physCx, storeyFromY, connectorAt,
     },
   };
 });

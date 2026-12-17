@@ -16,7 +16,7 @@
 (function (root) {
   function install(S) {
     const { hash, rng } = S.Arch;
-    const { connectorAt, structuralColumns, physCx, STAIR, STAIR_RISE } = S.Arch.level0;
+    const { connectorAt, structuralColumns, physCx, STAIR, STAIR_RISE, WATER } = S.Arch.level0;
     const { CS, NC, CEIL, WALL_T } = S;
     // Relief stays off the two outer rings of cells, so every seam, owned or open, meets flat
     // floor under a 2.6 m ceiling on both sides and no neighbour has to agree on anything.
@@ -659,14 +659,17 @@
       const busy = eventfulnessOf(cx, cz, seed, cluster);
       let room = null;
       // About a third of modules hold relief; most stay plain open floor (quantum-check: 60-90%).
-      if (rand() <= 0.10 + 0.19 * busy) {
-        const kind = roomKindPick(cx, cz, seed, cluster);
+      const pool = r.biome?.level === 3 && r.biome.family === 'pool';
+      if (rand() <= (pool ? 0.7 : 0.10 + 0.19 * busy)) {
+        const kind = pool ? 'open-pit' : roomKindPick(cx, cz, seed, cluster);
         const { lane, width, alongX } = macro.spine;
         const lanes = macro.role === 'wing' ? []
           : [alongX ? { x0: 0, z0: lane - 1, x1: CS, z1: lane + width + 1 } : { x0: lane - 1, z0: 0, x1: lane + width + 1, z1: CS }];
         room = roomFeature(rand, kind, lanes.concat(keepOff));
         if (room) {
           paint(room.cells);
+          // Keep the stair pitch for collision, including the treads below water.
+          if (pool) for (const c of room.cells) if (!c.vari && c.fl < 0) R.vari[c.i] = WATER;
           R.walls.push(...room.walls);
           if (room.bounded && room.bounded.length) R.bounded.push(...room.bounded);
           const { box } = room;

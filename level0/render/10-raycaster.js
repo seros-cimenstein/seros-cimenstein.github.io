@@ -7,10 +7,11 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      WALLS, FLOORS, DADOS, CEILS, CEIL_KIND, FIXTURE, SKIRT_H, SKIRT_RGB, DADO_H,
+      WALLS, FLOORS, DADOS, CEILS, CEIL_KIND, FIXTURE, SKIRT_H, SKIRT_RGB, DADO_H, GLOSS,
       LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS,
       FIG, drawFigures, figureFloor } = S;
-    const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
+    const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE, WATER, WATER_Y } = S.Arch.level0;
+    const pool = S.Arch.BIOMES.findIndex(row => row.id === 'pool');
     let activeLayer = wLayers[CENTER_LI];
     // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
     let maxDist = MAX_DIST;
@@ -153,10 +154,19 @@
     // owns the seam. Offset along the normal only, even for grazing rays.
     function wallFinish(x, z, side, dx, dz) {
       if (!wHasTint && !windowState.hasStack) return 0;
+      const normal = side ? z : x;
       if (side === 0) x += dx > 0 ? -0.01 : 0.01;
       else z += dz > 0 ? -0.01 : 0.01;
       if (x < 0 || z < 0 || x >= WW || z >= WW) return 0;
-      return activeLayer.finW[(z | 0) * WW + (x | 0)];
+      const k = (z | 0) * WW + (x | 0), f = activeLayer.finW[k];
+      // North/west seam caps run 0.0015..0.3015 m inside the owner.
+      // When its room is classic, wrap the other room's finish round the
+      // exposed tip. The two long faces still dress independently.
+      const along = side ? x : z;
+      if (!f && along >= CS && along % CS < 0.302 && Math.abs(normal - Math.round(normal)) < 0.001) {
+        return activeLayer.finW[k - (side ? 1 : WW)] || 0;
+      }
+      return f;
     }
 
     // Grid finishes use continuous room coordinates, not the rounded wallpaper
@@ -177,13 +187,27 @@
       }
     }
 
+    // Trace only after the primary shader has consumed its hit, light and blended tint.
+    // Return linear light without writing depth, grain, vignette or tone twice.
+    const mirror = { px: new Float64Array(3), vx: [1], vy: [1] };
+    let reflecting = false;
+    function bounce(x, y, z, dx, dy, dz, len, invF) {
+      const layer = activeLayer;
+      reflecting = true;
+      // Break exact x/z corner ties consistently across window shifts.
+      renderVolumePixel(mirror, 0, 0, 0, x + 1e-8, y + layer.yBase + 0.01, z, dx, -dy, dz, len,
+        maxDist / len, invF, layer.storey - windowState.ws + CENTER_LI);
+      reflecting = false;
+      activeLayer = layer;
+    }
+
     // One shading routine for both paths. Writes the final colour of pixel p.
     // hit: 0 none (fog), 1 floor, 2 ceiling, 3 wall. For walls, litW/snW/uIdx/side come
     // from the column (fast path) or are computed by the caller (per-pixel path).
     // bottom/top are the wall's floor and ceiling at the hit; the defaults are the v18
     // world, where the arithmetic below is unchanged.
     function shade(out, p, px, py, rowV, vxp, hit, t, len, dy, ex, ey, ez, dx, dz, invF, litW, snW, uIdx, side, bottom, top) {
-      let r, g, b;
+      let r, g, b, gloss = 0;
       const dist = t * len;
       if (hit === 0) {
         const tn = wHasTint ? tintAt(ex, ez) : null;
@@ -242,7 +266,9 @@
               const sn = stain[((hz * 8 | 0) & 63) * STAIN_N + ((hx * 8 | 0) & 63)];
               lit *= 1 - 0.3 * sn;
             }
-            if (vv === STAIR && cell >= 0) {
+            const wet = vv === WATER || (vv === STAIR && activeLayer.finC[cell] === pool &&
+              Math.abs(ey + dy * t - WATER_Y) < 1e-6);
+            if (vv === STAIR && !wet) {
               // A dark line at each nosing and in the crevice at the back of each tread, so the
               // treads read looking down. The foot of a flight has no nosing: its lowest tread
               // runs on level with the floor below it.
@@ -259,7 +285,20 @@
             if (FIG.n) lit *= figureFloor(hx, hz);
             const fc = cell >= 0 ? activeLayer.finF[cell] : 0, fi = fc & 127;
             detail = foot * 64 / Math.max(0.15, -dy / len);
-            if (fi) {
+            if (wet) {
+              // See the submerged mosaic through the flat surface. Refract the view at
+              // air/water (n=1.33); keep the reflected ray on the surface itself.
+              const floor = vv === WATER ? activeLayer.fl[cell] : tread(planeH(activeLayer.fl[cell],
+                activeLayer.flGx[cell], activeLayer.flGz[cell], ix, iz, hx, hz));
+              const depth = WATER_Y - floor, q = depth / Math.sqrt(0.77 * len * len + dy * dy);
+              const u = hx + dx * q, v = hz + dz * q;
+              const bed = FLOORS[pool], chip = bed.tex[3 * (((v * 16 | 0) & 31) * 32 + ((u * 16 | 0) & 31))];
+              const joint = bed.thread[((v * 64 | 0) & 127) * 128 + ((u * 64 | 0) & 127)];
+              lit *= (1.32 - depth) * (1 + joint / Math.max(1, detail) +
+                (chip / bed.mean[0] - 1) / Math.max(1, detail * 0.25));
+              r = 0.10; g = 0.22; b = 0.26; gloss = 0.6;
+            } else if (fi) {
+              gloss = GLOSS[fi];
               const rug = FLOORS[fi], u = fc & 128 ? hz : hx, v = fc & 128 ? hx : hz;
               tex = rug.tex; mean = rug.mean;
               lit *= 1 + rug.thread[((v * 64 | 0) & 127) * 128 + ((u * 64 | 0) & 127)] / Math.max(1, detail);
@@ -391,10 +430,18 @@
         let fi = (dist * FOG_RES) | 0; if (fi > FOG_N - 1) fi = FOG_N - 1;
         const fog = FOG_LUT[fi];
         const fR = tn ? tn[3] : FOG[0], fG = tn ? tn[4] : FOG[1], fB = tn ? tn[5] : FOG[2];
+        if (gloss && dist < 14 && !reflecting) {
+          bounce(hx, ey + dy * t, hz, dx, dy, dz, len, invF);
+          const w = gloss * (0.25 + 0.75 * (1 - Math.abs(dy) / len) ** 3) * Math.min(1, (14 - dist) / 4);
+          r += (mirror.px[0] - r) * w;
+          g += (mirror.px[1] - g) * w;
+          b += (mirror.px[2] - b) * w;
+        }
         r = fR + (r - fR) * fog;
         g = fG + (g - fG) * fog;
         b = fB + (b - fB) * fog;
       }
+      if (reflecting) { out[0] = r; out[1] = g; out[2] = b; return; }
       const vig = vxp * rowV;
       // Static ordered grain to break banding; it never animates.
       const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
@@ -574,12 +621,14 @@
       // the direction of the gradient across the face.
       const f = hit === 3 || hit === 5 ? wallFinish(hx, hz, side, dx, dz) : 0;
       let edge = (hit === 4 || hit === 5) && span <= 0.35;
-      if (edge && f) {
+      let riser = CARPET;
+      if (edge && hit === 5 && wHasTint) {
         const k = Math.floor(hz + (side ? Math.sign(dz)*0.01 : 0)) * WW +
           Math.floor(hx + (side ? 0 : Math.sign(dx)*0.01));
-        if (activeLayer.vari[k] === STAIR && (side ? activeLayer.flGx[k] : activeLayer.flGz[k])) edge = false;
+        if (f && activeLayer.vari[k] === STAIR && (side ? activeLayer.flGx[k] : activeLayer.flGz[k])) edge = false;
+        riser = FLOORS[activeLayer.finF[k] & 127];
       }
-      const tex = edge ? (hit === 5 ? CARPET : CEILING) : yy >= SKIRT_H[f] && yy < DADO_H[f] ? DADOS[f] : WALLS[f];
+      const tex = edge ? (hit === 5 ? riser : CEILING) : yy >= SKIRT_H[f] && yy < DADO_H[f] ? DADOS[f] : WALLS[f];
       const idx = ((((top - y) * 128) | 0) & tex.mask) * tex.size + (uIdx & tex.mask);
       const k = foot * 128 > 1 ? 1 / (foot * 128) : 1;
       let lit;
@@ -597,7 +646,11 @@
       let r, g, b;
       // Every wall face stands on a floor, whatever its height: a storey up or a sunken room
       // down shades its foot exactly as the ground floor does.
-      if ((hit === 3 || hit === 5 && !edge) && yy < SKIRT_H[f]) {
+      if (f && hit === 3 && skirt === -Infinity && bottom > 0) {
+        // A suspended crouch screen has no wall foot. Expose its dark slab
+        // face rather than continuing panels or tile over an opening.
+        r = 0.16; g = 0.16; b = 0.17;
+      } else if ((hit === 3 || hit === 5 && !edge) && yy < SKIRT_H[f]) {
         r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2];
       } else if (tex.mips) {
         sampleJoints(tex, hx, y, hz, side, dx, dz, len, foot);
@@ -637,6 +690,7 @@
       r = fR + (r - fR) * fog;
       g = fG + (g - fG) * fog;
       b = fB + (b - fB) * fog;
+      if (reflecting) { out[0] = r; out[1] = g; out[2] = b; return; }
       const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
       ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
@@ -704,6 +758,7 @@
       const fog = FOG_LUT[fi], vig = vxp * rowV;
       const fR = tn ? tn[3] : FOG[0], fG = tn ? tn[4] : FOG[1], fB = tn ? tn[5] : FOG[2];
       r = fR + (r - fR) * fog; g = fG + (g - fG) * fog; b = fB + (b - fB) * fog;
+      if (reflecting) { out[0] = r; out[1] = g; out[2] = b; return; }
       const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((b * vig + n) * 256) | 0;
       ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
@@ -740,6 +795,10 @@
           if (stairHit(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz, enter, Math.min(leave, limit))) { fT = stairOut[1]; riser = stairOut[0] === 5; }
         } else if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz);
         else if (dy < -1e-9) fT = (fl - eyL) / dy;
+        if (dy < -1e-9 && (wVar[kk] === WATER || stair && activeLayer.finC[kk] === pool)) {
+          const waterT = (WATER_Y - eyL) / dy;
+          if (waterT >= enter && waterT < fT) { fT = waterT; riser = false; }
+        }
         if (cgx || cgz) cT = planeTime(ce, cgx, cgz, mx, mz, ex, eyL, ez, dx, dy, dz);
         else if (dy > 1e-9) cT = (ce - eyL) / dy;
         if (!(fT >= enter && fT < leave && fT < limit)) fT = Infinity;
@@ -830,6 +889,10 @@
         for (let vs = 0; vs < STACK_N; vs++) {
           const L = wLayers[curLi];
           activeLayer = L;
+          // A cleared slot on another storey is not a room to reflect.
+          if (reflecting && !L.chunkLoaded[(mz / CS | 0) * (WW / CS) + (mx / CS | 0)]) {
+            out[0] = 0; out[1] = limit; return;
+          }
           const yb = L.yBase, eyL = ey - yb;
           const op = L.open[kk];
           const hasOpenUp = (op & OPEN_UP) !== 0;
@@ -866,6 +929,10 @@
               if (stairHit(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz, tCur, Math.min(subLeave, limit))) { fT = stairOut[1]; riser = stairOut[0] === 5; }
             } else if (fgx || fgz) fT = planeTime(fl, fgx, fgz, mx, mz, ex, eyL, ez, dx, dy, dz);
             else if (dy < -1e-9) fT = (fl - eyL) / dy;
+            if (dy < -1e-9 && (L.vari[kk] === WATER || stair && L.finC[kk] === pool)) {
+              const waterT = (WATER_Y - eyL) / dy;
+              if (waterT >= tCur && waterT < fT) { fT = waterT; riser = false; }
+            }
           }
           if (!openUp) {
             if (hasOpenUp) {
@@ -1102,6 +1169,7 @@
       const fog = FOG_LUT[fi], vig = vxp * rowV;
       const fR = tn ? tn[3] : FOG[0], fG = tn ? tn[4] : FOG[1], fB = tn ? tn[5] : FOG[2];
       r = fR + (r - fR) * fog; g = fG + (g - fG) * fog; bl = fB + (bl - fB) * fog;
+      if (reflecting) { out[0] = r; out[1] = g; out[2] = bl; return; }
       const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
       let ri = ((r * vig + n) * 256) | 0, gi = ((g * vig + n) * 256) | 0, bi = ((bl * vig + n) * 256) | 0;
       ri = Math.max(0, Math.min(1023, ri)); gi = Math.max(0, Math.min(1023, gi)); bi = Math.max(0, Math.min(1023, bi));
@@ -1210,6 +1278,7 @@
       if (hit === 8) { shadeSlabSection(T.px, p, px, py, T.vy[py], T.vx[px], t, len, dy, ex, eyL, ez, dx, dz, side, bottom, top, volumeHit[7], li + 1); activeLayer = wLayers[CENTER_LI]; return; }
       if (hit === 9) {
         // Deep continuing vertical shaft beyond the 5-storey render stack: fade cleanly into dark depth.
+        if (reflecting) { T.px[0] = 0.014; T.px[1] = 0.013; T.px[2] = 0.009; return; }
         const vig = T.vx[px] * T.vy[py];
         const n = (((px * 73 + py * 151) ^ (px * py)) & 7) * 0.004 - 0.014;
         const ri = Math.max(0, Math.min(1023, ((0.014 * vig + n) * 256) | 0));
@@ -1292,7 +1361,7 @@
           // tests its current cell; without this a camera 0.5 m from a wall end saw past it).
           // Bounded faces, fittings and stair treads are the volume tracer's alone.
           const k0 = mz * WW + mx;
-          if (wBounded[k0] || wProp[k0] !== null || wVar[k0] === STAIR || wOpen[k0]) count = 255;
+          if (wBounded[k0] || wProp[k0] !== null || wVar[k0] === STAIR || wVar[k0] === WATER || wOpen[k0]) count = 255;
           else if (wHasSeg && wSegN[mz * WW + mx] && segHit(mx, mz, ex, ez, dx, dz, 0, Math.min(nx, nz, limit))) {
             t = segOut[0];
             const hx = ex + dx * t, hz = ez + dz * t;
@@ -1318,7 +1387,7 @@
             const nk = mz * WW + mx;
             // Only columns that can reach a bounded face need the volume tracer.
             // Other columns keep the ordinary span walk.
-            if (wBounded[nk] || wProp[nk] !== null || wVar[nk] === STAIR || wOpen[nk]) { count = 255; break; }
+            if (wBounded[nk] || wProp[nk] !== null || wVar[nk] === STAIR || wVar[nk] === WATER || wOpen[nk]) { count = 255; break; }
             // The cell is entered at `edge`, so its ceiling/floor change belongs *at* this
             // boundary: record it before any segment inside the cell, otherwise the span walk
             // thinks the wall stands under the previous cell's ceiling.

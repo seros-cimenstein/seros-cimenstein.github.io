@@ -7,6 +7,7 @@ const Q = requireQuantum(), { CS } = Q;
 class ImageData { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } }
 
 const Arch = requireArch();
+const Body = require('../../level0/feel/body.js');
 function fixture(seed) {
   const win = { Arch };
   loadRenderer(ROOT, ['window', 'ImageData', 'performance'], [win, ImageData, performance],
@@ -30,6 +31,7 @@ function fixture(seed) {
       const other = L.makeTarget(t.w, t.h);
       L.renderPixels(other, eye, L.R, 0, t.h, 0.5245);
       assert.deepEqual(t.px, other.px, 'column and volume finishes disagree');
+      assert.deepEqual(t.depth, other.depth, 'column and volume depth disagree');
     }
     return t;
   }
@@ -134,7 +136,7 @@ function fixtureShape({ parts, draw }, x, z, strip) {
 function check(index, level) {
   const row = Arch.BIOMES[index], label = `${row.id} level ${level}`;
   let scene = primary, view = findView(scene,index,level);
-  for (const seed of [42,7,1]) {
+  for (const seed of [42,7,1,2,3,99,1234,777]) {
     if (view) break;
     scene = fixture(seed);
     view = findView(scene,index,level);
@@ -176,6 +178,15 @@ function check(index, level) {
     const [sr,sg,sb] = sample(draw(x,z,yaw,0,row.skirt.h/2), 1);
     const [cr,cg,cb] = sample(wing[2]);
     const colors = `${label}: floor ${r},${g},${b}; wall ${a},${c},${d}; skirt ${sr},${sg},${sb}; ceiling ${cr},${cg},${cb}`;
+    if (row.gloss) {
+      // Below a metre from the wall the upright view may contain no floor.
+      const gloss = parts.GLOSS[index], polished = draw(x,z,yaw,0,.3);
+      parts.GLOSS[index] = 0;
+      const matte = draw(x,z,yaw,0,.3);
+      parts.GLOSS[index] = gloss;
+      assert.deepEqual(matte.depth, polished.depth, `mirror changed depth: ${label}`);
+      assert.notDeepEqual(matte.px, polished.px, `missing reflection: ${label}`);
+    }
     if (row.id === 'red-runner') {
       assert(r > 4*g && r > 4*b && a < r/2 && sr > 2*a && sr > sg && sg > sb && cr > cg && cg > cb, colors);
     } else if (row.id === 'blue-passage') {
@@ -189,6 +200,11 @@ function check(index, level) {
       const [wr,wg,wb] = sample(draw(x,z,yaw,0,2.1), 4);
       assert(b > g && g > r && a > 1.5*c && a/c > wr/wg && wb > wr && sb > sr && cb > cr && cb < wb,
         `${colors}; render ${wr},${wg},${wb}`);
+    } else if (row.id === 'pool') {
+      const [tr,tg,tb] = sample(draw(x,z,yaw,0,.8),4);
+      assert(b > g && g > r && c > a && tb > tg && tg > tr && tr < a && sb > sg && sg > sr && cb > cr, colors);
+    } else if (row.id === 'pink-galleries') {
+      assert(r > b && b > g && a > d && d > c && sr > sb && sb > sg && cr > cg && cr < sr, colors);
     } else if (row.id === 'green-concourse') {
       assert(g > b && b > r && c > a && d > a && sg > sr && sg < c && cg < sg, colors);
       // Look down at the stripe boundary. Changing only the axis should turn the bright half a quarter turn.
@@ -214,6 +230,99 @@ function check(index, level) {
 }
 for (let index = 1; index < Arch.BIOMES.length; index++) check(index, 3);
 check(1, 1);
+
+// The basin is one water plane across two depths and the submerged stair
+// treads. The body stands on the mosaic below it, not on the optical plane.
+{
+  const { L, sys, install, draw, parts } = fixture(42);
+  const { WATER, WATER_Y, STAIR } = Arch.level0;
+  const world = Body.world(L, Arch.level0);
+  const depths = new Set();
+  for (const cx of [-1,0]) {
+    const cz = -4, region = sys.prepare(cx,cz,0);
+    sys.measure(region,0);
+    const plan = sys.layout(region);
+    assert.equal(Arch.BIOMES[plan.finC].id, 'pool');
+    L.focus(cx*CS+8,cz*CS+8,1.6);
+    install(cx,cz,plan);
+    let treads = 0;
+    for (let k = 0; k < CS*CS; k++) {
+      if (plan.vari[k] !== WATER && plan.vari[k] !== STAIR) continue;
+      const x = cx*CS + (k % CS) + .5, z = cz*CS + (k >> 4) + .5;
+      const sup = L.supportAt(x,z,0);
+      if (sup.floorY >= WATER_Y) continue;
+      assert.equal(sup.vari, WATER);
+      const hit = L.probeRay(x,1.6,z,0,-1,0);
+      if (hit.hit !== 1) continue; // interior pier
+      assert(Math.abs(1.6 - hit.t - WATER_Y) < 1e-6, `uneven surface at ${x},${z}`);
+      if (plan.vari[k] === STAIR) treads++;
+      else {
+        assert(!plan.flGx[k] && !plan.flGz[k]);
+        depths.add(Math.round(1000*plan.fl[k]));
+      }
+    }
+    assert(treads);
+  }
+  assert.deepEqual(depths, new Set([-525,-700]));
+  const r = world.place({yaw:90},3.5,-55.5,0);
+  const walk = f => world.step(r,{f,s:0},1/60);
+  let eased = false;
+  for (let i = 0; i < 180; i++) {
+    walk(1);
+    if (r.eyeH > 1.39 && r.eyeH < 1.59) eased = true;
+  }
+  assert(eased && r.x > 6 && Math.abs(r.eyeH - 1.38) < 1e-6);
+  assert(Math.abs(r.vx - Body.WALK*.7) < .001 && Math.abs(r.ey-r.eyeH+.525) < .001);
+  assert.equal(L.lampFieldAt(r.x,r.z,r.ey).vari,WATER);
+  const { wLamp, WW, windowState: { wox, woz } } = parts;
+  const lamp = Math.floor(r.z-woz)*WW + Math.floor(r.x-wox) + 4;
+  // Switching only the fixture directly changes its reflection below
+  // the horizon, not the baked light, the water level or the depth buffer.
+  wLamp[lamp] = 1;
+  draw(r.x,r.z,90,0,r.ey); // both paths at water level
+  const lit = draw(r.x,r.z,90,-25,r.ey);
+  wLamp[lamp] = 2;
+  const dead = draw(r.x,r.z,90,-25,r.ey);
+  assert.notDeepEqual(lit.px.subarray(lit.px.length/2),dead.px.subarray(dead.px.length/2));
+  assert.deepEqual(lit.depth,dead.depth);
+  for (let i = 0; i < 200; i++) walk(-1);
+  assert(r.x < 4 && r.eyeH === Body.STAND_EYE && Math.abs(r.ey-r.eyeH) < .01 && !r.air);
+}
+
+// Four risers are exactly at the support query's lower tolerance. A round
+// trip through eye height on a high storey must not select the level below.
+{
+  const { L, sys, install } = fixture(2);
+  const { STOREY_SPAN, STOREY_H, WATER } = Arch.level0;
+  const world = Body.world(L, Arch.level0);
+  for (const [s, cz, x, localZ] of [[-2,10,4.5,2.5],[2,7,3.5,8.5]]) {
+    const cx = s*STOREY_SPAN, z = cz*CS+localZ, y = s*STOREY_H;
+    const region = sys.prepare(cx,cz,0);
+    sys.measure(region,0);
+    L.focus(x,z,y+1.6);
+    install(cx,cz,sys.layout(region));
+    const r = world.place({yaw:0},x,z,y);
+    for (let i = 0; i < 30; i++) world.step(r,{f:0,s:0},1/60);
+    assert(!r.air && Math.abs(r.ey-r.eyeH-y+.7) < 1e-6);
+    assert.equal(L.supportAt(x,z,r.ey-r.eyeH).vari,WATER);
+  }
+}
+
+// A hanging screen isn't a continuation of the panels on its two piers.
+{
+  const { L, sys, install, draw } = fixture(2);
+  const r = sys.prepare(-5,6,0);
+  sys.measure(r,0);
+  const plan = sys.layout(r);
+  const x = -71.5, z = 101.5;
+  L.focus(x,z,1.9);
+  const screen = finW => {
+    install(-5,6,{ ...plan, finW });
+    assert(L.probeRay(x,1.9,z,0,0,1).bottom > 1.2);
+    return sample(draw(x,z,0,0,1.9));
+  };
+  assert.deepEqual(screen(9),screen(8));
+}
 
 // A stair side arrives as a floor transition (hit 5). Use the same measured
 // mezzanine with three finishes, including the side of the second tread.
@@ -257,4 +366,12 @@ function faces(a,b) {
 const ordinary = faces(0,0), eastern = faces(1,0), western = faces(0,2);
 assert.notDeepEqual(eastern[0], ordinary[0]); assert.deepEqual(eastern[1], ordinary[1]);
 assert.deepEqual(western[0], ordinary[0]); assert.notDeepEqual(western[1], ordinary[1]);
-console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, column/volume, depth, neighbour, shift');
+// Look straight into the cap inside the classic owner of the west seam.
+const tip = f => {
+  install(west.cx,west.cz,{ ...w, finW:f });
+  const z = east.cz*CS + 1.5;
+  assert(Math.abs(L.probeRay(x+.15,1.6,z,0,0,-1).t - .5005) < .001);
+  return sample(draw(x+.15,z,180,0));
+};
+assert.notDeepEqual(tip(0),tip(9), 'classic patch on steel wall end');
+console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, gloss, water, wading, column/volume, depth, neighbour, shift');

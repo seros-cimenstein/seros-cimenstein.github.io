@@ -150,9 +150,12 @@
     textures['pale-runner'] = carpet([0.66, 0.64, 0.58], (x, y) =>
       ((x + y) & 7) === 0 || ((x - y) & 7) === 0 ? 0.82 : 0.96 + 0.07 * runner(),
       () => 0.16 * (runner() - 0.5));
-    const plank = rng(0xb10e0007), boards = Array.from({ length: 64 }, () => 0.72 + 0.56 * plank());
-    textures['dark-plank'] = carpet([0.10, 0.085, 0.07], (x, y) => boards[(y >> 3) * 16 + (x >> 1)],
-      x => (x & 7) === 0 ? -0.5 : 0.1 * (plank() - 0.5));
+    const plank = rng(0xb10e0007), boards = Array.from({ length: 16 }, () => 0.80 + 0.40 * plank());
+    const ends = boards.map(() => plank() * 16 | 0);
+    textures['dark-plank'] = carpet([0.15, 0.105, 0.076], (x, y) => {
+      const i = x >> 2, u = (y + ends[i]) & 15;
+      return boards[2*i + (((y + ends[i]) >> 4) & 1)] * (!(x & 3) || !u ? 0.86 : 1);
+    }, (x, y) => !(x & 15) || !((y + ends[x >> 4]*4) & 63) ? -0.6 : 0.035 * (plank() - 0.5));
     const pale = rng(0xb10e0008), plaster = rng(0xb10e0009);
     textures['pale-tile'] = carpet([0.74, 0.73, 0.68], (x, y) =>
       (x & 7) === 0 || (y & 7) === 0 ? 0.78 : 0.97 + 0.04 * pale(),
@@ -182,13 +185,27 @@
       ((y & 15) < 8 ? 1.22 : 0.9) + 0.06 * stripe(), () => 0.12 * (stripe() - 0.5));
     textures['open-roof'] = makeTexture(32, [0.07, 0.07, 0.075], (x, y) => {
       if (y >= 20 && y <= 22) return [2.2, 4.3, 1.6][y - 20];
-      if (y === 23) return 0.45;
-      return (x & 15) < 2 ? 2.2 : 0.98 + 0.04 * roof();
+      if (y === 23 || y === 24) return 0.14;
+      const u = x & 15;
+      if (u < 2) return u ? 1.6 : 2.5;
+      return u < 4 ? 0.12 : 0.52 + 0.04 * roof();
+    });
+
+    const mosaic = rng(0xb10e0011), glaze = rng(0xb10e0012), paint = rng(0xb10e0013), stone = rng(0xb10e0014);
+    const squares = Array.from({ length: 8 * 8 }, () => glaze() < 0.15 ? 1.55 : 0.82 + 0.24 * glaze());
+    textures.mosaic = carpet([0.45, 0.70, 0.82], () => mosaic() < 0.18 ? 1.35 : 0.95 + 0.08 * mosaic(),
+      (x, y) => !(x & 3) || !(y & 3) ? -0.24 : 0.08);
+    textures['mosaic-wall'] = makeTexture(64, [0.45, 0.70, 0.82], (x, y) =>
+      !(x & 7) || !(y & 7) ? 0.54 : squares[(y >> 3) * 8 + (x >> 3)]);
+    textures['gallery-white'] = makeTexture(64, [0.93, 0.92, 0.92], () => 0.97 + 0.03 * paint());
+    textures.terrazzo = carpet([0.80, 0.78, 0.76], () => 0.95 + 0.05 * stone(), () => {
+      const p = stone();
+      return p < 0.05 ? 0.25 : p < 0.10 ? -0.2 : 0;
     });
 
     // Fine joints disappear between pixel centres at walking distance.
     // Average them into successively smaller repeats before sampling.
-    for (const name of ['black-panel', 'navy-panel', 'steel-panel', 'cream-tile', 'brick']) {
+    for (const name of ['black-panel', 'navy-panel', 'steel-panel', 'cream-tile', 'brick', 'mosaic-wall']) {
       const wall = textures[name];
       wall.mips = [wall.tex];
       for (let n = wall.size >> 1; n; n >>= 1) {

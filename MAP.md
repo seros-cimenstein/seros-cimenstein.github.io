@@ -98,8 +98,8 @@ Run from the repo root. Browser commands expect a local server on port 8417 and 
 | `node tools/level0/quantum-integration.js` | Plan-to-renderer agreement, protected tour, visibility and cost. |
 | `node tools/level0/quantum-eviction.js` | The live-region cap; a room evicted from the model comes back with the same geometry on return. |
 | `node tools/level0/map-check.js` | Eight deep-map gates for rooms, circulation, light and continuity. |
-| `node tools/level0/biome-check.js` | Territory coverage, v6 replay and fitted plans walked with the roam body. |
-| `node tools/level0/biome-material-check.js` | Finish planes, facing walls, unchanged depth buffers and floor acoustics. |
+| `node tools/level0/biome-check.js` | Territory coverage, v9 replay and fitted plans walked with the roam body. |
+| `node tools/level0/biome-material-check.js` | Finishes, acoustics, reflections, water level and wading. |
 | `node tools/level0/boxiness.js` | Axis alignment, face budgets, sealed plans and traps. |
 | `node tools/level0/surface-check.js` | Synthetic fixture for render-path agreement at floor and ceiling changes and wall faces. |
 | `node tools/level0/ceiling-check.js` | Render paths match an independent ceiling march; column events are preallocated. |

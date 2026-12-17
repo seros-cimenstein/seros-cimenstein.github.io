@@ -215,7 +215,7 @@
         held.delete('Space');
         Gait.reset(gait);
         r.vx = r.vz = r.vy = 0; r.intro = null; r.climb = false;
-        if (on) { r.crouch = 0; r.eyeH = Body.STAND_EYE; r.air = false; }
+        if (on) { r.crouch = r.wade = 0; r.eyeH = Body.STAND_EYE; r.air = false; }
         else {
           // Out of any wall it ended inside, then gravity finds the floor below.
           const feet = r.ey - r.eyeH, p = body.resolveCircle(r.x, r.z, feet);
@@ -247,7 +247,7 @@
       if (state.noclip) return held.size > 0 || stick.f !== 0 || stick.s !== 0 || !!r.intro;
       return held.size > (c ? 1 : 0) || stick.f !== 0 || stick.s !== 0 || jumpQueued || !!r.intro ||
         Math.abs(r.vx) + Math.abs(r.vz) > 0.02 ||
-        r.vy !== 0 || r.air || !Gait.settled(gait) ||
+        r.vy !== 0 || r.air || r.wade > 0 && r.wade < 1 || !Gait.settled(gait) ||
         (c ? r.crouch < 1 : r.crouch > 0 && body.headroomOK(r.x, r.z, r.ey - r.eyeH));
     }
 

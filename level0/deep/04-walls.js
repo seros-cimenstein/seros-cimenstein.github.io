@@ -154,7 +154,7 @@
       };
       for (const p of walls) place(p, true);
       for (const p of boundedList) { countFaces(budget, p, 1); countCaps(budget, p, 1); }
-      const wanted = !!(allowWing && row && row.fitted && wing && skeleton === 'open-floor');
+      const wanted = !!(allowWing && row && row.fitted && r.biome.core && wing && skeleton === 'open-floor');
       const candidate = wanted && !R.connector && !clear.some(Boolean) ? r.biome : null;
       const biome = buildSkeleton(skeleton, {
         r, k, rand, storeyRand, twinSeed, shift, recallTier, recallLoss: r.recallLoss,

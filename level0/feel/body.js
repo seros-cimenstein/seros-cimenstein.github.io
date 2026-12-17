@@ -23,6 +23,8 @@
 
   function world(L, Storeys) {
     const CHUTE = Storeys ? Storeys.CHUTE : 8;
+    const WATER = Storeys?.WATER ?? 12;
+    const eyeHeight = (c, w) => STAND_EYE + (CROUCH_EYE - STAND_EYE) * c - 0.22 * w * w * (3 - 2 * w);
     const bodyH = (r) => STAND_H + (CROUCH_H - STAND_H) * (r.crouch || 0);
     const feetOf = (r) => r.ey - r.eyeH;
 
@@ -112,8 +114,9 @@
     function place(r, x, z, y) {
       const p = resolveCircle(x, z, y);
       const sup = L.supportAt(p[0], p[1], y);
+      const wade = sup.vari === WATER ? 1 : 0, eyeH = eyeHeight(0, wade);
       Object.assign(r, {
-        x: p[0], z: p[1], ey: sup.floorY + STAND_EYE, eyeH: STAND_EYE, crouch: 0, air: false,
+        x: p[0], z: p[1], ey: sup.floorY + eyeH, eyeH, wade, crouch: 0, air: false,
         vx: 0, vz: 0, vy: 0, climb: false, segOverlap: 0,
       });
       return r;
@@ -130,7 +133,11 @@
       const len = Math.hypot(i.f, i.s), n = len > 1 ? 1 / len : 1;
       // Crouched feet walk slowly; a tuck in the air keeps the jump's speed.
       const crouched = r.crouch > 0.5 && !r.air;
-      const speed = (crouched ? CROUCH_SPEED : i.fast ? RUN : WALK) * n;
+      let feet = feetOf(r);
+      const x0 = r.x, z0 = r.z;
+      const sup0 = L.supportAt(x0, z0, feet);
+      const wet = !r.air && sup0.vari === WATER;
+      const speed = (crouched ? CROUCH_SPEED : i.fast ? RUN : WALK) * n * (wet ? 0.7 : 1);
       const yr = r.yaw * DEG, sy = Math.sin(yr), cy = Math.cos(yr);
       // Forward is (sin yaw, cos yaw); right is (cos yaw, −sin yaw), the camera's x axis.
       const tx = (sy * i.f + cy * i.s) * speed, tz = (cy * i.f - sy * i.s) * speed;
@@ -142,14 +149,17 @@
 
       // Crouch: on the floor the eye sinks over the planted feet; in the air the legs tuck up
       // under the eye. Standing back up needs the headroom for it. A chute is ridden crouched.
-      let feet = feetOf(r);
-      const x0 = r.x, z0 = r.z;
-      const sup0 = L.supportAt(x0, z0, feet);
+      // Ease the gaze, never the collision hull or the feet, over a quarter second.
+      if (wet || r.wade) {
+        r.wade = clamp((r.wade || 0) + (wet ? 4 : -4) * dt, 0, 1);
+        r.eyeH = eyeHeight(r.crouch, r.wade);
+        r.ey = feet + r.eyeH;
+      }
       const want = i.crouch || (!r.air && sup0.vari === CHUTE) ? 1
         : (r.crouch > 0 && !headroomOK(r.x, r.z, feet, STAND_H) ? r.crouch : 0);
       if (want !== r.crouch) {
         const c = clamp(r.crouch + Math.sign(want - r.crouch) * dt * 6, Math.min(r.crouch, want), Math.max(r.crouch, want));
-        const eyeH = STAND_EYE + (CROUCH_EYE - STAND_EYE) * c;
+        const eyeH = eyeHeight(c, r.wade || 0);
         if (r.air) {
           // A tucked body untucking in the air must not put its feet through the floor.
           if (r.ey - eyeH >= sup0.floorY) { r.crouch = c; r.eyeH = eyeH; }
