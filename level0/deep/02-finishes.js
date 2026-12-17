@@ -14,7 +14,7 @@
     }
 
     const { CS, NC, winnerAt } = S;
-    const { physCx, storeyOf, depthAt, connectorAt, STOREY_SPAN } = S.Arch.level0;
+    const { physCx, storeyOf, depthAt, connectorAt, STOREY_SPAN, STAIR } = S.Arch.level0;
     const NO_FINISH = Object.freeze({ finF: new Uint8Array(NC), finW: 0, finC: 0 });
     const code = (index, axis) => index | (S.Arch.BIOMES[index].floorAxis && axis === 'z' ? 0x80 : 0);
 
@@ -48,11 +48,30 @@
         for (let i = z0 * CS + x0, end = i + 4 * CS; i < end; i += CS) finF.fill(f, i, i + 4);
       }
       // Don't cut a 4 m carpet joint through the stairs or their landing.
-      if (hall && finC) for (const { i } of c.cells) finF[i] = code(finC, room.axis);
+      if (c && finC) {
+        const floor = code(finC, room.axis);
+        for (const { i } of c.cells) {
+          // Outside an open hall, role 4 marks the flight and its landings.
+          if (hall || ((c.kind === 'stairs' || c.kind === 'overlook') && c.role[i] === 4)) finF[i] = floor;
+        }
+      }
       return { finF, finW, finC };
     }
 
-    Object.assign(S, { finishOf, finishPlanes, NO_FINISH });
+    // Single-storey stairs are placed later, with the relief. Keep the
+    // room's finish through the last tread and any raised landing, but
+    // leave the flat deck beyond it and the shared region plane alone.
+    function stairFloor(r, relief) {
+      const { finF, finC } = r.fin;
+      if (!finC || relief.connector || !relief.vari.includes(STAIR)) return finF;
+      const floor = code(finC, r.biome.axis), result = finF.slice();
+      for (let i = 0; i < NC; i++) {
+        if (relief.vari[i] === STAIR || relief.fl[i] > 0) result[i] = floor;
+      }
+      return result;
+    }
+
+    Object.assign(S, { finishOf, finishPlanes, stairFloor, NO_FINISH });
     return function link() {};
   }
   if (typeof module === 'object' && module.exports) module.exports = install;

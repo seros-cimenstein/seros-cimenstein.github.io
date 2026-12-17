@@ -3,7 +3,7 @@
  * repair are called from here), the face counter and budget (countFaces, withinFaceBudget)
  * and the rect helper.
  * Needs: 01-contract (CS, NC, WALL_T, SEAM_T, FACE_SLOTS, unit); 02-finishes
- * (finishOf); 05-skeleton (buildSkeleton); 06-relief (reliefOf); 07-faces-lights (makeFaces,
+ * (finishOf, stairFloor); 05-skeleton (buildSkeleton); 06-relief (reliefOf); 07-faces-lights (makeFaces,
  * planLights); 08-reach (extractRooms, repairReachability); Arch (rng, hash, level0.bayOf,
  * level0.bayLines).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
@@ -13,7 +13,7 @@
   function install(S) {
     const Arch = S.Arch;
     const { rng, hash } = Arch;
-    const { CS, NC, WALL_T, SEAM_T, FACE_SLOTS, unit, snap, finishOf } = S;
+    const { CS, NC, WALL_T, SEAM_T, FACE_SLOTS, unit, snap, finishOf, stairFloor } = S;
     let buildSkeleton, reliefOf, makeFaces, planLights, extractRooms, repairReachability;
 
     const SE = 0.0015;                // the owned seam face is just inside the DDA interval
@@ -207,7 +207,7 @@
       // Recall loss dims a module; a connector keeps its storeys' light the same on both sides.
       const twin = !!R.connector;
       return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, open, tint, lamp, relief: kinds,
-        wanted, finF: r.fin.finF, finW: r.fin.finW, finC: r.fin.finC,
+        wanted, finF: stairFloor(r, R), finW: r.fin.finW, finC: r.fin.finC,
         // The survey path describes a complete assembly, never a repaired fragment.
         rejection, biome: biome && !rejection && !walk.repairs && !walk.pockets ? biome : null,
         vari: R.vari, conn: R.conn, voidCells: R.void, props: R.props, connector: R.connector ? R.connector.kind : null,

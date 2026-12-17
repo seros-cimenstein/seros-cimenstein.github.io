@@ -8,12 +8,12 @@ const { checkReachability, index } = require('./reachability.js');
 const Arch = requireArch(), Q = requireQuantum(), { CS } = Q;
 const { STAND_EYE } = Body;
 const current = Q.create({ seed: 20261109 }).serialize();
-assert.equal(current.v, 10);
-assert.equal(current.generatorRevision, 10);
-for (const revision of [null, undefined, 2, 3, 4, 5, 6, 7, 8, 9, '10', 11]) {
+assert.equal(current.v, 11);
+assert.equal(current.generatorRevision, 11);
+for (const revision of [null, undefined, 2, 3, 4, 5, 6, 7, 8, 9, 10, '11', 12]) {
   assert.throws(() => Q.restore({ ...current, generatorRevision: revision }), /unsupported snapshot/);
 }
-for (const v of [1, 2, 3, 4, 5, 6, 7, 8, 9, '10', 11]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
+for (const v of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, '11', 12]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
 
 function territories() {
   const { depthAt, STOREY_SPAN } = Arch.level0;

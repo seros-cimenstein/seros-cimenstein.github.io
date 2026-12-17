@@ -253,6 +253,14 @@ for (const [seed,x,z,id] of [[777,0,10,'pink-galleries'], [3,-6,-4,'pink-galleri
   }
 }
 
+// Standalone flights and the overlook have landings outside the open halls.
+for (const [x,z,kind] of [[-3,13,'stairs'],[-7,2,'overlook']]) {
+  const c = Arch.level0.connectorAt(x,z,1), r = Q.create({ seed: 1 }).prepare(x,z,0);
+  assert.equal(c.kind,kind);
+  assert(r.fin.finC && c.cells.some(cell => cell.vari === Arch.level0.STAIR));
+  for (const { i } of c.cells) if (c.role[i] === 4) assert.equal(r.fin.finF[i] & 127,r.fin.finC);
+}
+
 // The basin is one water plane across two depths and the submerged stair
 // treads. The body stands on the mosaic below it, not on the optical plane.
 {
@@ -379,6 +387,49 @@ for (const [seed,x,z,id] of [[777,0,10,'pink-galleries'], [3,-6,-4,'pink-galleri
   assert(br/bg > 1.5 * wr/wg, 'school stair dado does not end at 1.9 m');
 }
 
+// Relief stays two cells inside the chunk. Put a single sunken tread
+// at a real hard opening to test face ownership independently of the
+// generator's stair stamp, with both a classic and a different-family deck.
+{
+  const { L, sys, install, draw } = fixture(42);
+  function plan(cx,cz) {
+    const r = sys.prepare(cx,cz,0);
+    sys.measure(r,0);
+    return sys.layout(r);
+  }
+  for (const [cx,cz,side,k,dx,dz,yaw,deck] of [
+    [2,-3,'E',6*CS+15,1,0,90,0],      // pool into classic
+    [8,-3,'N',9,0,-1,180,4],           // approach hall into red runner
+  ]) {
+    const low = plan(cx,cz), high = plan(cx+dx,cz+dz);
+    assert(sys.prepare(cx,cz,0).biome.hard & (side === 'E' ? 2 : 4));
+    // Both generated pits cross a floor joint within the flight.
+    assert(low.vari.includes(Arch.level0.STAIR));
+    for (let i = 0; i < CS*CS; i++) {
+      if (low.vari[i] === Arch.level0.STAIR) assert.equal(low.finF[i] & 127,low.finC);
+    }
+    const j = k - (dx + dz*CS)*(CS-1);
+    assert(low.seam[side][dx ? k >> 4 : k % CS]);
+    assert.equal(high.finF[j] & 127,deck);
+    const x = cx*CS + k%CS + .5, z = cz*CS + (k >> 4) + .5;
+    L.focus(x,z,1.6);
+    install(cx+dx,cz+dz,high);
+    const fl = low.fl.slice(), vari = low.vari.slice();
+    fl[k] = -Arch.level0.STAIR_RISE;
+    vari[k] = Arch.level0.STAIR;
+    const face = finish => {
+      const finF = low.finF.slice();
+      finF[k] = finish;
+      install(cx,cz,{ ...low, fl, vari, finF });
+      assert.equal(L.probeRay(x,-.09,z,dx,0,dz).hit,5);
+      return sample(draw(x,z,yaw,0,-.09),1);
+    };
+    const own = face(low.finF[k]), carpet = face(0);
+    assert.notDeepEqual(own,carpet,'riser ignored the sunken floor');
+    if (!deck) assert(own[2] > own[0] && carpet[0] > carpet[2],'pool riser is not mosaic');
+  }
+}
+
 // The solid tour guard uses a one-cell jamb, not a thin seam cap.
 {
   const { L, sys, install, draw } = fixture(42);
@@ -386,6 +437,14 @@ for (const [seed,x,z,id] of [[777,0,10,'pink-galleries'], [3,-6,-4,'pink-galleri
   sys.measure(r,0);
   const plan = sys.layout(r);
   L.focus(40,-40,1.6);
+  // The real pool-4 stairs cross a 4 m floor joint before the classic
+  // deck. The top riser is at z=-35 and the tread just below it is tiled.
+  assert.equal(Arch.BIOMES[plan.finC].id,'pool');
+  assert.equal(plan.finF[13*CS+4],0,'mosaic leaked onto the deck');
+  install(2,-3,plan);
+  assert.equal(L.probeRay(36.5,-.09,-35.5,0,0,1).hit,5);
+  const riser = sample(draw(36.5,-35.5,0,0,-.09),1);
+  assert(riser[2] > riser[0],'classic carpet on the top basin riser');
   const side = finW => {
     install(2,-3,{ ...plan, finW });
     assert.equal(L.probeRay(35.5,1.6,-31.25,-1,0,0).t,.5);
@@ -424,4 +483,4 @@ const tip = f => {
   return sample(draw(x+.15,z,180,0));
 };
 assert.notDeepEqual(tip(0),tip(9), 'classic patch on steel wall end');
-console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, gloss, atria, waterline, refraction, wading, column/volume, depth, neighbour, shift');
+console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, gloss, atria, waterline, refraction, wading, risers, column/volume, depth, neighbour, shift');

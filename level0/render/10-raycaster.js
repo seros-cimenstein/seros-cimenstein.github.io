@@ -671,11 +671,14 @@
       const f = hit === 3 || hit === 5 ? wallFinish(hx, hz, side, dx, dz) : 0;
       let edge = (hit === 4 || hit === 5) && span <= 0.35;
       let riser = CARPET;
-      if (edge && hit === 5 && wHasTint) {
-        const k = Math.floor(hz + (side ? Math.sign(dz)*0.01 : 0)) * WW +
-          Math.floor(hx + (side ? 0 : Math.sign(dx)*0.01));
-        if (f && activeLayer.vari[k] === STAIR && (side ? activeLayer.flGx[k] : activeLayer.flGz[k])) edge = false;
-        riser = FLOORS[activeLayer.finF[k] & 127];
+      if (edge && hit === 5 && (wHasTint || windowState.hasStack)) {
+        // A visible rise faces the lower cell. Only the stair-side test
+        // needs the higher cell; its floor may be a different finish.
+        const ox = side ? 0 : Math.sign(dx)*0.01, oz = side ? Math.sign(dz)*0.01 : 0;
+        const high = Math.floor(hz + oz)*WW + Math.floor(hx + ox);
+        const low = Math.floor(hz - oz)*WW + Math.floor(hx - ox);
+        if (f && activeLayer.vari[high] === STAIR && (side ? activeLayer.flGx[high] : activeLayer.flGz[high])) edge = false;
+        riser = FLOORS[activeLayer.finF[low] & 127];
       }
       const tex = edge ? (hit === 5 ? riser : CEILING) : yy >= SKIRT_H[f] && yy < DADO_H[f] ? DADOS[f] : WALLS[f];
       const idx = ((((top - y) * 128) | 0) & tex.mask) * tex.size + (uIdx & tex.mask);
@@ -1098,7 +1101,7 @@
 
     // A stair cell's floor: its plane taken in whole risers. Where a ray crosses a cell line at
     // plane value P, the plane rising by Pd per unit t along the ray, the tread just past the line
-    // and the one just before it (a riser standing on the line belongs to the side it rises to).
+    // and the one just before it. The height changes here; shadeFace uses the lower finish.
     const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
     const treadAfter = (P, Pd) => STAIR_RISE * (Pd < 0 ? Math.ceil(P / STAIR_RISE - 1e-6) - 1 : Math.floor(P / STAIR_RISE + 1e-6));
     const treadBefore = (P, Pd) => STAIR_RISE * (Pd > 0 ? Math.ceil(P / STAIR_RISE - 1e-6) - 1 : Math.floor(P / STAIR_RISE + 1e-6));
