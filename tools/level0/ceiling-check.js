@@ -65,7 +65,7 @@ function loadRenderer(root) {
   const window = {};
   const arch = requireArch(root);
   if (arch) window.Arch = arch;
-  compileRenderer(root, ['window', 'ImageData', 'performance', '__ceilingCapture'], [window, ImageData, performance, capture], undefined, instrument);
+  compileRenderer(root, ['window', 'ImageData', 'performance', '__ceilingCapture'], [window, ImageData, performance, capture], instrument);
   if (!instrumented.length) throw new Error('No shade/shadeFace function entry found');
   const L = window.Level0;
   for (const method of ['chunkInfo', 'focus', 'makeTarget', 'render', 'renderPixels', 'setRotation']) {

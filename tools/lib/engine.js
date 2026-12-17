@@ -23,37 +23,27 @@ function engineList(root = ROOT) {
     'shared/ragdoll.js',
     'level0/feel/body.js',
     ...parts(root, 'level0/app'),
-    'page/app.js',
   ];
 }
 
 function rendererFiles(root = ROOT) {
-  return fs.existsSync(path.join(root, 'level0/render/parts.json'))
-    ? parts(root, 'level0/render').map((file) => path.resolve(root, file))
-    : [path.resolve(root, 'render.js')];
+  return parts(root, 'level0/render').map((file) => path.resolve(root, file));
 }
 
 // The ceiling fixture instruments source in memory; goldens hash it as it is loaded.
-function loadRenderer(root, params, args, filenameHint, sourceOf = (src) => src) {
-  const files = rendererFiles(root);
-  for (const file of files) {
-    const filename = files.length === 1 && filenameHint ? filenameHint : file;
+function loadRenderer(root, params, args, sourceOf = (src) => src) {
+  for (const file of rendererFiles(root)) {
     const src = sourceOf(fs.readFileSync(file, 'utf8'), file);
-    vm.compileFunction(src, params, { filename })(...args);
+    vm.compileFunction(src, params, { filename: file })(...args);
   }
 }
 
 function requireQuantum(root = ROOT) {
-  const file = path.resolve(root, 'level0/deep/quantum.js');
-  return require(fs.existsSync(file) ? file : path.resolve(root, 'quantum.js'));
+  return require(path.resolve(root, 'level0/deep/quantum.js'));
 }
 
 function requireArch(root = ROOT) {
-  const file = path.resolve(root, 'shared/arch.js');
-  if (fs.existsSync(file)) return require(file);
-  const legacy = path.resolve(root, 'arch.js');
-  if (fs.existsSync(legacy)) return require(legacy);
-  // Historical renderers from before Arch do not need it.
+  return require(path.resolve(root, 'shared/arch.js'));
 }
 
 module.exports = { ROOT, engineList, rendererFiles, loadRenderer, requireQuantum, requireArch };

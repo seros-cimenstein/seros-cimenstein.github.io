@@ -124,18 +124,14 @@ async def reduced(browser, url):
     await ctx.close()
 
 
-async def offline(browser, url):
+async def checkpoint(browser, url):
+    """The roam checkpoint in IndexedDB: saved, restored on reload, and safe when it cannot be."""
     ctx = await browser.new_context(viewport=DESKTOP)
     page = await ctx.new_page()
-    await page.goto(url, wait_until='load')
-    await page.evaluate('navigator.serviceWorker.ready.then(() => true)')
-    log = watch(page, urllib.parse.urlsplit(url).scheme + '://' + urllib.parse.urlsplit(url).netloc)
     await page.goto(urllib.parse.urljoin(url, '?bench'))
     await page.wait_for_function('window.__l0 && __l0.settled()')
-    await page.wait_for_function('''async () => {
-      const files = performance.getEntriesByType('resource').filter(e=>/\\/(level0|shared)\\/.*\\.js/.test(e.name));
-      return files.length > 10 && (await Promise.all(files.map(e=>caches.match(e.name)))).every(Boolean);
-    }''')
+    check(await page.evaluate("navigator.serviceWorker.getRegistrations().then(r => r.length)") == 0,
+          'a service worker is registered')
     async def walk():
         await page.locator('[data-roam]:visible').first.click()
         await page.keyboard.down('w')
@@ -146,26 +142,17 @@ async def offline(browser, url):
     check(await page.evaluate('__l0.checkpoint()') == 'fresh', 'expected fresh origin')
     before = await walk()
     check(await page.evaluate('__l0.checkpoint()') == 'saved', 'grounded checkpoint missing')
-    keys = await page.evaluate('caches.keys()')
-    check(keys == ['seref-portfolio-v83'], f'sw: cache keys {keys}')
-    await ctx.set_offline(True)
-    try:
-        await page.reload(wait_until='load')
-        check(await page.locator('#name').is_visible(), 'sw offline: #name not visible')
-        await page.wait_for_function('window.__l0 && __l0.settled()')
-        check(await page.evaluate('__l0.checkpoint()') == 'restored', 'offline restore failed')
-        await page.locator('[data-roam]:visible').first.click()
-        at = await page.evaluate('__l0.roam()')
-        check(math.dist([at['x'], at['z']], [before['x'], before['z']]) < .05, 'offline pose differs')
-        await page.keyboard.down('s')
-        await page.wait_for_timeout(900)
-        await page.keyboard.up('s')
-        end = await page.evaluate('__l0.roam()')
-        check(math.dist([at['x'], at['z']], [end['x'], end['z']]) > .2, 'offline movement blocked')
-        check(not log['foreign']() and not any('/vibe/' in u for u in log['urls']), 'unexpected offline assets')
-    except Exception as e:
-        check(False, f'sw offline reload failed: {e}')
-    await ctx.set_offline(False)
+    await page.reload(wait_until='load')
+    await page.wait_for_function('window.__l0 && __l0.settled()')
+    check(await page.evaluate('__l0.checkpoint()') == 'restored', 'restore failed')
+    await page.locator('[data-roam]:visible').first.click()
+    at = await page.evaluate('__l0.roam()')
+    check(math.dist([at['x'], at['z']], [before['x'], before['z']]) < .05, 'restored pose differs')
+    await page.keyboard.down('s')
+    await page.wait_for_timeout(900)
+    await page.keyboard.up('s')
+    end = await page.evaluate('__l0.roam()')
+    check(math.dist([at['x'], at['z']], [end['x'], end['z']]) > .2, 'movement blocked after restore')
     # Simulate a refused write. Reload must still read the last complete record.
     await page.evaluate("""() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full','QuotaExceededError'); }; }""")
     await page.keyboard.press('Escape')
@@ -190,8 +177,6 @@ async def offline(browser, url):
     await page.reload()
     await page.wait_for_function('window.__l0 && __l0.settled()')
     check(await page.evaluate('__l0.checkpoint()') == 'invalid', 'indexedDB denial did not fall back')
-    res = await page.goto(urllib.parse.urljoin(url, 'no-such-page.html'))
-    check(res is not None and res.status == 404, f'sw: missing page status {res and res.status}')
     await ctx.close()
 
 
@@ -260,7 +245,7 @@ async def touch_stick(browser, url):
     ctx = await browser.new_context(viewport=PHONE, is_mobile=True, has_touch=True, service_workers='block')
     page = await ctx.new_page()
     await page.goto(url + '?bench')
-    await page.wait_for_function('window.__l0')
+    await page.wait_for_function('window.__l0 && __l0.settled()')
     await page.evaluate('__l0.roamTo(6, 6, 0, 0, 0)')
     stick = page.locator('.stick')
     await stick.wait_for(state='visible')
@@ -314,7 +299,7 @@ async def main():
             await bench(browser, url, origin)
             await broken_engine(browser, url)
             await reduced(browser, url)
-            await offline(browser, url)
+            await checkpoint(browser, url)
             await entry(browser, url)
             await touch_stick(browser, url)
             await roam_body(browser, url, origin)

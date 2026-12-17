@@ -2,10 +2,10 @@
 """Browser bench for the Level 0 portfolio: A/B frame rate, idle, first still, rebuild and
 transfer, under recorded machine conditions.
 
-Python Playwright 1.58 drives /usr/bin/chromium headless (docs/ENGINEERING.md D-01; the
+Python Playwright 1.58 drives /usr/bin/chromium headless (docs/ENGINEERING.md, Bench tooling; the
 bundled ms-playwright builds do not launch here). It ports the instrumentation of
-tools/plan/loop-scout-bench.mjs so its numbers are comparable in kind. tools/ is neither
-linked from the site nor precached by sw.js.
+an earlier scout bench so its numbers are comparable in kind. tools/ is not linked from
+the site.
 
 Usage (repo root; the servers are plain `python3 -m http.server`):
   # deep poses and tour poses for the deep scenarios and the golden tests
@@ -19,10 +19,10 @@ Usage (repo root; the servers are plain `python3 -m http.server`):
   # one side, a subset, a kill switch (D-16: becomes ?bench&off=heights)
   python3 tools/page/bench.py --cand http://127.0.0.1:8417/ --devices desktop --rates 6 --kinds walk --off heights
 
-Scenarios (--kinds), each in a fresh incognito context with the service worker bypassed,
+Scenarios (--kinds), each in a fresh incognito context,
 loaded and settled at 1x before the CPU throttle (--rates) is switched on:
   walk     scrollTo(2600 scaled by scroll range against the desktop range), wait for the
-           still, then scrollBy(0, 14) every 16 ms for 3 s (README "Measured", perf-QA).
+           still, then scrollBy(0, 14) every 16 ms for 3 s (docs/ENGINEERING.md, Bench gates).
   holdW    press the visible [data-roam] button by coordinates (desktop .roam-btn, phone
            .dock-roam), then hold W for 3 s on the keyboard (as the scout did, phone too).
   deep3    __l0.roamTo to the d = 3 deep pose of tools/level0/poses.json, hold W 3 s.   (?bench)
@@ -91,7 +91,7 @@ KINDS = ['walk', 'holdW', 'deep3', 'deep6', 'pitched', 'seed']
 HOOK_KINDS = {'deep3', 'deep6', 'pitched'}
 HOLD_KINDS = {'holdW', 'deep3', 'deep6', 'pitched'}
 DEEP_KIND = {'deep3': (3, 0), 'deep6': (6, 0), 'pitched': (6, -30)}   # depth, pitch
-WALK_Y = 2600                  # desktop scroll target before the walk (README:177, v15)
+WALK_Y = 2600                  # desktop scroll target before the walk
 QUIET_MS = 1000
 MOTION_S = 3.0
 DEFAULT_SEED = 20261109        # render.js:67 `let SEED = 20261109`
@@ -179,7 +179,6 @@ LOAD_JS = """() => { const B = window.__bench, s = document.getElementById('scen
     statusHiddenNow: st ? st.hidden : null, stillCanvas: s ? [s.width, s.height] : null, stillsAtLoad: B.still.length,
     rootClass: document.documentElement.className, scrollRange: document.documentElement.scrollHeight - innerHeight,
     longTasksAtLoad: B.longtasks.map((x) => Math.round(x[1])), longtaskError: B.longtaskError || null,
-    sw: !!navigator.serviceWorker && !!navigator.serviceWorker.controller,
     hook: typeof window.__l0, seed: window.Level0 && window.Level0.seed ? window.Level0.seed() : null }; }"""
 
 ARM_JS = """() => { const B = window.__bench, root = document.documentElement;
@@ -316,35 +315,24 @@ def has_hook(url):
 
 
 def xfer(url):
-    """Raw and gzip (level 9, mtime 0) bytes of every PRECACHE entry of the side's sw.js."""
-    sw_url = urllib.parse.urljoin(url, 'sw.js')
-    sw = fetch(sw_url)
-    m = re.search(rb'PRECACHE\s*=\s*\[(.*?)\]', sw, re.S)
+    """Raw and gzip (level 9, mtime 0) bytes of what a first visit loads: index.html, its
+    stylesheet and every engine script of its inline list. None for a side without that list."""
+    html = fetch(urllib.parse.urljoin(url, 'index.html'))
+    m = re.search(rb'(\[[^\[\]]*\])\s*\.forEach\(function\s*\(f\)', html)
     if not m:
-        raise SystemExit(f'bench: no PRECACHE list in {sw_url}')
-    entries = [a.decode() or b.decode() for a, b in re.findall(rb"'([^']*)'|\"([^\"]*)\"", m.group(1))]
+        return None
+    entries = ['index.html', 'page/styles.css'] + [a.decode() for a in re.findall(rb"'([^']*)'", m.group(1))]
     gz = lambda b: len(gzip.compress(b, compresslevel=9, mtime=0))
-    files, seen = [], {}
+    files = []
     for e in entries:
-        u = urllib.parse.urljoin(sw_url, e)
-        path = urllib.parse.urlparse(u).path
-        key = path + 'index.html' if path.endswith('/') else path   # './' is index.html
-        body = fetch(u)
-        files.append({'entry': e, 'raw': len(body), 'gzip': gz(body), 'sha256': hashlib.sha256(body).hexdigest()[:16], 'same': key in seen})
-        seen.setdefault(key, files[-1])
-    uniq = list(seen.values())
-    js = [f for f in uniq if f['entry'].endswith('.js')]
-    out = {
-        'entries': len(entries), 'uniqueFiles': len(uniq),
-        'uniqueRaw': sum(f['raw'] for f in uniq), 'uniqueGzip': sum(f['gzip'] for f in uniq),
-        'installFetchRaw': sum(f['raw'] for f in files),
-        'swRaw': len(sw), 'swGzip': gz(sw),
-        'jsGzip': sum(f['gzip'] for f in js), 'jsRaw': sum(f['raw'] for f in js), 'jsFiles': [f['entry'] for f in js],
+        body = html if e == 'index.html' else fetch(urllib.parse.urljoin(url, e))
+        files.append({'entry': e, 'raw': len(body), 'gzip': gz(body), 'sha256': hashlib.sha256(body).hexdigest()[:16]})
+    js = [f for f in files if f['entry'].endswith('.js')]
+    return {
         'files': files,
+        'totalRaw': sum(f['raw'] for f in files), 'totalGzip': sum(f['gzip'] for f in files),
+        'jsGzip': sum(f['gzip'] for f in js), 'jsRaw': sum(f['raw'] for f in js), 'jsFiles': [f['entry'] for f in js],
     }
-    out['totalRaw'] = out['uniqueRaw'] + out['swRaw']
-    out['totalGzip'] = out['uniqueGzip'] + out['swGzip']
-    return out
 
 
 def load_poses():
@@ -872,9 +860,9 @@ def gates(scen, runs, xf, aa):
             row('STILL1', dev, 'median first still ms', fa, fb, f'<= {1.2 * fa:.0f}', fb <= 1.2 * fa)
     if xf.get('base') and xf.get('cand'):
         a, b = xf['base'], xf['cand']
-        row('XFER', 'precache', 'unique raw + sw.js bytes', a['totalRaw'], b['totalRaw'], f'<= {a["totalRaw"] + 45 * KB}',
+        row('XFER', 'first visit', 'raw bytes', a['totalRaw'], b['totalRaw'], f'<= {a["totalRaw"] + 45 * KB}',
             b['totalRaw'] <= a['totalRaw'] + 45 * KB)
-        row('XFER', 'precache', 'JS gzip bytes', a['jsGzip'], b['jsGzip'], f'<= {a["jsGzip"] + 15 * KB}', b['jsGzip'] <= a['jsGzip'] + 15 * KB)
+        row('XFER', 'first visit', 'JS gzip bytes', a['jsGzip'], b['jsGzip'], f'<= {a["jsGzip"] + 15 * KB}', b['jsGzip'] <= a['jsGzip'] + 15 * KB)
     return rows
 
 
@@ -888,8 +876,8 @@ def print_table(scen, rows, xf):
         extra = ' noisy: ' + '; '.join(s['noise']['reasons']) if s['noise']['noisy'] else ''
         print(f'  {s["device"]:7} {s["kind"]:7} {s["rate"]:>2}x | {f(a)} | {f(b)}{extra}')
     for side, x in xf.items():
-        print(f'  XFER {side}: {x["uniqueFiles"]} unique files {x["uniqueRaw"]} B (+ sw.js {x["swRaw"]} = {x["totalRaw"]}),'
-              f' gzip {x["uniqueGzip"]}, JS gzip {x["jsGzip"]}')
+        if x:
+            print(f'  XFER {side}: {len(x["files"])} files {x["totalRaw"]} B, gzip {x["totalGzip"]}, JS gzip {x["jsGzip"]}')
     if rows:
         print('\nGate table')
         for r in rows:
