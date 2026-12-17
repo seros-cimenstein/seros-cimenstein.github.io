@@ -26,7 +26,22 @@
       } catch (e) { return undefined; }
     }
     const TEMPERATURE = temperatureOpt();
+    function applyWorldSettings() {
+      if (state.Q) {
+        state.Q.keep = !!state.plain;
+        state.Q.age = !!state.age && !state.plain;
+      }
+      if (state.plain || !state.echoes) S.clearEncounters?.('disabled');
+    }
+    S.applyWorldSettings = applyWorldSettings;
     function wireQuantum() {
+      epoch++;
+      state.savedPose = null;
+      state.diagnosticPose = false;
+      state.restoring = false;
+      clearTimeout(saveTimer);
+      queued = null;
+      S.clearEncounters?.('seed');
       const opts = {
         seed: L.seed(),
         edgeOf: (cx, cz, side) => L.edgeFor(cx, cz, side),
@@ -35,25 +50,170 @@
       if (TEMPERATURE !== undefined) opts.temperature = TEMPERATURE;
       state.Q = window.Quantum ? window.Quantum.create(opts) : null;
       // Plain rooms (12-settings.js) carry over to a new seed's system.
-      if (state.Q) state.Q.keep = !!state.plain;
+      applyWorldSettings();
       L.setPlanSource(state.Q ? (cx, cz) => state.Q.layout(cx + ',' + cz) : null);
       state.observedNow = new Set();
       deferredBakes.clear();
       pendingPlanChunks.clear();
     }
+    // One atomic value, never a trail of poses. An old seed cannot win a slow open.
+    const MAX_SAVE = 4*1024*1024;
+    let epoch=0, saveTimer=0, lastWrite=-Infinity, writing=false, queued=null, dbPromise;
+    function database() {
+      if (!dbPromise) dbPromise = new Promise((resolve,reject) => {
+        const req = indexedDB.open('level0-world',1);
+        req.onupgradeneeded = () => req.result.createObjectStore('checkpoint');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = req.onblocked = () => reject(new Error('checkpoint unavailable'));
+      });
+      return dbPromise;
+    }
+    function signature() {
+      return JSON.stringify([!!state.plain,!!state.age,state.Q.opts.temperature,state.Q.opts.K]);
+    }
+    function report(message) {
+      state.checkpoint = message;
+      if (message === 'unavailable' || message === 'invalid') console.warn('Level 0 checkpoint: '+message);
+    }
+    async function flush() {
+      if (writing || !queued) return;
+      const entry = queued;
+      queued = null;
+      writing = true;
+      try {
+        const db = await database();
+        if (epoch !== entry.epoch) return;
+        await new Promise((resolve,reject) => {
+          const tx = db.transaction('checkpoint','readwrite');
+          tx.oncomplete = resolve;
+          tx.onabort = tx.onerror = reject;
+          tx.objectStore('checkpoint').put(entry.data,'active');
+        });
+        if (epoch === entry.epoch) report('saved');
+      } catch { report('unavailable'); }
+      finally { writing=false; if (queued) flush(); }
+    }
+    function saveWorldCheckpoint(reason) {
+      const r = state.roam;
+      clearTimeout(saveTimer);
+      saveTimer = 0;
+      if (!r || r.intro || state.restoring || state.diagnosticPose || state.noclip || !state.Q) return;
+      const now = performance.now();
+      if (reason === 'dirty' && now-lastWrite < 2000) {
+        saveTimer = setTimeout(()=>saveWorldCheckpoint('dirty'),2001-(now-lastWrite));
+        return;
+      }
+      if (r.air || r.climb || r.crouch) return;
+      const {x,z,yaw,pitch} = r, y = r.ey-r.eyeH;
+      const sup = L.supportAt(x,z,y);
+      if (sup.solid || Math.abs(sup.floorY-y)>.05 || sup.ceilY-y < 1.7) return;
+      lastWrite = now;
+      try {
+        const snapshot = state.Q.serialize();
+        delete snapshot.log;
+        const data = JSON.stringify({format:1,seed:L.seed(),generatorRevision:snapshot.generatorRevision,
+          settings:signature(),anchor:now,pose:{x,z,y,yaw,pitch,storey:sup.storey},snapshot});
+        if (new TextEncoder().encode(data).length > MAX_SAVE) return report('unavailable');
+        queued = {data,epoch};
+        return flush();
+      } catch { report('unavailable'); }
+    }
+    function decode(data,seed) {
+      if (typeof data !== 'string' || new TextEncoder().encode(data).length > MAX_SAVE) throw Error();
+      const value = JSON.parse(data), {snapshot:q,pose:p,anchor} = value;
+      if (value.format!==1 || value.seed!==seed || q.seed!==seed || value.settings!==signature() ||
+          q.v!==5 || q.generatorRevision!==value.generatorRevision || ![3,4,5].includes(q.generatorRevision) ||
+          q.K!==state.Q.opts.K || !Number.isFinite(anchor) || anchor<0 ||
+          ![p.x,p.z,p.y,p.yaw,p.pitch,p.storey].every(Number.isFinite) || !Number.isInteger(p.storey) ||
+          Math.abs(p.pitch)>60 || Math.abs(p.x)>1e6 || Math.abs(p.z)>1e6 || Math.abs(p.y)>1e5) throw Error();
+      const delta = performance.now()-anchor;
+      // Never accept saved generation options, function hooks or camera logs from storage.
+      q.opts = state.Q.opts;
+      delete q.log;
+      const rebase = r => {
+        if (!Number.isFinite(r.tLast) || !Number.isSafeInteger(r.measureCount) || r.measureCount<0) throw Error();
+        r.tLast += delta;
+        if (Number.isFinite(r.lastThawedAt)) r.lastThawedAt += delta;
+        if (r.rhoRe && (![r.rhoRe,r.rhoIm].every(a=>Array.isArray(a) && a.every(Number.isFinite)))) throw Error();
+      };
+      for (const [id,r] of [...Object.entries(q.regions),...q.notes]) {
+        if (!/^-?\d+,-?\d+$/.test(id) || !Number.isInteger(r.lastK) || r.lastK < -1 || r.lastK>=q.K ||
+            ![0,1,2,3].includes(r.historyStage ?? 0) || ![0,1,2,3].includes(r.historyRevision ?? 0)) throw Error();
+        rebase(r);
+      }
+      for (const r of [...q.pairs,...q.pairNotes.map(entry=>entry[1])]) rebase(r);
+      const validCell = p => !p || ([p.lx,p.lz].every(n=>Number.isInteger(n) && n>=0 && n<L.CS) &&
+        [p.x,p.z].every(n=>n===undefined || Number.isFinite(n)));
+      for (const r of [...Object.values(q.regions),...q.notes.map(entry=>entry[1])]) {
+        if (!validCell(r.bodyCell) || !validCell(r.replayCell) ||
+            !Number.isInteger(r.recallLoss) || r.recallLoss<0 || r.recallLoss>4 ||
+            (r.historyMode!=null && (!Number.isInteger(r.historyMode) || r.historyMode<0 || r.historyMode>=q.K))) throw Error();
+      }
+      for (const r of Object.values(q.regions)) {
+        if (r.rhoRe?.length!==q.K*q.K || r.rhoIm?.length!==q.K*q.K || r.measured!==(r.lastK>=0)) throw Error();
+      }
+      const restored = window.Quantum.restore(q);
+      for (const key of [q.history?.current,...(q.history?.pending||[]),...(q.history?.departed||[])]) {
+        if (key!=null && !restored.history.has(key)) throw Error();
+      }
+      for (const g of restored.history.values()) {
+        if (!Array.isArray(g.ids) || !g.ids.length || g.ids.length>4 || ![0,1,2,3].includes(g.revision) ||
+            !Number.isSafeInteger(g.visit) || g.visit<0 ||
+            JSON.stringify(g.stages)!==JSON.stringify(restored.historyOf(g.key))) throw Error();
+      }
+      state.Q = restored;
+      applyWorldSettings();
+      L.setPlanSource((cx,cz)=>restored.layout(`${cx},${cz}`));
+      if (!S.validSavedPose(p)) throw Error();
+      state.savedPose = p;
+    }
+    async function restoreWorldCheckpoint(seed) {
+      if (!state.Q) return;
+      state.restoring = true;
+      const start = epoch;
+      let timer;
+      try {
+        const load = database().then(db=>new Promise((resolve,reject)=>{
+          const req = db.transaction('checkpoint').objectStore('checkpoint').get('active');
+          req.onsuccess = ()=>resolve(req.result);
+          req.onerror = reject;
+        }));
+        const data = await Promise.race([load,new Promise((_,reject)=>{timer=setTimeout(reject,1000);})]);
+        if (start!==epoch || seed!==L.seed()) return;
+        if (data===undefined) return report('fresh');
+        decode(data,seed);
+        report('restored');
+      } catch {
+        if (start!==epoch) return;
+        L.setSeed(seed,true);
+        wireQuantum();
+        report('invalid');
+      } finally {
+        clearTimeout(timer);
+        if (start===epoch) state.restoring=false;
+      }
+    }
+    Object.assign(S,{saveWorldCheckpoint,restoreWorldCheckpoint});
+    win.addEventListener('pagehide',()=>saveWorldCheckpoint('hide'));
+    document.addEventListener('visibilitychange',()=>{if(document.hidden) saveWorldCheckpoint('hide');});
     wireQuantum();
 
     const prewarmStats = { misses: 0 };
     function observe() {
-      if (!state.Q) return;
+      if (!state.Q || state.restoring) return;
       const builds0 = state.Q.planBuilds();
       const res = state.Q.view({
         x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch,
+        visit: !!state.roam && !state.noclip && !state.roam.intro && !state.roam.air,
         // The frustum grows by the lens shift both ways, so it contains the off-centre lens.
         roll: cam.roll, w: state.view.w, h: state.view.h + 2 * Math.abs(shot.lens), f: state.view.f,
       }, performance.now());
       prewarmStats.misses += state.Q.planBuilds() - builds0;
       state.observedNow = new Set(res.observed);
+      state.observation = res;
+      if (state.roam && !saveTimer && !state.diagnosticPose && !state.noclip) {
+        saveTimer = setTimeout(()=>saveWorldCheckpoint('dirty'),Math.max(50,2001-(performance.now()-lastWrite)));
+      }
       // Bakes deferred while a chunk was visible: safe to refresh once it leaves the frustum.
       for (const id of Array.from(deferredBakes)) {
         if (state.observedNow.has(id)) continue;
@@ -62,7 +222,9 @@
         L.invalidateBake(cx, cz);
       }
       if (!res.changed.length) return;
+      const bakes = new Set();
       for (const c of res.changed) {
+        if (pendingPlanChunks.has(c.id)) continue;
         const [cx, cz] = c.id.split(',').map(Number);
         pendingPlanChunks.add(c.id);
         L.invalidate(cx, cz);
@@ -70,9 +232,15 @@
         // re-bake a chunk that is visible in this frame: that would shift a visible surface.
         for (let dz = -1; dz <= 1; dz++) {
           for (let dx = -1; dx <= 1; dx++) {
-            const nid = (cx + dx) + ',' + (cz + dz);
-            if (state.observedNow.has(nid)) deferredBakes.add(nid);
-            else L.invalidateBake(cx + dx, cz + dz);
+            const reach = c.history ? 2 : 0;
+            for (let ds=-reach; ds<=reach; ds++) {
+              const x = cx+dx+ds*window.Arch.level0.STOREY_SPAN;
+              const nid = x+','+(cz+dz);
+              if (bakes.has(nid)) continue;
+              bakes.add(nid);
+              if (state.observedNow.has(nid)) deferredBakes.add(nid);
+              else L.invalidateBake(x,cz+dz);
+            }
           }
         }
       }
@@ -136,6 +304,7 @@
       if (state.prewarmQ.length || state.prebakeQ.length) prewarmTimer = setTimeout(prewarmStep, 16);
     }
     function prewarmNear() {
+      if (state.restoring) return;
       if (!state.Q || state.mode !== 'world' || !state.roam || prewarmTimer || state.prewarmQ.length) return;
       const S = L.CS, Storeys = window.Arch && window.Arch.level0;
       const pcx = Math.floor(cam.eye[0] / S), cz = Math.floor(cam.eye[2] / S);

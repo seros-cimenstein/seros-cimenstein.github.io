@@ -6,9 +6,9 @@
   function install(S) {
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
-      wLight, wFloor, windowState, WALL, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
+      wLight, wFloor, windowState, WALL, CARPET, WING_WALL, WING_CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
       LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CRUMB_SHAPES, syncCrumbs,
-      FIG, drawFigures, figureFloor } = S;
+      FIG, drawFigures, figureFloor, floorFinishAt } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
     // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
@@ -202,6 +202,16 @@
       return crK;
     }
 
+    // The room facing a shared wall supplies its finish, not the chunk that
+    // owns the seam. Offset along the normal only, even for grazing rays.
+    function wallTexture(x, z, side, dx, dz) {
+      if (!wHasTint && !windowState.hasStack) return WALL;
+      if (side === 0) x += dx > 0 ? -0.01 : 0.01;
+      else z += dz > 0 ? -0.01 : 0.01;
+      if (x < 0 || z < 0 || x >= WW || z >= WW) return WALL;
+      return WING_WALL[activeLayer.finish[(z | 0) * WW + (x | 0)]];
+    }
+
     // One shading routine for both paths. Writes the final colour of pixel p.
     // hit: 0 none (fog), 1 floor, 2 ceiling, 3 wall. For walls, litW/snW/uIdx/side come
     // from the column (fast path) or are computed by the caller (per-pixel path).
@@ -229,7 +239,8 @@
             lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
             if (v < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
             else {
-              tex = WALL.tex; mean = WALL.mean;
+              const wall = wallTexture(hx, hz, side, dx, dz);
+              tex = wall.tex; mean = wall.mean;
               idx = ((((CEIL - v) * 128) | 0) & 63) * 64 + uIdx;
               detail = foot * 128;
             }
@@ -241,7 +252,8 @@
             lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
             if (yy < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
             else {
-              tex = WALL.tex; mean = WALL.mean;
+              const wall = wallTexture(hx, hz, side, dx, dz);
+              tex = wall.tex; mean = wall.mean;
               idx = ((((top - v) * 128) | 0) & 63) * 64 + uIdx;
               detail = foot * 128;
             }
@@ -280,10 +292,21 @@
               lit *= crS + (1 - crS) * crumb;
             }
             if (FIG.n) lit *= figureFloor(hx, hz);
-            tex = CARPET.tex; mean = CARPET.mean;
-            if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
-            else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
+            // Only fitted cells need the patch and seam lookup. The ordinary
+            // path already resolved the point to a cell above.
+            const finish = cell >= 0 && activeLayer.finish[cell] ? floorFinishAt(activeLayer, hx, hz) : 0;
             detail = foot * 64 / Math.max(0.15, -dy / len);
+            if (finish) {
+              const rug = WING_CARPET[finish];
+              tex = rug.tex; mean = rug.mean;
+              lit *= 1 + rug.thread[((hz * 64 | 0) & 127) * 128 + ((hx * 64 | 0) & 127)] / Math.max(1, detail);
+              idx = ((hz * 16 | 0) & 31) * 32 + ((hx * 16 | 0) & 31);
+              detail *= 0.25;
+            } else {
+              tex = CARPET.tex; mean = CARPET.mean;
+              if (vv === 1) { lit *= 0.9; idx = (((hz + VAR_CARPET[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CARPET[0]) * 64 | 0) & 31); }
+              else idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
+            }
           } else if (hit === 6) {
             // Matte painted coping. Use the local room field, not the brightest nearby side
             // of the wall: that pulled bright atrium light across the whole overlook sill.
@@ -302,7 +325,8 @@
             // Deep tiles pick up room bounce, not the carpet's contact shadow. Above a waist-high
             // parapet (bounded cell), sample the open room light around the parapet so it never
             // casts an upside-down shadow bar onto the ceiling 1.6 m above it.
-            let cMap = sampleMap(activeLayer.light, hx, hz);
+            // Ordinary ceilings use the floor map below, never the bounce map.
+            let cMap = deep ? sampleMap(activeLayer.light, hx, hz) : 0;
             if (deep && cell >= 0 && activeLayer.bounded[cell]) {
               cMap = Math.max(cMap,
                 sampleMap(activeLayer.light, hx + 0.35, hz),
@@ -567,7 +591,7 @@
       const hx = ex + dx * t, hz = ez + dz * t;
       // A floor riser is carpet up to one step and a wallpapered pit wall above that.
       const edge = (hit === 4 || hit === 5) && span <= 0.35;
-      const tex = edge ? (hit === 5 ? CARPET : CEILING) : WALL;
+      const tex = edge ? (hit === 5 ? CARPET : CEILING) : hit === 3 ? wallTexture(hx, hz, side, dx, dz) : WALL;
       const idx = ((((top - y) * 128) | 0) & (edge ? 31 : 63)) * tex.size + (uIdx & tex.mask);
       const k = foot * 128 > 1 ? 1 / (foot * 128) : 1;
       let lit;
@@ -699,8 +723,8 @@
     // over a void (a wall face in an open-down cell, 1)].
     // hit: 0 fog, 1 floor, 2 ceiling, 3 wall, 4 ceiling soffit, 5 floor riser, 7 fitting, 8 slab section.
     const volumeHit = new Float64Array(11);
-    function traceVolume(ex, ey, ez, dx, dy, dz, limit, out) {
-      if (windowState.hasStack) return traceVolumeStack(ex, ey, ez, dx, dy, dz, limit, out);
+    function traceVolume(ex, ey, ez, dx, dy, dz, limit, out, eyeLi) {
+      if (windowState.hasStack) return traceVolumeStack(ex, ey, ez, dx, dy, dz, limit, out, eyeLi);
       activeLayer = wLayers[CENTER_LI];
       const yOff = activeLayer.yBase;
       const eyL = ey - yOff;
@@ -791,7 +815,7 @@
     // Rays pass vertically through OPEN_UP / OPEN_DN cutouts between stacked storeys, hit real
     // 0.90 m cut floor slabs + plenums (hit = 8) at opening boundaries, and extend structural
     // walls/columns continuously through open vertical spans with zero gaps.
-    function traceVolumeStack(ex, ey, ez, dx, dy, dz, limit, out) {
+    function traceVolumeStack(ex, ey, ez, dx, dy, dz, limit, out, curLi) {
       let mx = Math.floor(ex), mz = Math.floor(ez), enter = 0;
       const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
       const ax = Math.abs(dx), az = Math.abs(dz);
@@ -800,19 +824,6 @@
       let nz = az > 1e-12 ? (dz > 0 ? mz + 1 - ez : ez - mz) * tz : Infinity;
       let hit = 0, t = limit, side = 0, bottom = 0, top = CEIL;
       out[5] = 0; out[6] = 0; out[7] = 0; out[8] = NaN; out[9] = CENTER_LI; out[10] = 0;
-
-      // Determine starting layer index containing world height ey
-      let curLi = CENTER_LI;
-      const rawLi = Math.floor(ey / STOREY_H) - windowState.ws + CENTER_LI;
-      if (rawLi >= 0 && rawLi < STACK_N && wLayers[rawLi].loaded) curLi = rawLi;
-      // Handle sunken rooms slightly below yBase on CENTER_LI
-      if (mx >= 0 && mz >= 0 && mx < WW && mz < WW) {
-        const k0 = mz * WW + mx, cL = wLayers[CENTER_LI];
-        if (cL.loaded && ey < cL.yBase && !(cL.open[k0] & OPEN_DN)) {
-          const fl0 = cL.yBase + planeH(cL.fl[k0], cL.flGx[k0], cL.flGz[k0], mx, mz, ex, ez);
-          if (ey >= fl0 - 0.05) curLi = CENTER_LI;
-        }
-      }
 
       for (let s = 0; s < 140; s++) {
         const leave = Math.min(nx, nz, limit), kk = mz * WW + mx;
@@ -913,31 +924,34 @@
         const Lcur = wLayers[curLi];
         activeLayer = Lcur;
         const yb = Lcur.yBase, eyL = ey - yb;
+        const bx = ex + dx * leave, bz = ez + dz * leave, yLocal = eyL + dy * leave;
+        const prevX = mx, prevZ = mz;
+        side = nx < nz ? 0 : 1;
+        if (side === 0) { mx += stepX; nx += tx; } else { mz += stepZ; nz += tz; }
+        const nkk = mz * WW + mx;
+        const wall = mx < 0 || mz < 0 || mx >= WW || mz >= WW || Lcur.solid[nkk];
+        let nOpenUp, hFarF, hFarC, ceiling;
+        if (!wall) {
+          const nOp = Lcur.open[nkk], nOpenDn = (nOp & OPEN_DN) !== 0;
+          nOpenUp = (nOp & OPEN_UP) !== 0;
+          const pFar = planeH(Lcur.fl[nkk], Lcur.flGx[nkk], Lcur.flGz[nkk], mx, mz, bx, bz);
+          hFarF = nOpenDn ? 0 : (Lcur.vari[nkk] === STAIR ? treadAfter(pFar, Lcur.flGx[nkk] * dx + Lcur.flGz[nkk] * dz) : pFar);
+          hFarC = nOpenUp ? STOREY_H : planeH(Lcur.ce[nkk], Lcur.ceGx[nkk], Lcur.ceGz[nkk], mx, mz, bx, bz);
+          // An exact storey-boundary tie passes through an opening. Only a hit needs the near planes.
+          ceiling = yLocal >= hFarC + (nOpenUp ? 1e-6 : 0);
+          if (!ceiling && yLocal > hFarF - (nOpenDn ? 1e-6 : 0)) { enter = leave; continue; }
+        }
         const prevOp = Lcur.open[kk];
         const prevOpenUp = (prevOp & OPEN_UP) !== 0;
         const prevOpenDn = (prevOp & OPEN_DN) !== 0;
-        const bx = ex + dx * leave, bz = ez + dz * leave;
-        const pNear = planeH(Lcur.fl[kk], Lcur.flGx[kk], Lcur.flGz[kk], mx, mz, bx, bz);
+        const pNear = planeH(Lcur.fl[kk], Lcur.flGx[kk], Lcur.flGz[kk], prevX, prevZ, bx, bz);
         const hNearF = prevOpenDn ? 0 : (Lcur.vari[kk] === STAIR ? treadBefore(pNear, Lcur.flGx[kk] * dx + Lcur.flGz[kk] * dz) : pNear);
-        const hNearC = prevOpenUp ? STOREY_H : planeH(Lcur.ce[kk], Lcur.ceGx[kk], Lcur.ceGz[kk], mx, mz, bx, bz);
-
-        side = nx < nz ? 0 : 1;
-        if (side === 0) { mx += stepX; nx += tx; } else { mz += stepZ; nz += tz; }
-        if (mx < 0 || mz < 0 || mx >= WW || mz >= WW || Lcur.solid[mz * WW + mx]) {
+        const hNearC = prevOpenUp ? STOREY_H : planeH(Lcur.ce[kk], Lcur.ceGx[kk], Lcur.ceGz[kk], prevX, prevZ, bx, bz);
+        if (wall) {
           // A wall face over an open-down cell carries on into the storey below: it has no foot.
           hit = 3; t = leave; bottom = hNearF; top = hNearC; out[8] = prevOpenDn ? -Infinity : Lcur.vari[kk] === STAIR ? pNear : NaN; out[9] = curLi; out[10] = prevOpenDn ? 1 : 0; break;
         }
-        const nkk = mz * WW + mx;
-        const nOp = Lcur.open[nkk];
-        const nOpenUp = (nOp & OPEN_UP) !== 0, nOpenDn = (nOp & OPEN_DN) !== 0;
-        const pFar = planeH(Lcur.fl[nkk], Lcur.flGx[nkk], Lcur.flGz[nkk], mx, mz, bx, bz);
-        const hFarF = nOpenDn ? 0 : (Lcur.vari[nkk] === STAIR ? treadAfter(pFar, Lcur.flGx[nkk] * dx + Lcur.flGz[nkk] * dz) : pFar);
-        const hFarC = nOpenUp ? STOREY_H : planeH(Lcur.ce[nkk], Lcur.ceGx[nkk], Lcur.ceGz[nkk], mx, mz, bx, bz);
-        const yLocal = eyL + dy * leave;
-        // Into an open cell a ray exactly on the storey boundary passes on (see the tie above).
-        const tieC = nOpenUp ? 1e-6 : 0, tieF = nOpenDn ? 1e-6 : 0;
-
-        if (yLocal >= hFarC + tieC) {
+        if (ceiling) {
           if (prevOpenUp && !nOpenUp && yLocal <= STOREY_H + SEAM) {
             // Leaving an open shaft into a solid slab rim: the 0.90 m slab-and-plenum section.
             hit = 8; t = leave; bottom = hFarC; top = STOREY_H;
@@ -946,11 +960,8 @@
           if (yLocal <= hNearC && hNearC - hFarC >= SEAM) { hit = 4; t = leave; bottom = hFarC; top = hNearC; out[9] = curLi; break; }
           hit = 2; t = leave; bottom = hNearF; top = hNearC; out[9] = curLi; break;
         }
-        if (yLocal <= hFarF - tieF) {
-          if (yLocal >= hNearF && hFarF - hNearF >= SEAM) { hit = 5; t = leave; bottom = hNearF; top = hFarF; out[9] = curLi; break; }
-          hit = 1; t = leave; bottom = hNearF; top = hNearC; out[9] = curLi; break;
-        }
-        enter = leave;
+        if (yLocal >= hNearF && hFarF - hNearF >= SEAM) { hit = 5; t = leave; bottom = hNearF; top = hFarF; out[9] = curLi; break; }
+        hit = 1; t = leave; bottom = hNearF; top = hNearC; out[9] = curLi; break;
       }
       out[0] = hit; out[1] = t; out[2] = bottom; out[3] = top; out[4] = side;
     }
@@ -1180,8 +1191,21 @@
       return true;
     }
 
-    function renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, lim, invF) {
-      traceVolume(ex, ey, ez, dx, dy, dz, lim, volumeHit);
+    // Every ray in a strip starts on the same storey, even in a sunken room.
+    function eyeLayer(ex, ey, ez) {
+      if (!windowState.hasStack) return CENTER_LI;
+      const li = Math.floor(ey / STOREY_H) - windowState.ws + CENTER_LI;
+      if (li === CENTER_LI || li < 0 || li >= STACK_N || !wLayers[li].loaded) return CENTER_LI;
+      const mx = Math.floor(ex), mz = Math.floor(ez), L = wLayers[CENTER_LI], k = mz * WW + mx;
+      if (L.loaded && ey < L.yBase && mx >= 0 && mz >= 0 && mx < WW && mz < WW && !(L.open[k] & OPEN_DN)) {
+        const fl = L.yBase + planeH(L.fl[k], L.flGx[k], L.flGz[k], mx, mz, ex, ez);
+        if (ey >= fl - 0.05) return CENTER_LI;
+      }
+      return li;
+    }
+
+    function renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, lim, invF, eyeLi) {
+      traceVolume(ex, ey, ez, dx, dy, dz, lim, volumeHit, eyeLi);
       const hit = volumeHit[0], t = volumeHit[1], side = volumeHit[4], bottom = volumeHit[2], top = volumeHit[3];
       const li = volumeHit[9] | 0;
       activeLayer = wLayers[li];
@@ -1223,13 +1247,14 @@
     function renderVolumePixels(T, eye, M, y0, y1, kf, lens = 0) {
       const W = T.w, f = W * kf, cx = W / 2, cy = T.h / 2 + lens * T.h, invF = 1 / f;
       const ex = eye[0] - windowState.wox, ey = eye[1], ez = eye[2] - windowState.woz;
+      const eyeLi = eyeLayer(ex, ey, ez);
       let p = y0 * W;
       for (let py = y0; py < y1; py++) {
         const sy = cy - (py + 0.5), bx = sy * M[3] + f * M[6], by = sy * M[4] + f * M[7], bz = sy * M[5] + f * M[8];
         for (let px = 0; px < W; px++, p++) {
           const sx = px + 0.5 - cx, dx = bx + sx * M[0], dy = by + sx * M[1], dz = bz + sx * M[2];
           const len = Math.sqrt(dx * dx + dz * dz + dy * dy);
-          renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, maxDist / len, invF);
+          renderVolumePixel(T, p, px, py, ex, ey, ez, dx, dy, dz, len, maxDist / len, invF, eyeLi);
         }
       }
     }
@@ -1243,6 +1268,7 @@
       const W = T.w, H = T.h, out = T.px, vx = T.vx, vy = T.vy;
       const f = W * kf, cx = W / 2, cy = H / 2 + lens * H, invF = 1 / f;
       const ex = eye[0] - windowState.wox, eyWorld = eye[1], ey = eyWorld - wLayers[CENTER_LI].yBase, ez = eye[2] - windowState.woz, K = T.colKey;
+      const eyeLi = eyeLayer(ex, eyWorld, ez);
       activeLayer = wLayers[CENTER_LI];
       if (K[0] !== ex || K[1] !== ey || K[2] !== ez || K[3] !== M[0] || K[4] !== M[2] || K[5] !== M[6] || K[6] !== M[8] || K[7] !== f || K[8] !== windowState.wVersion) {
         K[0] = ex; K[1] = ey; K[2] = ez; K[3] = M[0]; K[4] = M[2]; K[5] = M[6]; K[6] = M[8]; K[7] = f; K[8] = windowState.wVersion;
@@ -1368,7 +1394,7 @@
           const thin = T.colThin[px] !== 0;
           const count = T.ceCount[px], wtop = T.colTop[px], wbot = T.colBot[px];
           if (count === 255) {
-            renderVolumePixel(T, p, px, py, ex, eyWorld, ez, colDx[px], sy, colDz[px], len, lim, invF);
+            renderVolumePixel(T, p, px, py, ex, eyWorld, ez, colDx[px], sy, colDz[px], len, lim, invF, eyeLi);
             continue;
           }
           if (!wHasSlope && count === 0 && T.ceStart[px] === CEIL && T.colFlStart[px] === 0) {
@@ -1466,7 +1492,7 @@
           if (hit === 3) {
             const y = ey + sy * t;
             if (t >= lim || y < bottom || y > top) {
-              renderVolumePixel(T, p, px, py, ex, eyWorld, ez, colDx[px], sy, colDz[px], len, lim, invF);
+              renderVolumePixel(T, p, px, py, ex, eyWorld, ez, colDx[px], sy, colDz[px], len, lim, invF, eyeLi);
               continue;
             }
           }
@@ -1478,9 +1504,17 @@
 
       // One ray through the same volume trace the per-pixel renderer uses. Tools compare this
       // exit with an independent ray-march; the camera-transformed renderers only add shading.
+    S.clearVolume = (x,y,z,dx,dy,dz) => {
+      const saved=activeLayer, hit=new Float64Array(11);
+      x-=windowState.wox; z-=windowState.woz;
+      traceVolume(x,y,z,dx,dy,dz,1,hit,eyeLayer(x,y,z));
+      activeLayer=saved;
+      return !hit[0] || hit[1]>=1-1e-5;
+    };
     const probeRay = (ex, ey, ez, dx, dy, dz) => {
       const len = Math.hypot(dx, dy, dz);
-      traceVolume(ex - windowState.wox, ey, ez - windowState.woz, dx, dy, dz, maxDist / len, volumeHit);
+      ex -= windowState.wox; ez -= windowState.woz;
+      traceVolume(ex, ey, ez, dx, dy, dz, maxDist / len, volumeHit, eyeLayer(ex, ey, ez));
       return { hit: volumeHit[0], t: volumeHit[1] * len, side: volumeHit[4], bottom: volumeHit[2], top: volumeHit[3] };
     };
     const getColFallbacks = () => colFallbacks;

@@ -35,7 +35,8 @@
     const PERSONAL = 1.08;              // soft bubble around the player so approaches never clip
     const HEIGHT = 1.75;                 // standing collision height
     const STEP = 0.5;                    // beyond this floor change he needs a different route
-    const SHOE = 0.13;                  // sole clearance at a wall (support point plus toe)
+    // Ankle to foot joint (8.1 cm), toe offset (4.5), capsule radius (4) and fur (~2).
+    const SHOE = 0.19;
     const MOODS = new Set(['creep', 'amble', 'lurch', 'run', 'pause']);
     const roll = (a, b) => a + Math.random() * (b - a);
     const wrapRad = (a) => { while (a > PI) a -= TAU; while (a < -PI) a += TAU; return a; };
@@ -138,22 +139,24 @@
           const feet = level();
           return wallAt(x, z, feet) || !hasFloor(L.supportAt(x, z, feet + 0.3), feet);
         },
-        groundAt: (x, z) => {
+        ground: (x, y, z, out) => {
           const feet = level(), sup = L.supportAt(x, z, feet + 0.3);
-          return hasFloor(sup, feet) ? sup.floorY : NaN;
+          out[0] = hasFloor(sup, feet) ? sup.floorY : NaN;
+          out[1] = sup.ceilY;
         },
         floorSpan: (x0, z0, x, z) => floorSpan(x0, z0, x, z, level()),
         footSpan: (x0, z0, x, z) => floorSpan(x0, z0, x, z, level(), true),
-        push: (x, z, r) => {
+        push: (x, y, z, r) => {
           const feet = level(), c = cellPush(x, z, r, feet);
           const q = L.segPush(c[0], c[1], r, feet, HEIGHT, 0.35);
           const pr = L.propPush(q[0], q[1], r, feet + 0.05, feet + HEIGHT);
-          return avoidPlayer ? playerPush(pr[0], pr[1], r, feet) : pr;
+          return avoidPlayer && r >= 0.25 ? playerPush(pr[0], pr[1], r, feet) : pr;
         },
       };
     }
 
-    const inp = { ...sleeperTerrain(() => p.feet, true), speed: 0.8, run: 0, goal: NaN };
+    const world = sleeperTerrain(() => p.feet, true);
+    const inp = { speed: 0.8, run: 0, goal: NaN };
 
     function inView(x, z, y) {
       const dx = x - cam.eye[0], dz = z - cam.eye[2], d2 = dx * dx + dz * dz;
@@ -272,7 +275,7 @@
       if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
       const sup = L.supportAt(x, z, feet + 0.3);
       if (!hasFloor(sup, feet)) return false;
-      const w = window.Stride.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0, 0.85);
+      const w = window.Ragdoll.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0);
       const yawRad = at && at[2] !== undefined ? at[2] * DEG : NaN;
 
       p = {
@@ -288,8 +291,8 @@
       pickGoal(opts.intent || (at && Number.isFinite(yawRad) ? 'cross' : undefined));
       const heading = Number.isFinite(yawRad) ? yawRad : p.goalTarget;
       inp.goal = heading; p.goalTarget = heading;
-      window.Stride.reset(w, x, z, heading, inp);
-      if (w.feet.some(f => inp.solid(f.x, f.z))) { p = null; return false; }
+      window.Ragdoll.walk(w, x, z, p.feet, heading);
+      if (w.walkFeet.some(f => world.solid(f.x, f.z))) { p = null; return false; }
       pickMood(opts.mood);
       // Start smoothly near his initial mood speed.
       inp.speed = p.speedGoal * roll(0.65, 1.0);
@@ -302,7 +305,8 @@
 
     function show() {
       const w = p.w;
-      L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, w.x, p.feet, w.z, w.yawDeg, body, w.pose));
+      // Ragdoll's pose already includes the body's world heading and lean.
+      L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, w.x, w.y, w.z, 0, body, w.pose));
       state.stale = true;
       S.syncSketch();
     }
@@ -349,7 +353,8 @@
       // Stuck at a wall while trying to move: pick a fresh bearing.
       let stuck = false;
       if (p.chkT <= 0) {
-        stuck = p.speedGoal > 0.25 && Math.hypot(w.x - p.chkX, w.z - p.chkZ) < 0.65;
+        // A slow mood and its initial weight transfer are not a blocked route.
+        stuck = p.speedGoal > 0.15 && Math.hypot(w.x - p.chkX, w.z - p.chkZ) < Math.min(0.65, p.speedGoal);
         p.chkX = w.x; p.chkZ = w.z; p.chkT = 2.5;
       }
 
@@ -377,7 +382,8 @@
       const start = L.supportAt(w.x, w.z, p.feet + 0.3);
       if (!hasFloor(start, p.feet)) { leave(start.solid ? 'wall' : 'drop'); return; }
       p.feet = start.floorY;
-      window.Stride.step(w, dt, inp);
+      window.Ragdoll.step(w, dt, world, inp);
+      if (w.wk.blocked && p.goalT > 0.4) p.goalT = 0.4;
       const land = L.supportAt(w.x, w.z, p.feet + 0.3);
       if (!hasFloor(land, p.feet)) { leave(land.solid ? 'wall' : 'drop'); return; }
       p.feet = land.floorY;
@@ -389,9 +395,9 @@
         if (p.age > LIFE && p.unseen > 8) { leave('old'); return; }
         if (Math.abs(p.feet - (r.ey - r.eyeH)) > 2) { leave('storey'); return; }
       }
-      if (w.footfall) {
-        const f = w.feet[w.stance], sup = L.supportAt(f.x, f.z, p.feet + 0.3);
-        footfall(d, f.x, f.z, hasFloor(sup, p.feet) ? sup.floorY : p.feet, w.catchNow ? 1.55 : (0.7 + 0.5 * inp.run));
+      if (w.wk.footfall) {
+        const f = w.walkFeet[w.wk.st];
+        footfall(d, f.x, f.z, w.wk.floor, w.wk.caught ? 1.55 : (0.7 + 0.5 * inp.run));
       }
     }
 
@@ -438,7 +444,7 @@
       if (o.on !== undefined) { on = !!o.on; if (!on) clearPeople(); }
       if (o.manual !== undefined) manual = !!o.manual;
       if (o.clear) clearPeople();
-      if (state.roam && (o.summon || o.at) && window.Stride && window.Figure) {
+      if (state.roam && (o.summon || o.at) && window.Ragdoll && window.Figure) {
         clearPeople();
         spawn(true, o.at, o);
       } else if (p) {
@@ -454,20 +460,20 @@
       requestFrame();
       const a = locate();
       return {
-        x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.steps,
-        mood: p.mood, intent: p.intent, speed: inp.speed, run: inp.run, T: p.w.T,
+        x: a.x, z: a.z, feet: a.y, yaw: a.yaw, seen: p.seen, near: p.near, age: p.age, steps: p.w.wk.steps,
+        mood: p.mood, intent: p.intent, speed: inp.speed, run: inp.run, T: p.w.wk.temperature,
       };
     }
 
     const at = { x: 0, z: 0, y: 0, yaw: 0 };
     function locate() {
-      at.x = p.w.x; at.z = p.w.z; at.y = p.feet; at.yaw = p.w.yawDeg;
+      at.x = p.w.x; at.z = p.w.z; at.y = p.feet; at.yaw = p.w.wk.yaw * R2D;
       return at;
     }
     function sleeperAt() { return p ? locate() : null; }
 
     function meetSleeper() {
-      if (!state.roam || !window.Stride || !window.Figure) return false;
+      if (!state.roam || !window.Ragdoll || !window.Figure) return false;
       if (!on) setPeople(true);
       for (let n = 0; n < 4 && !p; n++) spawn(true);
       if (!p) return false;

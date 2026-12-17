@@ -35,6 +35,13 @@
 - "i mean side moves are there but not back and front bobbing" (2026-12-03): the Sleeper's drunk walk needs fore-and-aft motion too — the chest and head ride forward over the planted foot and rock back on the catch, varied step to step, not just lateral arm sway.
 - "his feet just drop sudden" (2026-12-04): the Sleeper's feet must land, not drop: each foot comes in and settles on the floor heel first, never falling the last few centimetres in a frame, even on a rushed catch step.
 - "the old sleeper model was better it had a transient feel … but it had a chip on his shoulder" (2026-12-04): the Sleeper keeps the pre-v76 look (worn cream, scruffy clumped fur, bowed faceless head, damp shins, no apple) without the matted shoulder patch.
+- "his arms like jelly" … "his motions are not in done for the favour of keeping balance" (2026-12-14): The Sleeper’s arms should visibly help him regain balance, with weight and firm joints, not wobble or wave for effect.
+- "he never goes like back like tripping to your back you know you swing your arms" (2026-12-14): Sometimes the Sleeper tips back onto his heels, swings his arms forward and takes a step back to regain balance instead of always slouching forward.
+- "can we make it happen a bit more often though and the trip doesn't feel that natural" (2026-12-14): Backward stumbles should come a little more often and feel like he actually lost his footing.
+- "his movements are also way too looking scripted you loss the idea on why we made it on euphoria in the first place" (2026-12-14): The Sleeper’s unsteadiness should emerge from his balance, not a rotation of stumble gestures.
+- "center of gravity of sleeper feels like it doesn't exist" … "leans from right to left where he would have tripped 100 percent" … "idea of trying to keep balance is that you try to keep your center of gravity in between your foots and inline with your body" (2026-12-14): The Sleeper’s sideways leans need visible weight. When his balance escapes his stance, a foot must catch him instead of his body floating back upright.
+- "very good only thing left as a problem for me is that back trip and head swiveling rolling looks very scripted" (2026-12-14): Keep the Sleeper’s current walk. His backward saves and the way his head turns and rolls shouldn’t look like rehearsed gestures.
+- "couldn't see any biomes in the videos bro i though you would make textures as well" (2026-12-15): New biomes should be recognizable from their wall and carpet textures, not just their layout. The normal maze stays classic yellow Level 0.
 
 ## Words
 

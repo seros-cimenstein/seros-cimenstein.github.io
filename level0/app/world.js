@@ -10,7 +10,7 @@
  */
 'use strict';
 
-(function () {
+(async function () {
   const root = document.documentElement;
   if (!root.classList.contains('world') && !root.classList.contains('still')) return;
 
@@ -53,6 +53,7 @@
   } = S;
 
   /* ---------- Start ---------- */
+  await S.restoreWorldCheckpoint(S.L.seed());
   try { localStorage.removeItem('level0-mode'); } catch (e) { /* private mode */ }
   document.querySelectorAll('[data-scene-ui]').forEach((el) => { el.hidden = false; });
   rchip.hidden = false;
@@ -82,6 +83,7 @@
   syncHud();
   root.classList.add('scene-ready');
   resizeTarget();
+  if (S.benchAPI) window.__l0 = S.benchAPI;
 
   pumpBake();
 })();

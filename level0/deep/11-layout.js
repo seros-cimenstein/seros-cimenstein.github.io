@@ -17,11 +17,12 @@
 
     function finalizeLayout(r, k, mustOpen) {
       const mode = r.modes[k];
-      const seam = {
+      const freshSeam = () => ({
         W: r.edge.W.slice(), E: r.edge.E.slice(), N: r.edge.N.slice(), S: r.edge.S.slice(),
         ownW: depthAt(r.cx - 1, r.cz) >= 3, ownN: depthAt(r.cx, r.cz - 1) >= 3,
         ownE: depthAt(r.cx + 1, r.cz) >= 3, ownS: depthAt(r.cx, r.cz + 1) >= 3,
-      };
+      });
+      let seam = freshSeam();
       const solid = new Uint8Array(NC);          // no solid cells: thin walls only
       const amp = new Float32Array(NC);
       const ax = SIN[mode.A.m], az = SIN[mode.A.n], bx = SIN[mode.B.m], bz = SIN[mode.B.n];
@@ -36,15 +37,26 @@
         ? { x: (mustOpen.x === undefined ? mustOpen.lx + 0.5 : mustOpen.x - r.cx * CS),
           z: (mustOpen.z === undefined ? mustOpen.lz + 0.5 : mustOpen.z - r.cz * CS), r: 0.45 }
         : null;
-      const G = buildWalls(r, k, seam, bodyPoint, amp);
+      let G = buildWalls(r, k, seam, bodyPoint, amp);
+      if (r.sys.generatorRevision >= 5 && r.biome) {
+        r.wingRejection = G.rejection || (G.biome ? null : G.connector ? 'connector' : 'reserved relief');
+        if (G.rejection) {
+          // A rolled-back batch may still have counted guard hits. Recreate
+          // the entire ordinary plan from the same read-only mode and field.
+          seam = freshSeam();
+          G = buildWalls(r, k, seam, bodyPoint, amp, false);
+        }
+      }
       const bodyCarve = !!bodyPoint && G.guardCut > 0;
       const layout = {
         // The cached mode may predate the latest body position. Replay its actual carve.
         builtWithCell: mustOpen || null,
+        generatorRevision: r.sys.generatorRevision,
+        historyRevision: G.biome ? r.historyRevision : 0, historyStage: G.biome ? r.historyStage : 0,
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
         fl: G.fl, flGx: G.flGx, flGz: G.flGz, open: G.open, relief: G.relief, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, props: G.props, connector: G.connector,
-        skeleton: r.skeleton, macro: r.macro, recallTier: G.recallTier, recallLoss: r.recallLoss,
+        skeleton: r.skeleton, macro: r.macro, biome: G.biome, recallTier: G.recallTier, recallLoss: r.recallLoss,
         segs: G.segs, planSegs: G.planSegs,
         rooms: G.rooms, openCount: NC,
         wallFrac: 0, interiorWalls: G.wallCells,
@@ -82,6 +94,15 @@
       word(L.props.length);
       for (const b of L.props) {
         plane(b.x0); plane(b.z0); plane(b.x1); plane(b.z1); plane(b.y0); plane(b.h); plane(b.gx); plane(b.gz); mix(b.m);
+      }
+      if (L.generatorRevision >= 5 && L.biome) {
+        label(L.biome.family);
+        if (L.historyRevision) { word(L.historyRevision); mix(L.historyStage); }
+        mix(L.biome.patches.length);
+        for (const rect of L.biome.patches) for (const value of rect) plane(value);
+        for (const t of L.biome.thresholds) {
+          label(t.side); plane(t.lo); plane(t.hi); mix(t.patch);
+        }
       }
       mix(L.k);
       mix(L.mode.m);

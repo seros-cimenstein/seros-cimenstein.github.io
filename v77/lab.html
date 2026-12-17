@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>REC · lab</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="page/icons/icon.svg" type="image/svg+xml">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { color: #f4f4ee; font-family: ui-monospace, 'DejaVu Sans Mono', 'Liberation Mono', 'Cascadia Mono', Menlo, Consolas, monospace; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #000; touch-action: none; outline: none; }
+  .osd { position: fixed; inset: 0; pointer-events: none; z-index: 2; font-size: clamp(13px, 2.3vw, 26px); letter-spacing: 0.08em; text-transform: uppercase; text-shadow: 0.08em 0.08em 0 rgba(0, 0, 0, 0.75), 0 0 0.3em rgba(0, 0, 0, 0.35); }
+  .osd > div { position: absolute; display: flex; align-items: center; gap: 0.7em; white-space: nowrap; }
+  .osd-tl { top: max(4.5vh, env(safe-area-inset-top)); left: max(5vw, env(safe-area-inset-left)); }
+  .osd-tr { top: max(4.5vh, env(safe-area-inset-top)); right: max(5vw, env(safe-area-inset-right)); }
+  .osd-bl { bottom: max(5vh, env(safe-area-inset-bottom)); left: max(5vw, env(safe-area-inset-left)); }
+  .rec-dot { color: #ff2a1e; animation: blink 1s steps(1, end) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .battery { position: relative; display: inline-flex; gap: 0.12em; padding: 0.12em; width: 1.9em; height: 0.75em; border: 0.11em solid currentColor; box-shadow: 0.08em 0.08em 0 rgba(0, 0, 0, 0.75); }
+  .battery::after { content: ''; position: absolute; right: -0.3em; top: 0.2em; width: 0.16em; height: 0.35em; background: currentColor; }
+  .battery i { flex: 1; background: currentColor; }
+  .battery i:last-child { animation: blink 2s steps(1, end) infinite; }
+  .gate { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2em; background: rgba(0, 0, 18, 0.82); cursor: pointer; text-transform: uppercase; letter-spacing: 0.14em; font-size: clamp(14px, 2.6vw, 28px); text-shadow: 0.08em 0.08em 0 #000; touch-action: manipulation; }
+  .gate[hidden] { display: none; }
+  .gate .play { color: #f4f4ee; background: #1d2bd1; padding: 0.2em 0.7em; box-shadow: 0.12em 0.12em 0 #000; }
+  .gate .hint { font-size: 0.6em; opacity: 0.75; letter-spacing: 0.1em; text-align: center; line-height: 1.7; max-width: 80vw; }
+  .gate .hint .coarse { display: none; }
+  .gate a { color: #9fd0ff; pointer-events: auto; }
+  .gate.failed { cursor: default; }
+  .touch { display: none; position: fixed; inset: 0; z-index: 3; touch-action: none; }
+  .touch .zone { position: absolute; top: 0; bottom: 0; touch-action: none; }
+  .touch .zone-move { left: 0; width: 50%; }
+  .touch .zone-look { right: 0; width: 50%; }
+  .stick, .stick-knob { position: fixed; left: 0; top: 0; border-radius: 50%; pointer-events: none; visibility: hidden; }
+  .stick { width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid rgba(244, 244, 238, 0.35); }
+  .touch .act { position: absolute; right: max(5vw, env(safe-area-inset-right)); width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(244, 244, 238, 0.35); background: rgba(0, 0, 0, 0.2); color: rgba(244, 244, 238, 0.7); font: inherit; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; touch-action: none; padding: 0; }
+  .touch .act-jump { bottom: max(14vh, calc(env(safe-area-inset-bottom) + 84px)); }
+  .touch .act-crouch { bottom: max(14vh, calc(env(safe-area-inset-bottom) + 84px)); right: calc(max(5vw, env(safe-area-inset-right)) + 80px); }
+  .touch .act-prone { bottom: max(14vh, calc(env(safe-area-inset-bottom) + 84px)); right: calc(max(5vw, env(safe-area-inset-right)) + 160px); }
+  .touch .act[aria-pressed="true"] { background: rgba(244, 244, 238, 0.3); color: #000; }
+  .stick-knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; background: rgba(244, 244, 238, 0.35); }
+  @media (pointer: coarse) {
+    html.lab-started .touch { display: block; }
+    .gate .hint .fine { display: none; }
+    .gate .hint .coarse { display: inline; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+<script src="shared/arch.js"></script>
+<script src="shared/gait.js"></script>
+<script type="module" src="lab/app/main.js"></script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Camcorder view of an empty, yellow-wallpapered office building."></canvas>
+
+<div class="osd" aria-hidden="true">
+  <div class="osd-tl"><span class="rec-dot">&#9679;</span><span>REC</span></div>
+  <div class="osd-tr"><span>SP</span><span id="osd-counter">00:00:00</span><span class="battery"><i></i><i></i><i></i></span></div>
+  <div class="osd-bl"><span id="osd-date">NOV 23 1996</span></div>
+</div>
+
+<div class="touch" id="touch" aria-hidden="true">
+  <div class="zone zone-move" id="touch-move"></div>
+  <div class="zone zone-look" id="touch-look"></div>
+  <div class="stick" id="stick"></div>
+  <div class="stick-knob" id="stick-knob"></div>
+  <button type="button" class="act act-prone" id="touch-prone" data-act="prone" aria-pressed="false" tabindex="-1">prone</button>
+  <button type="button" class="act act-crouch" id="touch-crouch" data-act="crouch" aria-pressed="false" tabindex="-1">duck</button>
+  <button type="button" class="act act-jump" id="touch-jump" data-act="jump" tabindex="-1">jump</button>
+</div>
+
+<div class="gate" id="gate" role="button" tabindex="0" aria-label="Start">
+  <span class="play" id="gate-title">PLAY &#9656;</span>
+  <span id="gate-text">click to start the tape</span>
+  <span class="hint" id="gate-hint"><span class="fine">WASD / arrows walk &middot; shift runs &middot; space jumps &middot; hold C crouches &middot; Z goes prone &middot; mouse looks &middot; esc pauses</span><span class="coarse">left thumb walks &middot; right thumb looks &middot; buttons jump / duck / prone</span><br><a href="/">back to the page</a></span>
+</div>
+</body>
+</html>

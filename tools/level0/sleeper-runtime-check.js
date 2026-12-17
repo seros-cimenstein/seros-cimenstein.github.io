@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Figure = require('../../shared/figure');
-const Stride = require('../../shared/stride');
+const Ragdoll = require('../../shared/ragdoll');
 const driver = fs.readFileSync(require.resolve('../../level0/app/16-people.js'), 'utf8');
 
 function game({ floor = () => 0, random = () => 0.04 } = {}) {
@@ -14,8 +14,8 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   let walker, drawn = null, renders = 0, pushTo, pushes = 0;
   const window = {
     Figure,
-    Stride: { ...Stride, create(...args) { return walker = Stride.create(...args); } },
-    get Ragdoll() { assert.fail('the live Sleeper used the standalone ragdoll'); },
+    Ragdoll: { ...Ragdoll, create(...args) { return walker = Ragdoll.create(...args); } },
+    get Stride() { assert.fail('the live Sleeper used the legacy walker'); },
   };
   const S = {
     bench: true, DEG: Math.PI / 180, wrap: a => ((a + 180) % 360 + 360) % 360 - 180,
@@ -24,7 +24,8 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
     syncSketch() {}, requestFrame() {}, syncSettings() {},
     L: {
       supportAt(x, z) { return { floorY: floor(x, z), ceilY: 3, solid: false }; },
-      isSolid: () => false, segPush: (x, z) => [x, z], visible3: () => false,
+      // The live renderer round-trips through its local chunk window.
+      isSolid: () => false, segPush: (x, z) => [x + 64 - 64, z + 64 - 64], visible3: () => false,
       propPush(x, z) {
         if (!pushTo) return [x, z];
         pushes++;
@@ -36,8 +37,9 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
         assert.equal(slot, 1);
         assert.ok(figure.prims.length > 0);
         assert.notEqual(floor(walker.x, walker.z), -4, 'drew the Sleeper over the pit');
-        for (const foot of walker.feet) {
-          if (foot.down) assert.notEqual(floor(foot.x, foot.z), -4, 'planted a foot over the pit');
+        assert.equal(walker.state, 'walk');
+        for (const [side, foot] of walker.walkFeet.entries()) {
+          if (walker.wk.down[side]) assert.notEqual(floor(foot.x, foot.z), -4, 'planted a foot over the pit');
         }
         drawn = figure;
         renders++;
@@ -58,11 +60,43 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
 {
   const { S } = game();
   S.peopleTool({ on: true });
-  for (let t = 1; t < 50000 && !S.sleeperAt(); t += 250) S.stepPeople(t);
+  let t = 1;
+  for (; t < 50000 && !S.sleeperAt(); t += 250) S.stepPeople(t);
   assert.ok(S.sleeperAt(), 'ambient encounter did not spawn');
+  const start = S.peopleTool();
+  // Spawn resets the clock: one baseline tick, then five seconds at the idle timer rate.
+  for (let i = 0; i <= 20; i++, t += 250) S.stepPeople(t);
+  const end = S.peopleTool();
+  assert.equal(end.age - start.age, 5);
+  assert.ok(end.steps > start.steps && Math.hypot(end.x - start.x, end.z - start.z) > 0.1, 'stalled at 250 ms updates');
 }
 
-// Live driver, real Stride/Figure: he walks on a low rise and takes a pause mood.
+// A heel-first landing can leave the ankle clear but put the toe through the wall.
+{
+  const { S } = game();
+  S.L.segPush = (x, z, radius) => {
+    const wall = 1.5 - radius;
+    return [Math.max(-wall, Math.min(wall, x)), Math.max(-wall, Math.min(wall, z))];
+  };
+  const world = S.sleeperTerrain(() => 0, false);
+  const w = Ragdoll.create(Figure.SLEEPER, 2), out = {};
+  Ragdoll.walk(w, 0, 0, 0, 0);
+  for (const goal of [0, 0.8, Math.PI / 2, 2.4, Math.PI, -1.9]) {
+    for (let i = 0; i < 150; i++) {
+      Ragdoll.step(w, 1 / 30, world, { speed: 1.1, goal });
+      const { prims, n } = Figure.place(Figure.SLEEPER, w.x, w.y, w.z, 0, out, w.pose);
+      for (let j = 0; j < n * Figure.STRIDE; j += Figure.STRIDE) {
+        for (let end = 0; end < 2; end++) {
+          const p = j + end * 3;
+          const reach = Math.max(Math.abs(prims[p]), Math.abs(prims[p + 2])) + prims[j + 6 + end];
+          if (!(reach <= 1.5)) assert.fail(`capsule crossed room wall by ${reach - 1.5} m`);
+        }
+      }
+    }
+  }
+}
+
+// Live driver, real Ragdoll/Figure: he walks on a low rise and takes a pause mood.
 {
   const ramp = z => Math.max(0, Math.min(0.4, z * 0.18));
   const g = game({ floor: (x, z) => ramp(z) });
@@ -99,6 +133,32 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   assert.ok(!('x' in g.place([0, 1, 0])), 'accepted a spawn on the bottom of the trench');
 }
 
+// A backward impulse at rest: catch on the near bank, or tuck up
+// against the wall. Check the actual heel and wall-facing body surface.
+for (const trench of [true, false]) {
+  const edge = trench ? -0.38 : -0.46;
+  const g = game({ floor: (x, z) => trench && z < edge && z > edge - 0.17 ? -4 : 0 });
+  if (!trench) g.S.L.segPush = (x, z, radius) => [x, Math.max(z, edge + radius)];
+  const world = g.S.sleeperTerrain(() => 0, false), r = Ragdoll.create(Figure.SLEEPER, 86), body = {};
+  Ragdoll.walk(r, 0, 0, 0, 0);
+  let reached = false;
+  for (let i = 0; i < 120; i++) {
+    if (i === 30) for (let j = 0; j < r.im.length; j++) if (r.im[j]) r.Q[j * 3 + 2] += 1 / 120;
+    Ragdoll.step(r, 1 / 30, world, { speed: 0, goal: 0 });
+    assert.ok(r.P[1] > 0.6 && r.P[13] > 1 && r.wk.down[r.wk.st], 'lost support during backstep');
+    if (r.wk.footfall && r.P[47 + 12 * r.wk.st] < -0.1) reached = true;
+    const { n, prims } = Figure.place(Figure.SLEEPER, r.x, r.y, r.z, 0, body, r.pose);
+    for (let j = 0; j < n; j++) {
+      const joint = Figure.SLEEPER.shapes[j][0];
+      if (trench && (!/^an[RL]$/.test(joint) || !r.wk.down[joint === 'anR' ? 0 : 1])) continue;
+      const o = j * Figure.STRIDE;
+      assert.ok(Math.min(prims[o + 2] - prims[o + 6], prims[o + 5] - prims[o + 7]) >= edge,
+        trench ? 'heel overhung the trench' : 'body clipped the wall behind');
+    }
+  }
+  assert.ok(reached, 'never tried to step back');
+}
+
 // A collider correction can be much larger than a normal stride. Its landing is supported,
 // but the swept route cuts through the trench. The same correction on flat carpet must work.
 {
@@ -132,4 +192,4 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
   assert.equal(g.renders, n);
   assert.equal(g.S.sleeperAt(), null);
 }
-console.log('SLEEPER runtime ok: ambient spawn, supported walk, old controls ignored, trench and swept corrections blocked, floor-loss exit');
+console.log('SLEEPER runtime ok: 250 ms encounter, room turns, supported walk, old controls ignored, trench and swept corrections blocked, floor-loss exit');

@@ -120,6 +120,7 @@
     document.addEventListener('visibilitychange', () => {
       state.visible = !document.hidden;
       if (!state.visible) {
+        S.clearEncounters('hide');
         if (state.raf) cancelAnimationFrame(state.raf);
         state.raf = 0;
         state.stillJob++;

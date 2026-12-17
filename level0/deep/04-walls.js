@@ -24,7 +24,7 @@
     }
 
     // Thin rectangular solids drive reachability and become cell-clipped renderer faces.
-    function buildWalls(r, k, seam, bodyPoint, amp) {
+    function buildWalls(r, k, seam, bodyPoint, amp, allowWing = true) {
       const { cx, cz, seed, depth, cluster, skeleton, macro } = r;
       const recallTier = r.recallOrder[k];
       const finish = finishOf(depth);
@@ -153,8 +153,11 @@
       };
       for (const p of walls) place(p, true);
       for (const p of boundedList) { countFaces(budget, p, 1); countCaps(budget, p, 1); }
-      buildSkeleton(skeleton, {
+      const candidate = allowWing && r.biome && !R.connector && !clear.some(Boolean) ? r.biome : null;
+      const biome = buildSkeleton(skeleton, {
         r, k, rand, storeyRand, twinSeed, shift, recallTier, recallLoss: r.recallLoss,
+        // Never displace a connector, structural column or local change of level.
+        biome: candidate,
         lines, lane, seam, turn, margin, h, v, mass, pillar, stub, windowWall, batch,
         free: (a, b, c, d) => !onRamp(rect(a, b, c, d)),
       });
@@ -185,7 +188,11 @@
         if (seam.S[i]) doorCells.add(NC - CS + i);
       }
       const rooms = extractRooms(mesh.segN, doorCells);
-      planLights({ lamp, segN: mesh.segN, ceil, fl, open, turn, r, finish, tier: recallTier, rooms, amp });
+      const attempted = candidate && r.sys.generatorRevision >= 5;
+      const rejection = attempted ? guardCut ? 'body guard' : !biome ? 'placement' :
+        walk.repairs ? 'repair' : walk.pockets ? 'pocket' : validateWing(mesh, biome, walk, seam, R) : null;
+      planLights({ lamp, segN: mesh.segN, ceil, fl, open, turn, r, finish, tier: recallTier, rooms, amp,
+        wing: attempted && !rejection ? biome : null });
       // A connector fixes its own lamps, the same in both storeys and every layout; a two-cell
       // fixture of the layout's that it cuts in half goes as a whole.
       const step = turn ? CS : 1;
@@ -199,11 +206,50 @@
       // Recall loss dims a module; a connector keeps its storeys' light the same on both sides.
       const twin = !!R.connector;
       return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, open, tint, lamp, relief: kinds,
+        // The survey path describes a complete assembly, never a repaired fragment.
+        rejection, biome: biome && !rejection && !walk.repairs && !walk.pockets ? biome : null,
         vari: R.vari, conn: R.conn, voidCells: R.void, props: R.props, connector: R.connector ? R.connector.kind : null,
         mood: finish.mood * (r.recallLoss >= 3 && !twin ? 0.85 : 1), recallTier, guardCut,
         repairs: walk.repairs, pockets: walk.pockets };
     }
 
+    // Use the repair flood for connectivity, then check the actual emitted
+    // faces between raster nodes. Never retain the flood in the layout cache.
+    function validateWing(mesh, wing, walk, seam, R) {
+      const { WALK_SIDE: n, WALK_STEP: step, WALK_RADIUS: radius } = S;
+      if (mesh.maxFaces > FACE_SLOTS) return 'face budget';
+      if (!wing.patches?.length || wing.patches.length > 4 || wing.patches.some(
+        ([a,b,c,d]) => !(a >= 0 && b >= 0 && a < c && b < d && c <= CS && d <= CS))) return 'floor fit';
+      const cell = x => Math.max(0, Math.min(n - 1, Math.round(x / step) - 1));
+      const reached = (x,z) => walk.state[cell(z) * n + cell(x)] === 2;
+      for (const side of ['W','E','N','S']) {
+        let connected = false;
+        for (let i = 0; i < CS; i++) {
+          if (!seam[side][i]) continue;
+          const p = i + .5;
+          connected ||= side === 'W' ? reached(.5,p) : side === 'E' ? reached(CS-.5,p) :
+            side === 'N' ? reached(p,.5) : reached(p,CS-.5);
+          if (!seam[side][i+1]) {
+            if (!connected) return 'blocked exit';
+            connected = false;
+          }
+        }
+      }
+      for (let i = 1; i < wing.path.length; i++) {
+        const [a,b] = wing.path[i-1], [c,d] = wing.path[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(c-a,d-b) / .1));
+        for (let j = 0; j <= steps; j++) {
+          const x = a + (c-a)*j/steps, z = b + (d-b)*j/steps, k = Math.floor(z)*CS + Math.floor(x);
+          if (!reached(x,z) || R.void[k] || R.ceil[k] - R.fl[k] < 1.75) return 'unsupported path';
+          for (const f of mesh.segs) {
+            const dx = Math.max(0, Math.min(f.ax,f.bx)-x, x-Math.max(f.ax,f.bx));
+            const dz = Math.max(0, Math.min(f.az,f.bz)-z, z-Math.max(f.az,f.bz));
+            if (dx*dx + dz*dz < radius*radius) return 'blocked path';
+          }
+        }
+      }
+      return null;
+    }
     // Count the same clipped edges as makeFaces(), before allocating geometry.
     function countFaces(count, p, delta) {
       const x0 = snap(p.x0), x1 = snap(p.x1), z0 = snap(p.z0), z1 = snap(p.z1);

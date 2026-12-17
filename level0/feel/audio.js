@@ -253,7 +253,8 @@
       else if (area === 'clinical' || area === 'white') { cutoff = 540; roomFreq = 210; roomQ = 0.8; aGain = 0.14; }
       else if (area === 'hotel' || area === 'domestic') { cutoff = 310; roomFreq = 140; roomQ = 0.7; aGain = 0.13; }
 
-      ballastFilter.frequency.setTargetAtTime(cutoff, now, tc);
+      const damping = field?.finishMix || 0;
+      ballastFilter.frequency.setTargetAtTime(cutoff * (1 - .23 * damping), now, tc);
       if (roomFilter) {
         roomFilter.frequency.setTargetAtTime(roomFreq, now, tc);
         roomFilter.Q.setTargetAtTime(roomQ, now, tc);
@@ -266,7 +267,7 @@
       const atrium = clamp(Math.max(tallFactor, openVolume * 2.5), 0, 1);
       hallDelay.delayTime.setTargetAtTime(Math.min(0.36, 0.06 + 0.032 * ceilH), now, tc);
       const baseFb = area === 'pool' ? 0.45 : area === 'service' ? 0.36 : area === 'hotel' || area === 'domestic' ? 0.16 : 0.3;
-      hallFb.gain.setTargetAtTime(clamp(baseFb + 0.22 * atrium, 0.14, 0.56), now, tc);
+      hallFb.gain.setTargetAtTime(clamp(baseFb + 0.22 * atrium, 0.14, 0.56) * (1 - .3 * damping), now, tc);
       if (hallIn) hallIn.gain.setTargetAtTime(0.30 + 0.26 * atrium, now, tc);
       if (crossSlabGain) {
         const slabLevel = clamp(crossMuffled * 0.22 * (1 - 0.6 * Math.min(1, crossOpen)), 0, 0.28);
@@ -382,9 +383,9 @@
   const ready = () => active && !muted && ctx && ctx.state === 'running' && noiseBuf && masterGain;
 
   // far > 0: someone else's footfall, that loud (0..1) and darkened through a lowpass at lp Hz.
-  function footstep(vari, ceilH, fast, isEcho, pan, far = 0, lp = 650) {
+  function footstep(vari, ceilH, fast, isEcho, pan, far = 0, lp = 650, finish = 0) {
     try {
-      if (!ready()) return;
+      if (!ready()) return false;
       const now = ctx.currentTime + (isEcho ? 0.36 : 0);
       const run = fast && !isEcho;
       const muffled = isEcho || far > 0;
@@ -397,24 +398,25 @@
         playNoiseBurst(now, 'bandpass', 310 * fm, 3.5, 0.058 * dm, 0.24 * mul, lowpassHz, out);
       } else if (v === 9) {
         playNoiseBurst(now, 'bandpass', 1050 * fm, 2.4, 0.042 * dm, 0.22 * mul, lowpassHz, out);
-        if (muffled) return;
+        if (muffled) return true;
         const refl = 0.08 * clamp((ceilH || 3.0) / 3.0, 0.5, 1.8) * mul;
         playNoiseBurst(now + 0.095, 'bandpass', 1050 * fm, 2.4, 0.042 * dm, refl, undefined, out);
         const fd = 1050 + Math.random() * 300;
         if (Math.random() < 0.12) tone(out, now + 0.04, fd, fd, 0, 0.045, 0.045);
       } else if (v === 3 || v === 4 || v === 5 || v === 6 || v === 10 || v === 11) {
         playNoiseBurst(now, 'bandpass', 920 * fm, 2.2, 0.042 * dm, 0.22 * mul, lowpassHz, out);
-        if (muffled) return;
+        if (muffled) return true;
         tone(out, now, 150, 150, 0, 0.14 * mul, 0.042 * dm);
       } else {
-        playNoiseBurst(now, 'lowpass', 220 * fm, 0.7, 0.070 * dm, 0.18 * mul, lowpassHz, out);
+        playNoiseBurst(now, 'lowpass', [220,145,182,310][finish] * fm, 0.7, 0.070 * dm, 0.18 * mul, lowpassHz, out);
       }
-    } catch (e) { /* silent no-op */ }
+      return true;
+    } catch (e) { return false; }
   }
 
   // side: -1 left foot, +1 right foot.
-  function step(vari, ceilH, fast, side) {
-    footstep(vari, ceilH, fast, false, (side || 0) * 0.22);
+  function step(vari, ceilH, fast, side, finish = 0) {
+    footstep(vari, ceilH, fast, false, (side || 0) * 0.22, 0, 650, finish);
   }
 
   function echo(vari, ceilH, pan = 0) {
@@ -423,7 +425,7 @@
 
   // Someone else walking: k 0..1 loudness, lp the lowpass (darker through walls).
   function far(vari, ceilH, pan, k, lp) {
-    footstep(vari, ceilH, false, false, pan, Math.max(0.001, k), lp);
+    return k > 0 && footstep(vari, ceilH, false, false, pan, Math.max(0.001, k), lp);
   }
 
   // A landing, k in 0..1: a falling body thump and a dull floor hit, darker on carpet.
@@ -475,5 +477,6 @@
     } catch (e) { /* silent no-op */ }
   }
 
-  window.BackroomsAudio = { start, stop, update, setMuted, isMuted, step, echo, far, land, flicker };
+  window.BackroomsAudio = { start, stop, update, setMuted, isMuted, step, echo, far, land, flicker,
+    running: () => !!ready() };
 })();

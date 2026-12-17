@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Level 0 pixel/light goldens and render micro-bench. Node only, no dependencies.
  *
- *   node tools/level0/golden.js --write deep   record the deep goldens (tools/level0/golden/v19-deep.json);
+ *   node tools/level0/golden.js --write deep   record the deep goldens (tools/level0/golden/v20-deep.json);
  *                                              tour goldens are immutable, so --write tour is refused
  *   node tools/level0/golden.js --check [tour|deep]  compare against them; exit 1 on any difference
  *   node tools/level0/golden.js --check --base DIR   the MICRO A/B against DIR (as --micro --base DIR),
@@ -16,7 +16,7 @@
  *   --base DIR     reference render.js, loaded as a second instance in this process. --check
  *                  renders it at failing poses for differing-pixel counts and base/diff PNGs,
  *                  and times it interleaved with --root (MICRO-FLAT, MICRO-DEEP), as --micro.
- *   --golden FILE  golden file (default tools/level0/golden/v18.json; deep falls back to v19-deep.json)
+ *   --golden FILE  golden file (default tools/level0/golden/v18.json; deep uses v20-deep.json)
  *   --out DIR      PNGs of failing images (default /tmp/l0-golden)
  *   --label ID     also write tools/results/ID.json
  *
@@ -27,7 +27,8 @@
  * compares every depth ≤ 1 chunk's solid, lamp and vari against tools/level0/golden/v18-protected.json
  * and every depth 2 chunk against that file's guard group, and requires a ceiling height field
  * of 2.6 m and no dark cells in both (the ring's 3 x 3 bakes read the guard band).
- * `deep` (v19-deep.json once the deep grammar changes): the 8 deep poses at both still sizes,
+ * `deep` (v20-deep.json; pass --golden tools/level0/golden/v19-deep.json for the old grammar):
+ * the 8 deep poses at both still sizes,
  * each with its own seed, the geometry hash of the 11×11 chunks around its chunk and the light
  * maps of the chunks baked at it, plus a per-pixel image pitched −30°. Poses are copied from
  * tools/level0/poses.json by --write; --check and --micro read them back from the golden file.
@@ -62,14 +63,14 @@ const { execFileSync } = require('node:child_process');
 const { loadRenderer: compileRenderer, requireQuantum, requireArch } = require('../lib/engine.js');
 
 const TOOLS = __dirname;
+const DEEP_GOLDEN = path.join(TOOLS, 'golden', 'v20-deep.json');
 // The deep level's plan comes from quantum.js, exactly as world.js wires it. A renderer that
 // has no plan API (an exported BASE) is left alone.
-const QuantumModel = requireQuantum();
 
 function wireQuantum(inst, seed) {
   const { L } = inst;
   if (typeof L.setPlanSource !== 'function' || typeof L.edgeFor !== 'function') return;
-  const sys = QuantumModel.create({ seed, edgeOf: (cx, cz, side) => L.edgeFor(cx, cz, side), far: 52 });
+  const sys = requireQuantum(inst.dir).create({ seed, edgeOf: (cx, cz, side) => L.edgeFor(cx, cz, side), far: 52 });
   inst.Q = sys;
   L.setPlanSource((cx, cz) => sys.layout(cx + ',' + cz));
 }
@@ -196,7 +197,7 @@ function loadRenderer(dir) {
     for (const m of maps) for (const v of m.values()) if (v && v.solid === info.solid) return v;
     throw new Error('chunk record not found in ' + file);
   };
-  const inst = { L, chunk, file, sha256: digest.digest('hex'), defaultSeed };
+  const inst = { L, chunk, file, dir, sha256: digest.digest('hex'), defaultSeed };
   wireQuantum(inst, L.seed());
   return inst;
 }
@@ -353,7 +354,7 @@ function computeSection(dir, section, src) {
 }
 function writeGolden(o, cand) {
   const src = posesFromSource(cand.defaultSeed);
-  if (path.resolve(o.golden) === path.join(TOOLS, 'golden', 'v18.json')) o.golden = path.join(TOOLS, 'golden', 'v19-deep.json');
+  if (path.resolve(o.golden) === path.join(TOOLS, 'golden', 'v18.json')) o.golden = DEEP_GOLDEN;
   let g = { about: 'Pixel and light goldens of render.js, written by `node tools/level0/golden.js --write`; see its header.', format: 1 };
   if (o.write.length < SECTIONS.length && fs.existsSync(o.golden)) g = JSON.parse(fs.readFileSync(o.golden, 'utf8'));
   for (const s of o.write) g[s] = computeSection(o.root, s, src);
@@ -594,8 +595,10 @@ function main() {
   if (golden) {
     const v18 = JSON.parse(fs.readFileSync(path.join(TOOLS, 'golden', 'v18.json'), 'utf8'));
     golden.tour = v18.tour;
-    const deepFile = path.join(TOOLS, 'golden', 'v19-deep.json');
-    if (path.resolve(o.golden) === path.join(TOOLS, 'golden', 'v18.json') && fs.existsSync(deepFile)) { golden.deep = JSON.parse(fs.readFileSync(deepFile, 'utf8')).deep; o.deepGolden = deepFile; }
+    if (path.resolve(o.golden) === path.join(TOOLS, 'golden', 'v18.json')) {
+      golden.deep = JSON.parse(fs.readFileSync(DEEP_GOLDEN, 'utf8')).deep;
+      o.deepGolden = DEEP_GOLDEN;
+    }
   }
   // MICRO runs before GOLD: GOLD compiles and runs --root's render.js in ~60 fresh
   // instances, which would leave only that side warm in V8 and bias the A/B.

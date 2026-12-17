@@ -179,7 +179,12 @@
           quantumLamps(ch);
           ensureRoomLight(ch, (plan.rooms || []).concat(plan.secondRooms || []));
         }
+        const planBiome = plan.biome;
         ch.quantum = { k: plan.k, mode: plan.mode, rooms: (plan.rooms || []).length, hash: plan.hash, segs: segs.length,
+          generatorRevision: plan.generatorRevision,
+          historyStage: plan.historyStage || 0, historyRevision: plan.historyRevision || 0,
+          biome: planBiome?.family || null, carpet: planBiome?.carpet || null,
+          patches: planBiome?.patches || null, thresholds: planBiome?.thresholds || null,
           wallT: plan.wallT || 0, seam: plan.seam || null, skeleton: plan.skeleton || null,
           recallTier: plan.recallTier || null, recallLoss: plan.recallLoss || 0 };
         return;

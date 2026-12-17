@@ -12,6 +12,7 @@
     /* ---------- Render window: 5 x 5 chunks per storey layer, in flat arrays ---------- */
     const WC = 5, WW = WC * CS, WL = WW * LR;
     const STACK_N = 5, CENTER_LI = 2;
+    const MAX_PATCH = 4, PATCH_STRIDE = MAX_PATCH * 4;
 
     function allocLayer(primary) {
       return {
@@ -29,6 +30,17 @@
         lamp: new Uint8Array(WW * WW),
         vari: new Uint8Array(WW * WW),
         tint: new Uint8Array(WW * WW),
+        finish: new Uint8Array(WW * WW),
+        carpet: new Array(WC * WC).fill(null),
+        cut: new Float32Array(WC * WC * 4),
+        // v5 fitted finish transport: original immutable local patches, their boundary
+        // thresholds, the copied seam opening bits, and the derived seam clips.
+        patchN: new Uint8Array(WC * WC),
+        fitted: new Uint8Array(WC * WC),
+        patch: new Float32Array(WC * WC * PATCH_STRIDE),
+        thr: new Array(WC * WC).fill(null),
+        seamBits: new Array(WC * WC).fill(null),
+        clip: new Array(WC * WC).fill(null),
         ce: new Float64Array(WW * WW).fill(CEIL),
         fl: new Float64Array(WW * WW),
         flGx: new Float32Array(WW * WW),
@@ -96,12 +108,23 @@
 
     function clearChunkInLayer(cxOff, czOff, L) {
       const bx = cxOff * CS, bz = czOff * CS;
+      const ci = czOff * WC + cxOff;
+      L.carpet[ci] = null;
+      L.patchN[ci] = 0;
+      L.fitted[ci] = 0;
+      L.thr[ci] = null;
+      L.seamBits[ci] = null;
+      L.clip[ci] = null;
+      const po = ci * PATCH_STRIDE, co = ci * 4;
+      L.patch.fill(0, po, po + PATCH_STRIDE);
+      L.cut[co] = 0; L.cut[co + 1] = 0; L.cut[co + 2] = 0; L.cut[co + 3] = 0;
       for (let z = 0; z < CS; z++) {
         const o = (bz + z) * WW + bx;
         L.solid.fill(0, o, o + CS);
         L.lamp.fill(0, o, o + CS);
         L.vari.fill(0, o, o + CS);
         L.tint.fill(0, o, o + CS);
+        L.finish.fill(0, o, o + CS);
         L.ce.fill(CEIL, o, o + CS);
         L.fl.fill(0, o, o + CS);
         L.flGx.fill(0, o, o + CS);
@@ -131,12 +154,41 @@
       let anyGrad = false;
       for (let i = 0; i < CS * CS; i++) if (ch.flGx[i] || ch.flGz[i] || ch.ceGx[i] || ch.ceGz[i]) { anyGrad = true; break; }
       const bx = (physCx(ch.cx) - windowState.wcx + 2) * CS, bz = (ch.cz - windowState.wcz + 2) * CS;
+      const family = ch.quantum?.biome;
+      const base = family === 'cleared-office' ? 1 : family === 'offset-bays' ? 2 : family === 'approach-hall' ? 3 : 0;
+      const finish = base ? base + 3 * ch.quantum.historyStage : 0;
+      const ci = (bz / CS) * WC + bx / CS;
+      L.carpet[ci] = ch.quantum?.carpet || null;
+      const co = ci * 4;
+      L.cut[co] = 0; L.cut[co + 1] = 0; L.cut[co + 2] = 0; L.cut[co + 3] = 0;
+      const srcPatches = ch.quantum?.patches;
+      const fitted = Array.isArray(srcPatches) ? 1 : 0;
+      L.fitted[ci] = fitted;
+      L.patchN[ci] = 0;
+      const po = ci * PATCH_STRIDE;
+      L.patch.fill(0, po, po + PATCH_STRIDE);
+      if (fitted) {
+        const n = Math.min(MAX_PATCH, srcPatches.length);
+        for (let p = 0; p < n; p++) {
+          const r = srcPatches[p];
+          if (!r || r.length < 4) continue;
+          const np = L.patchN[ci], o = po + np * 4;
+          L.patch[o] = r[0]; L.patch[o + 1] = r[1]; L.patch[o + 2] = r[2]; L.patch[o + 3] = r[3];
+          L.patchN[ci] = np + 1;
+        }
+      }
+      // Thresholds and edge masks belong to the completed layout. Only the
+      // resolved interval clips below are local to this moving window.
+      L.thr[ci] = ch.quantum?.thresholds || null;
+      L.seamBits[ci] = fitted ? ch.quantum.seam : null;
+      L.clip[ci] = null;
       for (let z = 0; z < CS; z++) {
         const o = (bz + z) * WW + bx, s = z * CS;
         L.solid.set(ch.solid.subarray(s, s + CS), o);
         L.lamp.set(ch.lamp.subarray(s, s + CS), o);
         L.vari.set(ch.vari.subarray(s, s + CS), o);
         L.tint.set(ch.tint.subarray(s, s + CS), o);
+        L.finish.fill(finish, o, o + CS);
         L.ce.set(ch.ce.subarray(s, s + CS), o);
         L.fl.set(ch.fl.subarray(s, s + CS), o);
         L.open.set(ch.open.subarray(s, s + CS), o);
@@ -206,10 +258,18 @@
 
     function shiftLayer(L, dx, dz) {
       const grids = [
-        L.solid, L.lamp, L.vari, L.tint, L.ce, L.fl, L.flGx, L.flGz,
+        L.solid, L.lamp, L.vari, L.tint, L.finish, L.ce, L.fl, L.flGx, L.flGz,
         L.ceGx, L.ceGz, L.open, L.segN, L.bounded, L.mood, L.prop,
       ];
       for (const a of grids) shiftBlock(a, WW, dx, dz, 1);
+      const cdx = dx / CS, cdz = dz / CS;
+      shiftBlock(L.carpet, WC, cdx, cdz, 1);
+      shiftBlock(L.patchN, WC, cdx, cdz, 1);
+      shiftBlock(L.fitted, WC, cdx, cdz, 1);
+      shiftBlock(L.patch, WC, cdx, cdz, PATCH_STRIDE);
+      shiftBlock(L.thr, WC, cdx, cdz, 1);
+      shiftBlock(L.seamBits, WC, cdx, cdz, 1);
+      shiftBlock(L.clip, WC, cdx, cdz, 1);
       if ((dx || dz) && L.seg) {
         const x0 = Math.max(0, dx), x1 = Math.min(WW, WW + dx);
         const z0 = Math.max(0, dz), z1 = Math.min(WW, WW + dz);
@@ -229,7 +289,124 @@
       shiftBlock(L.floor, WL, dx * LR, dz * LR, 1);
     }
 
+    function pushFinishClip(L, ci, x0, z0, x1, z1) {
+      if (!(x1 > x0) || !(z1 > z0)) return;
+      if (x0 < 0) x0 = 0; if (z0 < 0) z0 = 0;
+      if (x1 > CS) x1 = CS; if (z1 > CS) z1 = CS;
+      if (!(x1 > x0) || !(z1 > z0)) return;
+      let list = L.clip[ci];
+      if (!list) list = L.clip[ci] = [];
+      for (let i = 0; i < list.length; i += 4) {
+        if (list[i] === x0 && list[i + 1] === z0 && list[i + 2] === x1 && list[i + 3] === z1) return;
+      }
+      list.push(x0, z0, x1, z1);
+    }
+
+    function addFinishJoint(L, owner, neigh, side, pa, pb, lo, hi) {
+      const P = L.patch;
+      const ao = owner * PATCH_STRIDE + pa * 4;
+      const bo = neigh * PATCH_STRIDE + pb * 4;
+      if (side === 'W') {
+        // Owner's W side reaches its west seam; neighbour's matching E side its east seam.
+        const ae = P[ao], be = P[bo + 2];
+        if (ae > 0) pushFinishClip(L, owner, 0, lo, ae, hi);
+        if (be < CS) pushFinishClip(L, neigh, be, lo, CS, hi);
+      } else {
+        // Owner's N side reaches its north seam; neighbour's matching S side its south seam.
+        const ae = P[ao + 1], be = P[bo + 3];
+        if (ae > 0) pushFinishClip(L, owner, lo, 0, hi, ae);
+        if (be < CS) pushFinishClip(L, neigh, lo, be, hi, CS);
+      }
+    }
+
+    // Derive v5 seam joints from the immutable original patches, thresholds and seam bits
+    // every time. Each seam is owned by its W or N side, so a seam is resolved once and
+    // the resulting interval clips are added on both chunks. Unloaded or changed
+    // neighbours simply produce no joint, so the previous clips disappear.
+    function resolveFinishJoints(L) {
+      for (let i = 0; i < WC * WC; i++) L.clip[i] = null;
+      const { fitted, thr, seamBits, patchN, finish } = L;
+      for (let cz = 0; cz < WC; cz++) {
+        for (let cx = 0; cx < WC; cx++) {
+          const i = cz * WC + cx;
+          if (!L.chunkLoaded[i] || !fitted[i]) continue;
+          for (let si = 0; si < 2; si++) {
+            const side = si === 0 ? 'W' : 'N';
+            let ni, nx = cx, nz = cz;
+            if (side === 'W') { if (cx === 0) continue; ni = i - 1; nx = cx - 1; }
+            else { if (cz === 0) continue; ni = i - WC; nz = cz - 1; }
+            if (!L.chunkLoaded[ni] || !fitted[ni]) continue;
+            const f = finish[cz * CS * WW + cx * CS];
+            const fn = finish[nz * CS * WW + nx * CS];
+            if (!f || !fn || f%3 !== fn%3) continue;
+            const opp = side === 'W' ? 'E' : 'S';
+            const taList = thr[i], tbList = thr[ni];
+            if (!taList || !tbList) continue;
+            const bi = seamBits[i], bn = seamBits[ni];
+            if (!bi || !bn) continue;
+            const bsI = bi[side], bsN = bn[opp];
+            if (!bsI || !bsN) continue;
+            const pni = patchN[i], pnn = patchN[ni];
+            if (!pni || !pnn) continue;
+            const bitLim = Math.min(bsI.length, bsN.length);
+            for (let ai = 0; ai < taList.length; ai++) {
+              const ta = taList[ai];
+              if (!ta || ta.side !== side) continue;
+              const pa = ta.patch | 0;
+              if (pa < 0 || pa >= pni) continue;
+              let alo = +ta.lo, ahi = +ta.hi;
+              if (!(ahi > alo)) continue;
+              if (alo < 0) alo = 0; if (ahi > CS) ahi = CS;
+              if (!(ahi > alo)) continue;
+              for (let ti = 0; ti < tbList.length; ti++) {
+                const tb = tbList[ti];
+                if (!tb || tb.side !== opp) continue;
+                const pb = tb.patch | 0;
+                if (pb < 0 || pb >= pnn) continue;
+                let blo = +tb.lo, bhi = +tb.hi;
+                if (!(bhi > blo)) continue;
+                if (blo < 0) blo = 0; if (bhi > CS) bhi = CS;
+                if (!(bhi > blo)) continue;
+                const lo = alo > blo ? alo : blo, hi = ahi < bhi ? ahi : bhi;
+                if (!(hi > lo)) continue;
+                let k = Math.floor(lo);
+                if (k < 0) k = 0;
+                const kEnd = Math.min(CS, Math.ceil(hi), bitLim);
+                while (k < kEnd) {
+                  if (!(bsI[k] && bsN[k])) { k++; continue; }
+                  let k1 = k + 1;
+                  while (k1 < kEnd && bsI[k1] && bsN[k1]) k1++;
+                  const clo = lo > k ? lo : k;
+                  const chi = hi < k1 ? hi : k1;
+                  if (chi > clo) addFinishJoint(L, i, ni, side, pa, pb, clo, chi);
+                  k = k1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     function scanLayerFlags(L) {
+      // Rejoin matching wings on both sides after a shift or a new collapse.
+      // Work from the original cuts: a wing reverting to yellow restores the
+      // neighbouring thresholds as well, without rebuilding either plan.
+      for (let i = 0; i < WC * WC; i++) {
+        const cut = L.carpet[i];
+        const o = i * 4;
+        if (!cut || !L.chunkLoaded[i]) {
+          L.cut[o] = 0; L.cut[o + 1] = 0; L.cut[o + 2] = 0; L.cut[o + 3] = 0;
+          continue;
+        }
+        const x = i % WC * CS, z = (i / WC | 0) * CS, k = z * WW + x;
+        const f = L.finish[k];
+        L.cut[o] = x + (x && L.finish[k - 1] === f ? 0 : cut[0]);
+        L.cut[o + 1] = z + (z && L.finish[k - WW] === f ? 0 : cut[1]);
+        L.cut[o + 2] = x + (x + CS < WW && L.finish[k + CS] === f ? CS : cut[2]);
+        L.cut[o + 3] = z + (z + CS < WW && L.finish[k + CS * WW] === f ? CS : cut[3]);
+      }
+      resolveFinishJoints(L);
       let hasSlope = false, hasSeg = false, hasLean = false, hasProp = false, hasOpen = false;
       for (let i = 0; i < WW * WW; i++) {
         if (L.flGx[i] || L.flGz[i] || L.ceGx[i] || L.ceGz[i]) hasSlope = true;
@@ -511,11 +688,41 @@
       }
     }
 
+    // Finish under a window-local point, in window-local metres. Half-open patches and
+    // seam clips; an ordinary (v4/v3) chunk uses the resolved whole-side cut rectangle.
+    function floorFinishAt(L, x, z) {
+      if (!L || x < 0 || z < 0 || x >= WW || z >= WW) return 0;
+      const ix = Math.floor(x), iz = Math.floor(z);
+      const f = L.finish[iz * WW + ix];
+      if (!f) return 0;
+      const cx = (ix / CS) | 0, cz = (iz / CS) | 0, ci = cz * WC + cx;
+      if (!L.chunkLoaded[ci]) return 0;
+      if (L.fitted[ci]) {
+        const lx = x - cx * CS, lz = z - cz * CS;
+        const P = L.patch, po = ci * PATCH_STRIDE, n = L.patchN[ci];
+        for (let p = 0; p < n; p++) {
+          const o = po + p * 4;
+          if (lx >= P[o] && lx < P[o + 2] && lz >= P[o + 1] && lz < P[o + 3]) return f;
+        }
+        const clips = L.clip ? L.clip[ci] : null;
+        if (clips) {
+          for (let i = 0; i < clips.length; i += 4) {
+            if (lx >= clips[i] && lx < clips[i + 2] && lz >= clips[i + 1] && lz < clips[i + 3]) return f;
+          }
+        }
+        return 0;
+      }
+      const cut = L.cut, o = ci * 4;
+      if (x < cut[o] || z < cut[o + 1] || x >= cut[o + 2] || z >= cut[o + 3]) return 0;
+      return f;
+    }
+
     Object.assign(S, { WW, WL, STACK_N, CENTER_LI, wLayers, layerForStorey,
       wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen,
       wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, inWindow, copyLight,
       winStats, focus, invalidate, invalidateBake, refreshChunk, refresh, bumpPlanVersion,
-      getPlanVersion, resetWindow, CRUMB_SHAPES, crumbMark, crumbErase, crumbClear, showCrumbs, syncCrumbs });
+      getPlanVersion, resetWindow, CRUMB_SHAPES, crumbMark, crumbErase, crumbClear, showCrumbs, syncCrumbs,
+      resolveFinishJoints, floorFinishAt });
     return function link() { ({ windowFlags, provisional, planBakes } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['04-window'] = install;

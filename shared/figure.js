@@ -133,8 +133,8 @@
 
   // The Sleeper, ~1.74 m: our own Level 0 resident. A stocky plush figure in worn cream fur,
   // faceless, head bowed as if he dozed off standing and never woke. Soft S-curve back (rounded
-  // upper back, lumbar in, one round seat), thick legs right down to the ankle, heavy arms
-  // hanging a little forward into round mitts. The renderer adds the wear: carpet damp soaked
+  // upper back, lumbar in, round seat), heavy thighs, high calves and arms hanging a little
+  // forward into cupped mitts. The renderer adds the wear: carpet damp soaked
   // up from the feet.
   const SLEEPER = {
     name: 'the Sleeper',
@@ -170,57 +170,63 @@
     },
     // Radii are the plush core; the renderer's fur shell (about 2 cm) sits on top of it.
     shapes: [
-      // Bowed faceless head: cranium, face, chin, back of the skull.
-      ['head', [0, 0.020, -0.012], 'head', [0, 0.040, -0.004], 0.092, 0.086, M.FUR_HEAD],
-      ['head', [0, 0.000, 0.014], 'head', [0, -0.044, 0.030], 0.088, 0.070, M.FUR_HEAD],
-      ['head', [0, -0.050, 0.026], 'head', [0, -0.078, 0.036], 0.064, 0.052, M.FUR_HEAD],
-      ['head', [0, 0.006, -0.034], 'head', [0, -0.048, -0.040], 0.080, 0.064, M.FUR_HEAD],
+      // Narrow jaw tucked under the dome. Keep the chin off the chest
+      // even when he bows: the neck is a separate column behind it.
+      ['head', [0, 0.027, -0.012], 'head', [0, 0.071, -0.014], 0.087, 0.077, M.FUR_HEAD],
+      ['head', [0, 0.027, 0.016], 'head', [0, -0.032, 0.034], 0.082, 0.054, M.FUR_HEAD],
+      ['head', [0, 0.029, -0.039], 'head', [0, -0.017, -0.035], 0.070, 0.055, M.FUR_HEAD],
+      ['head', [0, -0.027, -0.014], 'neck', [0, -0.049, -0.016], 0.046, 0.056, M.FUR],
 
-      // A thick collar of fur for a neck, and shoulders sloping down from it.
-      ['head', [0, -0.068, -0.012], 'neck', [0, 0, 0], 0.074, 0.086, M.FUR],
-      ['neck', [0.030, 0, -0.012], 'shR', [-0.020, 0.010, -0.006], 0.076, 0.070, M.FUR],
-      ['neck', [-0.030, 0, -0.012], 'shL', [0.020, 0.010, -0.006], 0.076, 0.070, M.FUR],
+      // Trapezius rides with the back, not the lolling head. Its outer
+      // edge meets the deltoid just inside the moving shoulder joint.
+      ['chest', [0.030, 0.155, -0.020], 'shR', [-0.020, -0.032, -0.012], 0.055, 0.059, M.FUR],
+      ['chest', [-0.030, 0.155, -0.020], 'shL', [0.020, -0.032, -0.012], 0.055, 0.059, M.FUR],
+      ['chest', [0, 0.083, -0.042], 'chest', [0, -0.058, -0.017], 0.103, 0.098, M.FUR],
+      ['chest', [0, 0.060, 0.012], 'waist', [0, 0, 0.016], 0.116, 0.092, M.FUR],
+      ['chest', [0.073, 0.048, -0.008], 'waist', [0.043, 0, 0], 0.108, 0.086, M.FUR],
+      ['chest', [-0.073, 0.048, -0.008], 'waist', [-0.043, 0, 0], 0.108, 0.086, M.FUR],
+      ['chest', [0.063, 0.071, 0.023], 'shR', [-0.036, -0.050, 0.010], 0.091, 0.069, M.FUR],
+      ['chest', [-0.063, 0.071, 0.023], 'shL', [0.036, -0.050, 0.010], 0.091, 0.069, M.FUR],
 
-      // Torso: rounded upper back, middle, two sides, upper chest into the shoulders.
-      ['chest', [0, 0.110, -0.040], 'chest', [0, 0.000, -0.036], 0.104, 0.100, M.FUR],
-      ['chest', [0, 0.060, 0.012], 'waist', [0, 0, 0.016], 0.120, 0.105, M.FUR],
-      ['chest', [0.070, 0.040, -0.004], 'waist', [0.055, 0, -0.002], 0.118, 0.106, M.FUR],
-      ['chest', [-0.070, 0.040, -0.004], 'waist', [-0.055, 0, -0.002], 0.118, 0.106, M.FUR],
-      ['chest', [0.070, 0.100, 0], 'shR', [-0.030, -0.010, 0], 0.108, 0.080, M.FUR],
-      ['chest', [-0.070, 0.100, 0], 'shL', [0.030, -0.010, 0], 0.108, 0.080, M.FUR],
+      // Flank broadens over the hip. Pair the two buttocks across the
+      // sacrum, each running into its own thigh rather than a low shelf.
+      ['waist', [0, 0, 0.004], 'pelvis', [0, 0, 0], 0.096, 0.105, M.FUR],
+      ['waist', [0.043, 0, 0], 'pelvis', [0.072, 0.006, -0.010], 0.086, 0.095, M.FUR],
+      ['waist', [-0.043, 0, 0], 'pelvis', [-0.072, 0.006, -0.010], 0.086, 0.095, M.FUR],
+      ['pelvis', [0.054, 0.019, -0.035], 'hipR', [-0.009, -0.056, -0.021], 0.092, 0.071, M.FUR],
+      ['pelvis', [-0.054, 0.019, -0.035], 'hipL', [0.009, -0.056, -0.021], 0.092, 0.071, M.FUR],
+      ['pelvis', [0, -0.015, -0.010], 'pelvis', [0, -0.092, 0], 0.097, 0.052, M.FUR],
 
-      // Waist into the hips, lower back easing into one round seat, crotch.
-      ['waist', [0, 0, 0.004], 'pelvis', [0, 0, 0], 0.105, 0.112, M.FUR],
-      ['waist', [0.055, 0, 0], 'pelvis', [0.070, 0, -0.012], 0.106, 0.104, M.FUR],
-      ['waist', [-0.055, 0, 0], 'pelvis', [-0.070, 0, -0.012], 0.106, 0.104, M.FUR],
-      ['waist', [0, 0.020, -0.026], 'pelvis', [0, -0.010, -0.044], 0.098, 0.104, M.FUR],
-      ['pelvis', [0.052, -0.010, -0.050], 'hipR', [-0.040, -0.040, -0.030], 0.090, 0.072, M.FUR],
-      ['pelvis', [-0.052, -0.010, -0.050], 'hipL', [0.040, -0.040, -0.030], 0.090, 0.072, M.FUR],
-      ['pelvis', [0, -0.050, 0], 'pelvis', [0, -0.105, 0.004], 0.080, 0.062, M.FUR],
+      // The shoulder cap rolls down the upper arm. Fuller near the
+      // elbow, the forearm narrows into the heel of the hand.
+      ['shR', [-0.003, -0.040, 0], 'shR', [0.026, -0.100, 0.004], 0.062, 0.060, M.FUR],
+      ['shL', [0.003, -0.040, 0], 'shL', [-0.026, -0.100, 0.004], 0.062, 0.060, M.FUR],
+      ['shR', [0.028, -0.080, 0.008], 'elR', [0, 0, 0], 0.058, 0.039, M.FUR],
+      ['shL', [-0.028, -0.080, 0.008], 'elL', [0, 0, 0], 0.058, 0.039, M.FUR],
+      ['elR', [0.004, -0.026, 0.004], 'wrR', [0, 0, 0], 0.052, 0.032, M.FUR],
+      ['elL', [-0.004, -0.026, 0.004], 'wrL', [0, 0, 0], 0.052, 0.032, M.FUR],
+      // Cupped palms, with the thumb folded forward under the fur.
+      ['wrR', [0, 0.002, 0], 'haR', [-0.003, -0.031, 0.003], 0.036, 0.046, M.FUR],
+      ['wrL', [0, 0.002, 0], 'haL', [0.003, -0.031, 0.003], 0.036, 0.046, M.FUR],
+      ['haR', [-0.006, 0.031, 0.021], 'haR', [-0.020, -0.008, 0.027], 0.033, 0.030, M.FUR],
+      ['haL', [0.006, 0.031, 0.021], 'haL', [0.020, -0.008, 0.027], 0.033, 0.030, M.FUR],
 
-      // Arms: shoulder ball, heavy upper arm and forearm, round mitt.
-      ['shR', [0.010, 0, 0], 'shR', [0.020, -0.030, 0], 0.070, 0.064, M.FUR],
-      ['shL', [-0.010, 0, 0], 'shL', [-0.020, -0.030, 0], 0.070, 0.064, M.FUR],
-      ['shR', [0.015, -0.020, 0], 'elR', [0, 0, 0], 0.054, 0.046, M.FUR],
-      ['shL', [-0.015, -0.020, 0], 'elL', [0, 0, 0], 0.054, 0.046, M.FUR],
-      ['elR', [0, 0, 0], 'wrR', [0, 0, 0], 0.046, 0.043, M.FUR],
-      ['elL', [0, 0, 0], 'wrL', [0, 0, 0], 0.046, 0.043, M.FUR],
-      ['wrR', [0, 0, 0], 'haR', [0, 0, 0], 0.045, 0.056, M.FUR],
-      ['wrL', [0, 0, 0], 'haL', [0, 0, 0], 0.045, 0.056, M.FUR],
-      ['haR', [0, -0.012, 0.004], 'haR', [0, -0.030, 0.008], 0.056, 0.046, M.FUR],
-      ['haL', [0, -0.012, 0.004], 'haL', [0, -0.030, 0.008], 0.056, 0.046, M.FUR],
+      // Quad bulge sits high and forward of the thigh, calf behind the
+      // shin. Leave the knee and Achilles exposed between the masses.
+      ['hipR', [0, -0.006, 0], 'knR', [0, 0, 0], 0.079, 0.049, M.FUR],
+      ['hipL', [0, -0.006, 0], 'knL', [0, 0, 0], 0.079, 0.049, M.FUR],
+      ['hipR', [0.007, -0.022, 0.013], 'hipR', [0.006, -0.206, 0.034], 0.076, 0.059, M.FUR],
+      ['hipL', [-0.007, -0.022, 0.013], 'hipL', [-0.006, -0.206, 0.034], 0.076, 0.059, M.FUR],
+      ['knR', [0, 0, 0], 'anR', [0, 0, 0], 0.049, 0.036, M.FUR],
+      ['knL', [0, 0, 0], 'anL', [0, 0, 0], 0.049, 0.036, M.FUR],
+      ['knR', [0.004, -0.077, -0.016], 'knR', [0, -0.201, -0.024], 0.055, 0.046, M.FUR],
+      ['knL', [-0.004, -0.077, -0.016], 'knL', [0, -0.201, -0.024], 0.055, 0.046, M.FUR],
 
-      // Legs, thick to the ankle: thigh, shin, calf, ankle and a round foot.
-      ['hipR', [0, -0.010, 0], 'knR', [0, 0, 0], 0.078, 0.060, M.FUR],
-      ['hipL', [0, -0.010, 0], 'knL', [0, 0, 0], 0.078, 0.060, M.FUR],
-      ['knR', [0, 0, 0], 'anR', [0, 0, 0], 0.060, 0.050, M.FUR],
-      ['knL', [0, 0, 0], 'anL', [0, 0, 0], 0.060, 0.050, M.FUR],
-      ['knR', [0, -0.050, -0.014], 'knR', [0, -0.160, -0.016], 0.058, 0.054, M.FUR],
-      ['knL', [0, -0.050, -0.014], 'knL', [0, -0.160, -0.016], 0.058, 0.054, M.FUR],
-      ['anR', [0, -0.010, -0.010], 'ftR', [0, 0, -0.010], 0.052, 0.048, M.FUR],
-      ['anL', [0, -0.010, -0.010], 'ftL', [0, 0, -0.010], 0.052, 0.048, M.FUR],
-      ['ftR', [0, 0, -0.010], 'ftR', [0, -0.004, 0.045], 0.048, 0.040, M.FUR],
-      ['ftL', [0, 0, -0.010], 'ftL', [0, -0.004, 0.045], 0.048, 0.040, M.FUR],
+      // Rounded heel below the ankle; a long instep rolling over the toes.
+      ['anR', [0, -0.032, -0.015], 'ftR', [0, 0, -0.010], 0.048, 0.048, M.FUR],
+      ['anL', [0, -0.032, -0.015], 'ftL', [0, 0, -0.010], 0.048, 0.048, M.FUR],
+      ['ftR', [0, 0, -0.010], 'ftR', [0.002, -0.009, 0.052], 0.048, 0.031, M.FUR],
+      ['ftL', [0, 0, -0.010], 'ftL', [-0.002, -0.009, 0.052], 0.048, 0.031, M.FUR],
     ],
   };
 
@@ -305,7 +311,37 @@
     return out;
   }
 
-  const Figure = { M, SEREF, SLEEPER, STRIDE, XF, place };
+  // A distant, faceless crossing. No facial materials, hair, glasses or fur.
+  const TRACE = {
+    kind:'trace', height:1.69, palette:{0:[.18,.17,.14],3:[.24,.23,.2],4:[.12,.12,.1]},
+    joints:{head:[0,1.58,0],neck:[0,1.43,0],chest:[0,1.28,0],hip:[0,.87,0]},
+    shapes:[['neck',[0,.084,0],'head',[0,.005,0],.089,.105,3],
+      ['chest',[0,.055,0],'hip',[0,.05,0],.183,.145,3]]
+  };
+  for (const side of [-1,1]) {
+    for (const [name,x,y] of [['sh',.17,1.36],['el',.22,1.08],['hand',.24,.82],
+      ['leg',.09,.89],['knee',.1,.48],['foot',.1,.061]]) TRACE.joints[name+side]=[x*side,y,0];
+    const link=(a,b,r,t,m)=>TRACE.shapes.push([a+side,[0,0,0],b+side,[0,0,0],r,t,m]);
+    link('sh','el',.072,.058,3); link('el','hand',.058,.044,3);
+    link('leg','knee',.093,.07,4); link('knee','foot',.07,.052,4);
+    TRACE.shapes.push(['foot'+side,[0,0,-.025],'foot'+side,[0,0,.13],.06,.048,4]);
+  }
+  function tracePose(phase) {
+    const names=Object.keys(TRACE.joints), pos=new Float64Array(names.length*3), rot=new Float64Array(names.length*9);
+    names.forEach((name,i)=>{
+      pos.set(TRACE.joints[name],3*i);rot.set(IDENT,i*9);
+      const side=name.endsWith('-1')?-1:1, swing=Math.cos(phase)*side;
+      if (name.startsWith('foot')) {
+        pos[3*i+2]=.29*swing;
+        pos[3*i+1]+=.12*Math.max(0,-side*Math.sin(phase));
+      } else if (name.startsWith('knee')) pos[3*i+2]=.09+.15*swing;
+      else if (name.startsWith('hand')) pos[3*i+2]=.04-.22*swing;
+      else if (name.startsWith('el')) pos[3*i+2]=-.035-.11*swing;
+      else pos[3*i+1]+=.023*Math.abs(Math.sin(phase));
+    });
+    return {names,pos,rot};
+  }
+  const Figure = { M, SEREF, SLEEPER, TRACE, tracePose, STRIDE, XF, place };
   if (typeof window !== 'undefined') window.Figure = Figure;
   if (typeof module !== 'undefined') module.exports = Figure;
 })();

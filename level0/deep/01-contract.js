@@ -8,7 +8,7 @@
 'use strict';
 (function (root) {
   function install(S) {
-    const VERSION = 3;
+    const VERSION = 5;
     const CS = 16;                    // chunk size in cells (metres)
     const NC = CS * CS;
     const CEIL = 2.6;                 // bay ceiling base (render.js's CEIL)
@@ -23,6 +23,7 @@
       seed: 20261109,
       K: 6,
       depth: 3,
+      biomes: true,         // v3 snapshots retain the original open-floor generator
       omega0: 0.08,        // rad/s at E = 1: the slowest oscillation is ~40-75 s
       coupling: 1.2,       // off-diagonal H, as a fraction of omega0 (times temperature)
       // Heat dial, dimensionless, T = 1 is the old (cold) model exactly:
@@ -150,6 +151,77 @@
         : (p < 55 ? lean : 'open-floor');
     }
 
+    // Physical footprint first, vertical thinning second. A higher floor
+    // can lose a fringe, but cannot inherit a different competing building.
+    function territoryOf(cx, cz, seed, cluster, macro) {
+      const { physCx, storeyOf, depthAt, connectorAt } = S.Arch.level0;
+      const x = physCx(cx);
+      if (depthAt(x, cz) < 3) return null;
+      let winner = null;
+      const sites = new Set();
+      function consider(site, spine) {
+        if (sites.has(site.id)) return;
+        sites.add(site.id);
+        const rand = rng(hash(site.gx,site.gz,0xb107,seed));
+        if (rand() >= .48) return;
+        const family = rand() < .7 ? 'cleared-office' : 'offset-bays';
+        const dx = x + .5 - site.sx, dz = cz + .5 - site.sz;
+        const u = (spine.alongX ? dx : dz) + rand() - .5;
+        const v = (spine.alongX ? dz : dx) + (rand() < .5 ? -1 : 1);
+        const length = 1.9 + 1.2*rand(), width = 1.1 + .8*rand();
+        let distance = Math.hypot(u/length,v/width);
+        for (const sign of [-1,1]) {
+          const along = sign*u/length;
+          const offset = (rand() - .5)*2.5;
+          distance = Math.min(distance, Math.hypot((along-.58)/.7,
+            (v - offset*along)/(width * Math.max(.25,.85-.48*along))));
+        }
+        const score = 1 - distance - (site === cluster ? 0 : .27);
+        if (score <= 0 || (winner && (score < winner.score || score === winner.score && site.id >= winner.id))) return;
+        winner = { id: site.id, family, score, axis: spine.alongX ? 'x' : 'z' };
+      }
+      consider(cluster, macro.spine);
+      for (const [dx,dz] of NB_CHUNK) {
+        const site = S.Arch.clusterOf(x+dx,cz+dz,seed);
+        if (!sites.has(site.id)) consider(site,S.Arch.spineOf(site,seed));
+      }
+      if (!winner) return null;
+      const t = Math.min(1,1.55*winner.score - .13*Math.abs(storeyOf(cx)));
+      if (t <= 0) return null;
+      const { id, axis } = winner;
+      let family = winner.family;
+      // A tall approach belongs to the footprint of an actual ground-floor
+      // hall, even on floors where its route cannot be built.
+      for (const [dx,dz] of NB_CHUNK) {
+        const c = connectorAt(x+dx,cz+dz,seed);
+        if (c?.level === 0 && (c.kind === 'atrium' || c.kind === 'mezzanine') && c.stories > 1) {
+          family = 'approach-hall';
+          break;
+        }
+      }
+      return { id: id + ':' + family, family, strength: t*t*(3-2*t), core: t >= .7, axis };
+    }
+
+    // A pocket grows from one side of the building spine, not one roll per room.
+    // The jittered cluster clips its edge. Physical coordinates keep the same
+    // pocket on every floor; local relief still takes precedence over it.
+    function biomeOf(cx, cz, seed, cluster, macro, skeleton) {
+      if (macro.role !== 'wing' || skeleton !== 'open-floor') return null;
+      const pcx = S.Arch.level0.physCx(cx);
+      if (S.Arch.level0.depthAt(pcx, cz) < 3) return null;
+      const site = rng(hash(cluster.gx, cluster.gz, 0xb107, seed));
+      if (site() >= 0.48) return null;
+      const family = site() < 0.7 ? 'cleared-office' : 'offset-bays';
+      const dx = pcx + 0.5 - cluster.sx, dz = cz + 0.5 - cluster.sz;
+      const along = macro.spine.alongX ? dx : dz, across = macro.spine.alongX ? dz : dx;
+      const u = (along + site() - 0.5) / (1.6 + 1.6 * site());
+      const v = (across + (site() < 0.5 ? -1 : 1)) / (1.5 + 1.7 * site());
+      const edge = 1 - Math.hypot(u, v) + 0.3 * (unit(hash(pcx, cz, 0xb108, seed)) - 0.5);
+      if (edge <= 0) return null;
+      const t = Math.min(1, edge * 1.5);
+      return { family, strength: t * t * (3 - 2 * t) };
+    }
+
     function recallOrder(cx, cz, seed) {
       const perm = RECALL_TIERS.slice(), rand = rng(hash(cx, cz, 0x6a01, seed));
       for (let i = perm.length - 1; i > 0; i--) {
@@ -160,7 +232,7 @@
     }
 
     Object.assign(S, { VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
-      edgeOpenings, SIN, basisFor, GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf,
+      edgeOpenings, SIN, basisFor, GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf, biomeOf, territoryOf,
       recallOrder });
     return function link() {};
   }

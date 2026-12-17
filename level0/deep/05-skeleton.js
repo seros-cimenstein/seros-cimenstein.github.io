@@ -350,6 +350,10 @@
     // so sparse carpet contrasts sharply with dense schizoid clusters.
     function buildOpenFloor(g) {
       const { r, rand, storeyRand, shift, recallTier, h, v, pillar, stub, lines, seam, turn, margin, batch } = g;
+      if (g.biome) {
+        const plan = buildWing(g);
+        if (plan) return plan;
+      }
       const d = densityOf(r.cx, r.cz, r.seed, r.cluster);
       const goal = Math.max(1, Math.round(9 * d ** 1.2)), gap = 3.2 - 1.9 * d, reachMore = 3.5 + 3 * (1 - d);
       const placed = [];
@@ -606,6 +610,416 @@
 
       stampTwinMotif(g, placed);
       stampRecallChange(g, placed);
+    }
+
+    // Plan in metres out from the spine (u) and across its wing (v).
+    // Flip the whole assembly, never individual joints. Neither eligibility
+    // nor a failed placement consumes a draw from the ordinary floor stream.
+    function buildWingV4(g) {
+      const { r, k, turn, biome, batch, mass } = g;
+      const { family, strength } = biome;
+      const pcx = S.Arch.level0.physCx(r.cx);
+      const rand = rng(hash(pcx, r.cz, 0xb109 + k * 137, r.seed));
+      const outward = (turn ? r.cz : pcx) > r.macro.spine.row;
+      const left = rand() < 0.5;
+      const u = (d) => outward ? d : CS - d, v = (w) => left ? w : CS - w;
+      const path = [];
+      const step = (d, w) => path.push(turn ? [v(w), u(d)] : [u(d), v(w)]);
+      // Cut the new floor at the partition lines, not the module boundary.
+      // Keep these four local coordinates only when the entire batch survives.
+      let carpet;
+      const fit = (a, b, c, e) => {
+        const lo = Math.min(u(a), u(c)), hi = Math.max(u(a), u(c));
+        const near = Math.min(v(b), v(e)), far = Math.max(v(b), v(e));
+        carpet = turn ? [near, lo, far, hi] : [lo, near, hi, far];
+      };
+      const wall = (a, b, c, e) => mass(u(outward ? a : c), v(left ? b : e),
+        u(outward ? c : a), v(left ? e : b));
+      const rail = (a, b, w) => wall(a, w - T, b, w + T);
+      const screen = (d, a, b) => wall(d - T, a, d + T, b);
+      const roll = (lo, hi) => quarter(lo + rand() * (hi - lo));
+
+      // At the fringe the approach widens and the bay rhythm thins out.
+      // The ceiling stays at its ordinary low height; only the clear span changes.
+      const width = roll(2.25, 3.0) + quarter(1.25 * (1 - strength));
+      const built = batch(() => {
+        if (family === 'cleared-office') {
+          // Two unequal runs hide a broad, unbroken carpet behind the inside
+          // corner. A cross wall catches the eye straight on. Its length decides
+          // how far round the turn one must walk to see the neighbouring wing.
+          const outer = roll(1.75, 2.5), inner = outer + width;
+          const end = roll(7, 9) + quarter(1.75 * strength);
+          const gap = roll(2.25, 3.5), stop = end + gap, bend = end + gap / 2;
+          const start = roll(1.5, 2.75), side = roll(1.5, 2.5);
+          const axis = outer + width / 2;
+          const lip = rand() < 0.55;
+          if (!rail(lip ? start - T : start, end, inner) || !screen(stop, 1.5, inner + roll(1.5, 6))) return false;
+          // Sometimes the outside opens into a second way in. A return at
+          // the far end of the carpet can partition a shallow parallel bay.
+          if (end > 8 && rand() < 0.45) {
+            const cut = roll(4, end - 4);
+            if (!rail(side, cut, outer) || !rail(cut + roll(1.5, 2.25), end, outer)) return false;
+          } else if (!rail(side, end + roll(-1, 0.5), outer)) return false;
+          const back = lip ? roll(10, 14) : 13.5;
+          if (lip && !screen(start, inner + T, back)) return false;
+          // Where an enclosing wall exists across the broad bay, run up
+          // to it. On an open side keep the through traffic on old carpet.
+          const far = turn ? (left ? 'E' : 'W') : (left ? 'S' : 'N');
+          fit(lip ? start : Math.max(side, start), outer, stop, g.seam[far].every(Boolean) ? back : CS);
+          step(3, axis); step(bend, axis); step(bend, 11.5); step(4.5, 11.5);
+        } else {
+          // Open pairs of wall ends frame the next bay without a lintel.
+          // Offset their apertures in a drift or a fold; occasionally a bay
+          // continues sideways instead of meeting a second partition.
+          const count = 2 + Math.round(strength + rand());
+          const first = roll(2.75, 4), last = roll(12, 13.25);
+          const mid = roll(7.25, 8.75), skew = roll(0.75, 1.5);
+          const fold = rand() < 0.5;
+          let near = 0, far = CS;
+          for (let i = 0; i < count; i++) {
+            const t = i / (count - 1);
+            const d = quarter(first + t * (last - first)) + (i && i < count - 1 ? roll(-0.5, 0.5) : 0);
+            const axis = mid + quarter(skew * (fold ? i % 2 : 2 * t - 1));
+            const half = (width + roll(0, 1)) / 2;
+            const a = roll(1.5, 2.25);
+            if (!screen(d, a, axis - half)) return false;
+            near = Math.max(near, a);
+            if (!i || i === count - 1 || rand() > 0.35) {
+              const b = roll(13.75, 14.5);
+              if (!screen(d, axis + half, b)) return false;
+              far = Math.min(far, b);
+            }
+            if (!i) step(1, axis);
+            step(d, axis);
+            if (i === count - 1) step(15, axis);
+          }
+          fit(first, near, last, far);
+        }
+        return true;
+      });
+      return built ? { family, strength, path, carpet } : null;
+    }
+
+    // v5 fitted wings: the same two families, but every accepted plan is fitted to real
+    // wall endpoints/rails and returns immutable local patches plus thresholds for neighbour
+    // matching. The v4 branch above stays byte-for-byte identical for generatorRevision < 5.
+    // A hall is an approach to an existing flight, never a second stair
+    // generator. Invert the stamp's orthonormal basis (including mirrors).
+    function hallRoute(stamp, upper, mouth) {
+      const { OPEN_UP, OPEN_DN, STOREY_H } = S.Arch.level0;
+      const up = stamp.routes.find(([name]) => name === 'up0')?.[1];
+      if (!upper || !up || up.length !== 2 || !stamp.routes.some(([name]) => name === 'down0')) return null;
+      const o = stamp.local(0,0), a = stamp.local(1,0), b = stamp.local(0,1);
+      const [foot, head] = up.map(([u,v,l]) => [
+        (a[0]-o[0])*(u-o[0]) + (a[1]-o[1])*(v-o[1]),
+        (b[0]-o[0])*(u-o[0]) + (b[1]-o[1])*(v-o[1]), l*STOREY_H]);
+      const cell = (x,z) => Math.floor(z)*CS + Math.floor(x);
+      const walls = s => s.walls.concat(s.bounded, s.props);
+      const below = walls(stamp), above = walls(upper);
+      const blocked = (boxes,x,z,y,h,radius) => boxes.some(w =>
+        x > w.x0-radius && x < w.x1+radius && z > w.z0-radius && z < w.z1+radius &&
+        (w.y0 === undefined || w.y0 < y+h && (w.y1 ?? w.y0+w.h) > y));
+      const safe = (x,z) => {
+        const i = cell(x,z);
+        return (stamp.clear[i] || Math.min(x,z,CS-x,CS-z) <= 1) && !stamp.void[i] &&
+          !blocked(below,x,z,.05,1.75,.36) && !stamp.cells.some(c => c.i === i && (c.fl || c.flGx || c.flGz));
+      };
+      const line = (p,q,ok) => {
+        const n = Math.ceil(Math.hypot(p[0]-q[0], p[1]-q[1]) * 12) || 1;
+        for (let j=0; j<=n; j++) if (!ok(p[0]+(q[0]-p[0])*j/n,p[1]+(q[1]-p[1])*j/n,j/n)) return false;
+        return true;
+      };
+      if (upper.void[cell(...head)] || blocked(above,head[0],head[1],.05,1.75,.36)) return null;
+      // Check the actual line from the upper landing to the floor beside
+      // the first tread, including the complete thickness of the slab.
+      if (!line(head,foot,(x,z,t) => {
+        const y = (STOREY_H+1.6)*(1-t)+.12*t, i = cell(x,z);
+        if (y < STOREY_H && y > 2.6 && (!(stamp.open[i]&OPEN_UP) || !(upper.open[i]&OPEN_DN))) return false;
+        return y < STOREY_H ? !blocked(below,x,z,y,.01,0) : !blocked(above,x,z,y-STOREY_H,.01,0);
+      })) return null;
+      for (const corner of [[mouth[0],foot[1],0],[foot[0],mouth[1],0]]) {
+        if (line(mouth,corner,safe) && line(corner,foot,safe)) return [mouth,corner,foot,head];
+      }
+      return null;
+    }
+
+    function buildApproachHall(g, rand) {
+      const { r, seam, turn, batch, mass } = g;
+      const A = S.Arch.level0;
+      for (const [i,[dx,dz]] of S.NB_CHUNK.entries()) {
+        const cx = r.cx+dx, cz = r.cz+dz, c = A.connectorAt(cx,cz,r.seed);
+        if (!c || c.level || c.stories < 2 || !['atrium','mezzanine'].includes(c.kind) || !c.open.some(Boolean)) continue;
+        const side = S.SIDES[i], bits = seam[side], opposite = r.sys.edgeOf(r.cx,r.cz,side);
+        const point = (u,v) => dx ? [dx > 0 ? u : CS-u,v] : [v,dz > 0 ? u : CS-u];
+        for (let lo=0, hi; lo<CS; lo=hi) {
+          hi=lo+1;
+          if (!bits[lo] || !opposite[lo]) continue;
+          while (hi<CS && bits[hi] && opposite[hi]) hi++;
+          if (hi-lo < 2) continue;
+          const mid = (lo+hi)/2;
+          if (mid < 3.5 || mid > 12.5) continue;
+          const mouth = point(CS+.55,mid);
+          const route = hallRoute(c,A.connectorAt(cx+A.STOREY_SPAN,cz,r.seed),[mouth[0]-dx*CS,mouth[1]-dz*CS,0]);
+          if (!route) continue;
+          const sign = mid < 8 ? 1 : -1, offset = mid+sign*quarter(4+rand()*1.5);
+          const bend = quarter(8+rand()*2), half = 1.35 + .35*(1-g.biome.strength);
+          const rect = (u,v,p,q) => {
+            const [x,z] = point(u,v), [xx,zz] = point(p,q);
+            return [Math.min(x,xx),Math.min(z,zz),Math.max(x,xx),Math.max(z,zz)];
+          };
+          const rail = (u,v,p,q) => {
+            const [x,z,xx,zz] = rect(u,v,p,q);
+            return turn ? mass(z,x,zz,xx) : mass(x,z,xx,zz);
+          };
+          const inner = mid+sign*half, outer = offset-sign*half;
+          if (!batch(() =>
+            rail(2,offset+sign*(half-T),bend+half+T,offset+sign*(half+T)) &&
+            rail(2,outer-T,bend-half-T,outer+T) &&
+            rail(bend-half-T,outer+sign*T,bend-half+T,mid-sign*(half+T)) &&
+            rail(bend+half-T,offset+sign*(half-T),bend+half+T,inner-sign*T) &&
+            rail(bend+half+T,inner-T,14.25,inner+T) &&
+            rail(bend-half+T,mid-sign*half-T,14.25,mid-sign*half+T))) return null;
+          const patches = [rect(2,offset-half,bend-half,offset+half),
+            rect(bend-half,mid-sign*half,bend+half,offset+sign*half), rect(bend+half,mid-half,14.25,mid+half)];
+          return { ...g.biome, path: [point(2.75,offset),point(bend,offset),point(bend,mid),point(15.4,mid)],
+            patches: Object.freeze(patches.map(Object.freeze)), thresholds: [],
+            upperRoute: route.map(([x,z,y]) => [x+dx*CS,z+dz*CS,y]), connector: [cx,cz] };
+        }
+      }
+      return null;
+    }
+
+    function buildWingV5(g) {
+      const { r, k, turn, biome, batch, mass } = g;
+      const { family, strength } = biome;
+      const pcx = S.Arch.level0.physCx(r.cx);
+      const rand = rng(hash(pcx, r.cz, 0xb109 + (r.historyMode ?? k) * 137, r.seed));
+      const shiftedReturn = r.historyStage === 2 ? .5 : r.historyStage === 3 ? -.25 : 0;
+      if (family === 'approach-hall') return buildApproachHall(g,rand);
+      const outward = (turn ? r.cz : pcx) > r.macro.spine.row;
+      const left = (hash(pcx,r.cz,0xb10a,r.seed) & 1) === 0;
+      const u = (d) => outward ? d : CS - d;
+      const v = (w) => left ? w : CS - w;
+      const path = [];
+      const step = (d, w) => path.push(turn ? [v(w), u(d)] : [u(d), v(w)]);
+      const roll = (lo, hi) => quarter(lo + rand() * (hi - lo));
+      const sideDepth = (inc) => turn
+        ? (outward ? (inc ? 'S' : 'N') : (inc ? 'N' : 'S'))
+        : (outward ? (inc ? 'E' : 'W') : (inc ? 'W' : 'E'));
+      const sideAcross = (inc) => turn
+        ? (left ? (inc ? 'E' : 'W') : (inc ? 'W' : 'E'))
+        : (left ? (inc ? 'S' : 'N') : (inc ? 'N' : 'S'));
+      const uSpan = (d0, d1) => {
+        const a = u(d0), b = u(d1);
+        return [Math.min(a, b), Math.max(a, b)];
+      };
+      const vSpan = (w0, w1) => {
+        const a = v(w0), b = v(w1);
+        return [Math.min(a, b), Math.max(a, b)];
+      };
+      const localRect = (d0, w0, d1, w1) => {
+        const [ua, ub] = uSpan(d0, d1), [va, vb] = vSpan(w0, w1);
+        return turn ? [va, ua, vb, ub] : [ua, va, ub, vb];
+      };
+      const localPoint = (d, w) => turn ? [v(w), u(d)] : [u(d), v(w)];
+
+      // buildWalls excludes connectors, reserved relief and spine lanes before
+      // attempting a wing. Keep floor cuts in the same coordinates as its walls.
+      const width = roll(2.25, 3.0) + quarter(1.25 * (1 - strength));
+      const boxes = [];
+      const addBox = (d0, w0, d1, w1) => {
+        if (!(d1 - d0 > 1e-9 && w1 - w0 > 1e-9)) return false;
+        if (d0 < -1e-9 || d1 > CS + 1e-9 || w0 < -1e-9 || w1 > CS + 1e-9) return false;
+        boxes.push({ d0, d1, w0, w1 });
+        return true;
+      };
+      const rail = (a, b, w) => addBox(Math.min(a, b), w - T, Math.max(a, b), w + T);
+      const screen = (d, a, b) => addBox(d - T, Math.min(a, b), d + T, Math.max(a, b));
+      const mergeStrip = (strips, d0, d1, w0, w1) => {
+        if (!(d1 - d0 > 1e-9 && w1 - w0 > 1e-9)) return;
+        const prev = strips[strips.length - 1];
+        if (prev && Math.abs(prev.w0 - w0) < 1e-9 && Math.abs(prev.w1 - w1) < 1e-9 &&
+            Math.abs(prev.d1 - d0) < 1e-9) {
+          prev.d1 = d1;
+        } else strips.push({ d0, d1, w0, w1 });
+      };
+
+      let result = null;
+      const built = batch(() => {
+        const strips = [];
+        const tSpecs = [];
+        if (family === 'cleared-office') {
+          // Two unequal runs hide a broad carpet behind the inside corner; the cross
+          // screen's end sets the real blind turn and the outer rail break (when
+          // present) is the wall-end pair offered to a neighbouring wing.
+          const outer = roll(1.75, 2.5), inner = outer + width;
+          const end = roll(7, 9) + quarter(1.75 * strength);
+          const stop = end + roll(2.25, 3.5);
+          const start = roll(1.5, 2.75), side = roll(1.5, 2.5);
+          const axis = outer + width / 2;
+          const lip = rand() < 0.55;
+          const innerStart = start - T;
+          if (!rail(innerStart, end, inner)) return false;
+          const farBound = roll(11.5, 14);
+          if (!screen(stop, outer - T, farBound + T)) return false;
+          let cut = null, cut2 = null, sideEnd = null;
+          if (end > 8 && rand() < 0.45) {
+            cut = roll(4, end - 4);
+            const cutGap = roll(1.5, 2.25);
+            cut2 = cut + cutGap;
+            if (!rail(side, cut, outer)) return false;
+            if (!rail(cut2, end, outer)) return false;
+          } else {
+            sideEnd = end + roll(-1, 0.5);
+            if (!rail(side, sideEnd, outer)) return false;
+          }
+          // Close the long edge across the visitor's gaze. An occasional
+          // secondary exit is around the corner, never straight down the lane.
+          if (!rail(start + T, stop - T, farBound)) return false;
+          if (!screen(start, inner + T, lip ? farBound + T : farBound - 2.5 + shiftedReturn)) return false;
+          if (!lip && !screen(start, farBound - .65, farBound + T)) return false;
+          mergeStrip(strips, start, end, inner, farBound);
+          const corrStart = Math.max(side, innerStart);
+          mergeStrip(strips, corrStart, end, outer, inner);
+          mergeStrip(strips, end, stop, outer, farBound);
+          if (cut !== null) {
+            tSpecs.push({ side: sideAcross(false), lo: uSpan(cut, cut2)[0], hi: uSpan(cut, cut2)[1],
+              d: (cut + cut2) / 2, w: (outer + inner) / 2 });
+          }
+          const reveal = end + .425;
+          step(3, axis); step(reveal, axis); step(reveal, farBound - 1); step(start + 1.5, farBound - 1);
+        } else {
+          // Open pairs of wall ends frame offset bays without a lintel. v5 keeps both
+          // wall ends real and offsets their apertures so no depth-aligned tunnel exists.
+          const count = 2 + Math.round(strength + rand());
+          const first = roll(2.75, 4), last = roll(12, 13.25);
+          const fold = rand() < 0.5;
+          const screens = [];
+          for (let i = 0; i < count; i++) {
+            const t = count === 1 ? 0 : i / (count - 1);
+            const d = quarter(first + t * (last - first)) + (i && i < count - 1 ? roll(-0.5, 0.5) : 0);
+            const a = roll(1.5, 2.25);
+            const b = roll(13.75, 14.5);
+            const half = (width + roll(0, 0.5)) / 2;
+            screens.push({ i, t, d, a, b, half });
+          }
+          const minSeg = 1.15;
+          let cLo = -Infinity, cHi = Infinity;
+          for (const s of screens) {
+            cLo = Math.max(cLo, s.a + s.half + minSeg);
+            cHi = Math.min(cHi, s.b - s.half - minSeg);
+          }
+          cLo = Math.ceil(cLo * 4 - 1e-9) / 4;
+          cHi = Math.floor(cHi * 4 + 1e-9) / 4;
+          const maxHalf = Math.max(...screens.map((s) => s.half));
+          if (!(cHi - cLo > maxHalf * 2 + 0.25)) return false;
+          const dir = rand() < 0.5 ? 1 : 0;
+          let axes;
+          if (fold) {
+            axes = screens.map((s, i) => ((i & 1) === 0) ? cLo : cHi);
+          } else {
+            axes = screens.map((s, i) => {
+              const t = count === 1 ? 0 : i / (count - 1);
+              const c = cLo + (cHi - cLo) * (dir ? t : 1 - t);
+              return Math.min(cHi, Math.max(cLo, quarter(c)));
+            });
+            axes[0] = dir ? cLo : cHi;
+            axes[count - 1] = dir ? cHi : cLo;
+          }
+          // Reject any plan whose apertures still share a straight depth line.
+          let commonLo = -Infinity, commonHi = Infinity;
+          for (let i = 0; i < count; i++) {
+            commonLo = Math.max(commonLo, axes[i] - screens[i].half);
+            commonHi = Math.min(commonHi, axes[i] + screens[i].half);
+          }
+          if (!(commonLo > commonHi + 0.2)) return false;
+          for (let i = 0; i < count; i++) {
+            const s = screens[i], c = axes[i];
+            const leftEnd = c - s.half, rightEnd = c + s.half;
+            if (!screen(s.d, s.a, leftEnd)) return false;
+            if (!screen(s.d, rightEnd, s.b)) return false;
+            s.leftEnd = leftEnd; s.rightEnd = rightEnd; s.axis = c;
+            if (!i) step(1, c);
+            else {
+              // Clear the jamb before crossing to the next aperture.
+              const mid = (screens[i - 1].d + s.d) / 2;
+              step(mid, axes[i - 1]);
+              step(mid, c);
+            }
+            step(s.d, c);
+            if (i === count - 1) step(15, c);
+          }
+          // Bays sweep between real screen lines; each span comes from the two real
+          // screen wall extents, split when it changes and merged when equal.
+          for (let i = 0; i < count - 1; i++) {
+            const s0 = screens[i], s1 = screens[i + 1];
+            const near = Math.max(s0.a, s1.a) + T, far = Math.min(s0.b, s1.b) - T;
+            // Side returns meet the backs of the paired screens. Leave
+            // a real side opening only between two facing wall ends.
+            for (const edge of [near, far]) {
+              const lo = s0.d + T, hi = s1.d - T;
+              if (hi - lo > 2.9 && rand() < .65) {
+                const opening = roll(lo + .55, hi - 2.35);
+                const shifted = Math.max(lo + .55, Math.min(hi - 2.35, opening + shiftedReturn));
+                if (!rail(lo, shifted, edge) || !rail(shifted + 1.8, hi, edge)) return false;
+              } else if (!rail(lo, hi, edge)) return false;
+            }
+            mergeStrip(strips, s0.d, s1.d, near, far);
+          }
+          for (let i = 0; i < count; i++) {
+            const s = screens[i];
+            if (i !== 0 && i !== count - 1) continue;
+            const after = i < count - 1;
+            const refD = after ? (s.d + screens[i + 1].d) / 2 : (screens[i - 1].d + s.d) / 2;
+            tSpecs.push({
+              side: sideDepth(after ? false : true),
+              lo: vSpan(s.leftEnd, s.rightEnd)[0], hi: vSpan(s.leftEnd, s.rightEnd)[1],
+              d: refD, w: s.axis,
+            });
+          }
+        }
+        if (!strips.length || strips.length > 4) return false;
+        const fitted = [];
+        for (const st of strips) {
+          const [x0, z0, x1, z1] = localRect(st.d0, st.w0, st.d1, st.w1);
+          if (!(x0 >= -1e-9 && z0 >= -1e-9 && x1 <= CS + 1e-9 && z1 <= CS + 1e-9 && x1 > x0 && z1 > z0)) return false;
+          fitted.push([x0, z0, x1, z1]);
+        }
+        if (!fitted.length || fitted.length > 4) return false;
+        for (const q of fitted) {
+          if (!(q[0] >= 0 && q[1] >= 0 && q[2] <= CS && q[3] <= CS && q[2] > q[0] && q[3] > q[1])) return false;
+        }
+        const resolvePatch = (d, w) => {
+          const [px, pz] = localPoint(d, w);
+          for (let pi = 0; pi < fitted.length; pi++) {
+            const q = fitted[pi];
+            if (px >= q[0] - 1e-9 && px <= q[2] + 1e-9 && pz >= q[1] - 1e-9 && pz <= q[3] + 1e-9) return pi;
+          }
+          return -1;
+        };
+        const thresholds = [];
+        for (const t of tSpecs) {
+          if (!(t.hi > t.lo)) continue;
+          const pi = resolvePatch(t.d, t.w);
+          if (pi < 0) continue;
+          thresholds.push({ side: t.side, lo: t.lo, hi: t.hi, patch: pi });
+        }
+        for (const b of boxes) {
+          if (!mass(u(outward ? b.d0 : b.d1), v(left ? b.w0 : b.w1),
+                    u(outward ? b.d1 : b.d0), v(left ? b.w1 : b.w0))) return false;
+        }
+        result = { path: path.slice(), patches: fitted, thresholds };
+        return true;
+      });
+      if (!built || !result) return null;
+      const patches = result.patches.map((q) => Object.freeze([q[0], q[1], q[2], q[3]]));
+      const thresholds = Object.freeze(result.thresholds.map(t => Object.freeze(t)));
+      return { family, strength, path: result.path, patches: Object.freeze(patches), thresholds };
+    }
+
+    function buildWing(g) {
+      const rev = (g.r && g.r.sys && g.r.sys.generatorRevision) || 0;
+      return rev >= 5 ? buildWingV5(g) : buildWingV4(g);
     }
 
     // One side of a rectangular ring at `fixed` from a to b, with an opening [g0, g1] or a viewing slit.
@@ -1204,7 +1618,7 @@
       'pillar-nave': buildPillarNave,
     };
     function buildSkeleton(grammar, g) {
-      BUILDERS[grammar](g);
+      return BUILDERS[grammar](g);
     }
 
     Object.assign(S, { buildSkeleton, densityOf, REVEAL });

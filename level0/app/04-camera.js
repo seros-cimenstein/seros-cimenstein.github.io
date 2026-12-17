@@ -128,6 +128,11 @@
       // Plans that changed while their chunk sat outside the window are copied now (the
       // focus may have just brought one in). This is per changed chunk, not a 25-chunk copy.
       syncPending();
+      if (state.roam && state.echoes && !state.plain) {
+        const now=performance.now();
+        S.considerEncounter(now,state.observation);
+        S.advanceEncounter?.(now);
+      }
       if (state.mode === 'world') {
         if (state.roam) {
           syncTrail();

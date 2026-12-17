@@ -129,15 +129,67 @@ async def offline(browser, url):
     page = await ctx.new_page()
     await page.goto(url, wait_until='load')
     await page.evaluate('navigator.serviceWorker.ready.then(() => true)')
+    log = watch(page, urllib.parse.urlsplit(url).scheme + '://' + urllib.parse.urlsplit(url).netloc)
+    await page.goto(urllib.parse.urljoin(url, '?bench'))
+    await page.wait_for_function('window.__l0 && __l0.settled()')
+    await page.wait_for_function('''async () => {
+      const files = performance.getEntriesByType('resource').filter(e=>/\\/(level0|shared)\\/.*\\.js/.test(e.name));
+      return files.length > 10 && (await Promise.all(files.map(e=>caches.match(e.name)))).every(Boolean);
+    }''')
+    async def walk():
+        await page.locator('[data-roam]:visible').first.click()
+        await page.keyboard.down('w')
+        await page.wait_for_timeout(1200)
+        await page.keyboard.up('w')
+        await page.wait_for_timeout(2400)
+        return await page.evaluate('__l0.roam()')
+    check(await page.evaluate('__l0.checkpoint()') == 'fresh', 'expected fresh origin')
+    before = await walk()
+    check(await page.evaluate('__l0.checkpoint()') == 'saved', 'grounded checkpoint missing')
     keys = await page.evaluate('caches.keys()')
-    check(keys == ['seref-portfolio-v82'], f'sw: cache keys {keys}')
+    check(keys == ['seref-portfolio-v83'], f'sw: cache keys {keys}')
     await ctx.set_offline(True)
     try:
         await page.reload(wait_until='load')
         check(await page.locator('#name').is_visible(), 'sw offline: #name not visible')
+        await page.wait_for_function('window.__l0 && __l0.settled()')
+        check(await page.evaluate('__l0.checkpoint()') == 'restored', 'offline restore failed')
+        await page.locator('[data-roam]:visible').first.click()
+        at = await page.evaluate('__l0.roam()')
+        check(math.dist([at['x'], at['z']], [before['x'], before['z']]) < .05, 'offline pose differs')
+        await page.keyboard.down('s')
+        await page.wait_for_timeout(900)
+        await page.keyboard.up('s')
+        end = await page.evaluate('__l0.roam()')
+        check(math.dist([at['x'], at['z']], [end['x'], end['z']]) > .2, 'offline movement blocked')
+        check(not log['foreign']() and not any('/vibe/' in u for u in log['urls']), 'unexpected offline assets')
     except Exception as e:
         check(False, f'sw offline reload failed: {e}')
     await ctx.set_offline(False)
+    # Simulate a refused write. Reload must still read the last complete record.
+    await page.evaluate("""() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full','QuotaExceededError'); }; }""")
+    await page.keyboard.press('Escape')
+    await page.wait_for_function("__l0.checkpoint() === 'unavailable'")
+    await page.reload()
+    await page.wait_for_function('window.__l0 && __l0.settled()')
+    check(await page.evaluate('__l0.checkpoint()') == 'restored', 'quota lost previous record')
+    for bad in ('seed', 'malformed'):
+        await page.evaluate('''bad=>new Promise((ok,fail)=>{
+          const req=indexedDB.open('level0-world');
+          req.onsuccess=()=>{
+            const tx=req.result.transaction('checkpoint','readwrite'), store=tx.objectStore('checkpoint');
+            tx.oncomplete=ok;tx.onabort=fail;
+            const read=store.get('active');
+            read.onsuccess=()=>store.put(bad==='seed'?JSON.stringify({...JSON.parse(read.result),seed:-1}):'{','active');
+          };
+        })''', bad)
+        await page.reload()
+        await page.wait_for_function('window.__l0 && __l0.settled()')
+        check(await page.evaluate('__l0.checkpoint()') == 'invalid', f'accepted {bad} save')
+    await page.add_init_script("Object.defineProperty(window,'indexedDB',{get(){throw new Error('denied')}})")
+    await page.reload()
+    await page.wait_for_function('window.__l0 && __l0.settled()')
+    check(await page.evaluate('__l0.checkpoint()') == 'invalid', 'indexedDB denial did not fall back')
     res = await page.goto(urllib.parse.urljoin(url, 'no-such-page.html'))
     check(res is not None and res.status == 404, f'sw: missing page status {res and res.status}')
     await ctx.close()

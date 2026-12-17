@@ -114,7 +114,7 @@
     function planLights(o) {
       const { lamp, segN, ceil, fl, open, turn, r, finish, tier, rooms, amp } = o;
       const { cx, cz, seed, depth, macro, cluster, recallLoss } = r;
-      const { pitch } = finish, shifted = tier === 'shifted-light';
+      const { pitch } = finish, shifted = tier === 'shifted-light' || (o.wing && r.historyStage === 2);
       const { OPEN_UP } = Arch.level0;
       const eligible = (i) => !segN[i] && !(open && (open[i] & OPEN_UP)) && ceil[i] - fl[i] >= 1.95;
       const salt = 0x1a3, phase = shifted ? 1 : 2;
@@ -126,8 +126,16 @@
       const inCorridor = (i) => spine && vAt(i) >= spine.lane && vAt(i) < spine.lane + spine.width;
       // Quiet clusters halve the thresholds but leave individual lamp failures alone.
       const scale = quietOf(cluster, depth, seed) ? 0.5 : 1;
-      const band = pace(depth), dead = Math.min(38, (band.dead + (depth >= 4 ? 10 : 4)) * scale);
-      const dim = Math.min(54, (band.dim + (depth >= 4 ? 8 : 6)) * scale);
+      const band = pace(depth);
+      let dead = Math.min(38, (band.dead + (depth >= 4 ? 10 : 4)) * scale);
+      let dim = Math.min(54, (band.dim + (depth >= 4 ? 8 : 6)) * scale);
+      if (o.wing) {
+        const { family, strength } = o.wing;
+        const [a,b] = family === 'cleared-office' ? [5,8] : family === 'offset-bays' ? [2,10] : [-4,-4];
+        const stage = r.historyStage;
+        dead = Math.min(100, Math.max(0, dead + strength * (a + (stage === 2 ? -5 : stage === 3 ? 10 : 0))));
+        dim = Math.min(100, Math.max(dead, dim + strength * (b + (stage === 2 ? -5 : stage === 3 ? 12 : 0))));
+      }
       // Lamps hang on circuits two bays across on the building's world-aligned bay grid so dark
       // dead wings stay genuinely shadowed (never washed out by lamps 3 m away):
       //   0 normal (spaced directional light bands with shadow troughs between rows)

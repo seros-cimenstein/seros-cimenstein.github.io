@@ -10,7 +10,7 @@
   function install(S) {
     const { hash, clusterOf, macroOf } = S.Arch;
     const { depthAt } = S.Arch.level0;
-    const { unit, basisFor, grammarOf, recallOrder, eigSym, unitary, sandwich } = S;
+    const { unit, basisFor, grammarOf, biomeOf, recallOrder, eigSym, unitary, sandwich } = S;
 
     /* ---------- per-region quantum state ---------- */
     function makeRegion(sys, cx, cz, now) {
@@ -41,9 +41,16 @@
       const depth = depthAt(cx, cz), cluster = clusterOf(cx, cz, seed);
       const macro = macroOf(cx, cz, seed, cluster);
       const skeleton = grammarOf({ cx, cz, seed, cluster, macro });
+      const territory = sys.generatorRevision >= 5 && sys.opts.biomes
+        ? S.territoryOf(cx,cz,seed,cluster,macro) : null;
       const r = {
         id: cx + ',' + cz, cx, cz, K, seed, modes, H, eig, tau, temp,
         depth, cluster, skeleton, macro,
+        territory,
+        historyKey: null, historyStage: 0, historyRevision: 0, historyVisit: 0, historyMode: null,
+        biome: sys.generatorRevision >= 5
+          ? macro.role === 'wing' && skeleton === 'open-floor' ? territory : null
+          : sys.opts.biomes ? biomeOf(cx, cz, seed, cluster, macro, skeleton) : null,
         recallOrder: recallOrder(cx, cz, seed),
         recallLoss: 0, lastThawedAt: -Infinity,
         edge: {

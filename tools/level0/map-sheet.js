@@ -783,7 +783,9 @@ function cornerApproach(L, ch, assemblies) {
 function cornerSheet(seed, out) {
   const { L, sys, view, refresh, invalidate } = makeScene(seed);
   const candidates = [];
-  for (let dz = -8; dz <= 8; dz++) for (let dx = -8; dx <= 8; dx++) candidates.push([dx, dz]);
+  // The fitted wings displace some former ordinary corner assemblies.
+  const radius = 24;
+  for (let dz = -radius; dz <= radius; dz++) for (let dx = -radius; dx <= radius; dx++) candidates.push([dx, dz]);
   candidates.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
   for (const [dx, dz] of candidates) {
     const cx = CORNER_CX + dx, cz = CORNER_CZ + dz, id = idOf(cx, cz);
@@ -1026,7 +1028,24 @@ function upperReturnWitness(seed) {
     const cx = centerX + dx, cz = centerZ + dz;
     const connector = connectorAt(cx - STOREY_SPAN, cz, seed);
     if (connector?.kind === 'overlook' && connector.lower === -1) {
-      return upperReturnFrame(cx, cz, connector, UPPER_RETURN_TEMPLATE);
+      // The stamp varies the pier width and both slot jambs. Read their actual
+      // extents before testing the emitted faces, not the old fixed prototype.
+      const bounds = box => {
+        const [u,v]=connector.local(box.x0,box.z0), [a,b]=connector.local(box.x1,box.z1);
+        return [Math.min(u,a),Math.min(v,b),Math.max(u,a),Math.max(v,b)];
+      };
+      const pier=connector.walls.map(bounds).find(([u,v,a,b])=>u>4 && u<5 && v<4.975 && b>4.975 && a-u<1);
+      const sill=connectorAt(cx,cz,seed).bounded.find(w=>w.y0===0 && w.y1===.14);
+      if (!pier || !sill) continue;
+      const [,lo,,hi]=bounds(sill);
+      const witness=structuredClone(UPPER_RETURN_TEMPLATE);
+      witness.landmarks[0][1]=pier[2];
+      // Leave the line from the crouched eye clear of the seeded pier's south edge.
+      witness.landmarks[1][1]=pier[0]-1.25;
+      witness.aperture.box=[7.45,lo,7,hi];
+      witness.jamb[1]=hi+.2;
+      witness.route.at(-1)[2]=hi-.25;
+      return upperReturnFrame(cx, cz, connector, witness);
     }
   }
   throw new Error(`no -1 to 0 overlook within ${radius} chunks of ${centerX},${centerZ} for seed ${seed}`);
@@ -1113,14 +1132,96 @@ function upperReturnSheet(seed, out) {
     below, above, returned, turn, targets, slot, entry, up, down, exit, sight: proof, files }, null, 2));
 }
 
-const SHEET_USAGE = 'Usage: node tools/level0/map-sheet.js [--corner | --upper-return] [--seed N] [--out DIR]';
+function biomeSheet(seed, out) {
+  const { L, sys } = makeScene(seed);
+  const { connectorAt, STOREY_SPAN, STOREY_H } = Arch.level0;
+  const counts = {}, routes = [], misses = [];
+  fs.mkdirSync(out, { recursive: true });
+  function survey(x, z, storey) {
+    const cx = x + storey * STOREY_SPAN, id = idOf(cx, z);
+    const region = sys.prepare(cx, z, 0);
+    if (region) sys.measure(region, 0);
+    const plan = region && sys.layout(id), wing = plan?.biome;
+    const family = wing?.family || region?.biome?.family || 'ordinary';
+    const row = counts[`${storey}:${family}`] ??= { potential: 0, complete: 0, ordinary: 0, rejected: 0 };
+    if (region?.biome) row.potential++;
+    if (!wing) {
+      row.ordinary++;
+      if (region?.biome) {
+        row.rejected++;
+        misses.push({ id, storey, family, reason: region.wingRejection ||
+          (plan.wallRepairs ? 'repair' : plan.pockets ? 'pocket' : 'no completed wing') });
+      }
+      return;
+    }
+    row.complete++;
+    const points = wing.path.map(([u, v]) => ({ x: x * CS + u, z: z * CS + v, y: storey * STOREY_H }));
+    const [approach, turn] = points;
+    if (wing.upperRoute) {
+      const [nx,nz] = wing.connector;
+      for (const px of [nx,nx+STOREY_SPAN]) {
+        const neighbour = sys.prepare(px,nz,0);
+        if (!neighbour.measured) sys.measure(neighbour,0);
+        L.invalidate(px,nz);
+      }
+      for (const [u,v,h] of wing.upperRoute) points.push({ x:x*CS+u, z:z*CS+v, y:storey*STOREY_H+h });
+    }
+    L.invalidate(cx, z);
+    L.focus(approach.x, approach.z, approach.y + STAND_EYE);
+    L.refresh();
+    const support = points.map(p => {
+      L.focus(p.x,p.z,p.y+STAND_EYE);
+      const s = L.supportAt(p.x, p.z, p.y);
+      return { floor: s.floorY, headroom: s.ceilY - s.floorY, storey: s.storey };
+    });
+    routes.push({ seed, id, family, storey, hash: plan.hash, points, approach, turn,
+      return: points.slice().reverse(), support, segs: plan.segs });
+  }
+  for (let z = -13; z <= 13; z++) for (let x = -13; x <= 13; x++) {
+    survey(x, z, 0);
+    for (const s of [-1, 1]) {
+      const c = connectorAt(x, z, seed);
+      if (c && connectorAt(x + s * STOREY_SPAN, z, seed)?.lower === c.lower) survey(x, z, s);
+    }
+  }
+  fs.writeFileSync(path.join(out, 'routes.json'), JSON.stringify({ seed, counts, routes, misses }));
+  console.log(seed, counts);
+  const shown = new Set();
+  for (const r of routes) {
+    if (shown.has(r.family) && !['-6,-2', '3,5', '10,11'].includes(r.id)) continue;
+    shown.add(r.family);
+    const img = new ImageData(W * 3, H * 2);
+    const [a, b, c, d] = r.points;
+    const end = r.points.at(-1), prior = r.points.at(-2);
+    const reverse = end === d ? [b,a] : [end,prior];
+    for (const [i, [p, q]] of [[a,b], [b,c], [c,d], [d,c], reverse, [c,b]].entries()) {
+      blit(img, render(L, { x: p.x, z: p.z, ey: p.y + STAND_EYE,
+        yaw: yawTo(q.x - p.x, q.z - p.z), pitch: p.y > q.y ? -31 : 0 }, true), (i % 3) * W, (i / 3 | 0) * H);
+    }
+    fs.writeFileSync(path.join(out, `${r.family}-${r.id}.png`), png(img.width, img.height, img.data));
+    if (r.family === 'approach-hall') {
+      // Keep the standard eight frames. Also show the view into the approach
+      // from the other side of the light boundary, along the actual return.
+      const frames = new ImageData(W*4,H);
+      const [mouth,corner] = r.points.slice(4);
+      const direction = yawTo(c.x-d.x,c.z-d.z);
+      [corner, mouth, d, c].forEach((p,i) => {
+        const yaw = i===3 ? yawTo(b.x-c.x,b.z-c.z) : direction;
+        blit(frames,render(L,{x:p.x,z:p.z,ey:p.y+STAND_EYE,yaw,pitch:0},true),i*W,0);
+      });
+      fs.writeFileSync(path.join(out,`frames-return-hall-${seed}.png`),png(frames.width,frames.height,frames.data));
+    }
+  }
+}
+
+const SHEET_USAGE = 'Usage: node tools/level0/map-sheet.js [--corner | --upper-return | --biomes] [--seed N] [--out DIR]';
 function main(args) {
   let seed, out = '/tmp/map-sheet', mode;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === '--help') { console.log(SHEET_USAGE); return; }
-    if (flag === '--corner' || flag === '--upper-return') {
-      if (mode && mode !== flag) throw new Error('--corner and --upper-return cannot be combined');
+    if (['--corner', '--upper-return', '--biomes'].includes(flag)) {
+      if (mode && mode !== flag) throw new Error('choose one sheet mode');
       mode = flag;
       continue;
     }
@@ -1133,6 +1234,7 @@ function main(args) {
       if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('--seed requires a 32-bit unsigned integer');
     }
   }
+  if (mode === '--biomes') { biomeSheet(seed ?? SEED, out); return; }
   if (mode === '--corner') { cornerSheet(seed ?? CORNER_SEED, out); return; }
   if (mode === '--upper-return') { upperReturnSheet(seed ?? SEED, out); return; }
   seed ??= SEED;
@@ -1155,5 +1257,5 @@ function main(args) {
   console.log(`wrote map sheet for ${seed} to ${out}`);
 }
 
-module.exports = { SEED, CS, DIRS, scene, settle, deep, idOf, largestRoom, roomState, spineRuns, png, caption, paint, FONT };
+module.exports = { SEED, CS, DIRS, scene, settle, deep, idOf, largestRoom, roomState, spineRuns, png, caption, paint, FONT, returnSupport };
 if (require.main === module) main(process.argv.slice(2));

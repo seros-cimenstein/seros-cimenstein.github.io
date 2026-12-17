@@ -19,6 +19,10 @@
     /* ---------- the system ---------- */
     function create(options) {
       const opts = Object.assign({}, DEFAULTS, options || {});
+      const generatorRevision = opts.generatorRevision ?? VERSION;
+      if (![3, 4, 5].includes(generatorRevision)) throw new Error('quantum: unsupported snapshot');
+      delete opts.generatorRevision;
+      if (generatorRevision === 3) opts.biomes = false;
       const regions = new Map();
       const frozen = new Set();
       const pairs = new Map();
@@ -28,7 +32,7 @@
       const seed = opts.seed;
       let planBuilds = 0;
       const sys = {
-        opts, regions, frozen, pairs, log,
+        opts, generatorRevision, regions, frozen, pairs, log,
         regionCap: opts.regionCap,
         nowFn: opts.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now())),
         seq: 0,
@@ -58,6 +62,160 @@
         if (log.length > LOG_CAP) log.splice(0, log.length - LOG_CAP);
       }
 
+      const history = new Map(), pending = new Set(), departed = new Set();
+      let current = null, protectedNow = new Set(), age = false, keep = false;
+      function historyFields(r) {
+        const { historyKey, historyStage, historyRevision, historyVisit, historyMode } = r;
+        return { historyKey, historyStage, historyRevision, historyVisit, historyMode };
+      }
+      function roll(key, visit) {
+        let h = seed;
+        for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+        return hash(h, visit, 0x5aa1, seed) % 8;
+      }
+      function historyOf(key) { return [0,1,2,roll(key,0) === 0 ? 1 : 3]; }
+
+      // Discover at most four physical sites. No prepare(), LRU changes or measurements.
+      function groupFor(r) {
+        if (!r?.territory) return null;
+        if (history.has(r.historyKey)) return history.get(r.historyKey);
+        const along = r.territory.axis === 'x', s = storeyOf(r.cx);
+        const x = physCx(r.cx), z = r.cz;
+        const nodes = [];
+        for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+          const cx = (along ? 2*Math.floor(x/2)+i : x) + (2*Math.floor(s/2)+j)*STOREY_SPAN;
+          const cz = along ? z : 2*Math.floor(z/2)+i;
+          if (depthAt(cx,cz) < opts.depth) continue;
+          const n = regions.get(`${cx},${cz}`) || makeRegion(sys,cx,cz,0);
+          if (n.territory?.id === r.territory.id) nodes.push(n);
+        }
+        function linked(a,b) {
+          if (storeyOf(a.cx) !== storeyOf(b.cx)) {
+            if (physCx(a.cx) !== physCx(b.cx) || a.cz !== b.cz) return false;
+            const lo = S.Arch.level0.connectorAt(Math.min(a.cx,b.cx),a.cz,seed);
+            const hi = S.Arch.level0.connectorAt(Math.max(a.cx,b.cx),a.cz,seed);
+            return lo && hi && hi.level === lo.level+1 && ['up','down'].every(dir =>
+              lo.routes.some(([name]) => name === dir+lo.level));
+          }
+          const [left,right] = along ? ['W','E'] : ['N','S'];
+          const forward = along ? b.cx > a.cx : b.cz > a.cz;
+          const A = a.edge[forward ? right : left], B = b.edge[forward ? left : right];
+          return A.some((v,i) => v && B[i]);
+        }
+        const component = [r];
+        for (const a of component) for (const b of nodes) {
+          if (!component.includes(b) && linked(a,b)) component.push(b);
+        }
+        component.sort((a,b) => a.cx-b.cx || a.cz-b.cz);
+        const ids = component.map(n => n.id), key = r.territory.id+'@'+ids[0];
+        const group = history.get(key) || {key,ids,territory:r.territory.id,visit:0,revision:0,stages:historyOf(key)};
+        history.set(key,group);
+        for (const id of ids) {
+          const member = regions.get(id) || notes.get(id);
+          if (member) member.historyKey = key;
+        }
+        return group;
+      }
+
+      function safeMember(r,time,protectedIds) {
+        if (!r?.measured || r.frozen || r.prearmed || r.recallLoss >= 4 ||
+            !Number.isFinite(r.lastThawedAt) || time-r.lastThawedAt < 2500) return false;
+        const partner = r.pair && (r.pair.a === r ? r.pair.b : r.pair.a);
+        if (partner && (partner.frozen || partner.prearmed || protectedIds.has(partner.id))) return false;
+        for (let ds=-2; ds<=2; ds++) for (let dx=-1; dx<=1; dx++) for (let dz=-1; dz<=1; dz++) {
+          if (protectedIds.has(`${r.cx+dx+ds*STOREY_SPAN},${r.cz+dz}`)) return false;
+        }
+        return true;
+      }
+
+      function stageHistory(key,time,protectedIds=protectedNow) {
+        const group = history.get(key);
+        if (!age || keep || !pending.has(key) || !group || group.revision >= 3) return null;
+        const revision = group.revision+1, stage = group.stages[revision], staged = [];
+        // Check all dependencies before building even the first trial plan.
+        for (const id of group.ids) {
+          const member=regions.get(id);
+          if (!safeMember(member,time,protectedIds) || member.historyRevision !== group.revision) return null;
+        }
+        let completed = false;
+        for (const id of group.ids) {
+          const r = regions.get(id);
+          const k = r.lastK, copy = {...r, layouts:[]};
+          const old = r.layouts[k] || finalizeLayout(copy,k,'replayCell' in r ? r.replayCell : r.bodyCell);
+          copy.historyRevision = revision;
+          copy.historyStage = stage;
+          copy.historyKey = key;
+          copy.historyVisit = group.visit;
+          if (old.biome) copy.historyMode ??= k;
+          const next = finalizeLayout(copy,k,old.builtWithCell);
+          if (old.bodyCarve !== next.bodyCarve || old.biome?.family !== next.biome?.family ||
+              (!old.biome && old.hash !== next.hash) || (old.biome && (next.pockets || next.wallRepairs ||
+              JSON.stringify(old.biome.path) !== JSON.stringify(next.biome.path) ||
+              JSON.stringify(old.biome.upperRoute) !== JSON.stringify(next.biome.upperRoute))) ||
+              JSON.stringify(old.seam) !== JSON.stringify(next.seam) ||
+              (sys.constraint && !sys.constraint(r.cx,r.cz,k,next))) return false;
+          completed ||= !!next.biome;
+          staged.push({r,k,next,fields:historyFields(copy),count:r.measureCount});
+        }
+        // false is a rejected proposal; null means unsafe right now. Never
+        // rebuild a deterministic rejection every frame of a long absence.
+        return completed ? { group, revision, staged, time } : false;
+      }
+
+      function commitHistory(tx,changed) {
+        if (!tx || keep || !age || !pending.has(tx.group.key) || tx.group.revision+1 !== tx.revision ||
+            tx.staged.some(({r,count}) => regions.get(r.id) !== r || r.measureCount !== count ||
+              !safeMember(r,tx.time,protectedNow))) return false;
+        for (const {r,k,next,fields} of tx.staged) {
+          Object.assign(r,fields);
+          delete r.replayCell;
+          r.layouts = [];
+          r.layouts[k] = next;
+          changed.push({id:r.id,k,history:true});
+        }
+        tx.group.revision = tx.revision;
+        pending.delete(tx.group.key);
+        return true;
+      }
+
+      function visit(bodyId,time,changed) {
+        const r = regions.get(bodyId);
+        const group = groupFor(r), key = group?.key || null;
+        if (current !== key) {
+          if (current) departed.add(current);
+          current = key;
+          if (group) {
+            pending.delete(key);
+            departed.delete(key);
+            group.visit++;
+            for (const id of group.ids) {
+              const member = regions.get(id) || notes.get(id);
+              if (member) member.historyVisit = group.visit;
+            }
+            for (const other of departed) {
+              const g = history.get(other);
+              if (g.territory === group.territory) continue;
+              departed.delete(other);
+              if (g.revision < 3 && !roll(other,g.visit)) pending.add(other);
+            }
+          }
+        }
+        // Round robin; an evicted member must not starve later opportunities.
+        for (let n=0, limit=Math.min(2,pending.size); n<limit; n++) {
+          const id = pending.values().next().value;
+          const tx=stageHistory(id,time);
+          if (!commitHistory(tx,changed)) {
+            pending.delete(id);
+            if (tx!==false) pending.add(id);
+          }
+        }
+      }
+      function cancelHistory() { pending.clear(); departed.clear(); current = null; }
+      Object.defineProperties(sys,{
+        keep:{get:()=>keep,set:v=>{keep=!!v; if (keep) cancelHistory();}},
+        age:{get:()=>age,set:v=>{age=!!v && generatorRevision === 5; if (!age) cancelHistory();}}
+      });
+      Object.assign(sys,{history,historyOf,stageHistory,commitHistory});
       function materialize(x, z, t) {
         const r = makeRegion(sys, x, z, t), n = notes.get(r.id);
         r.sys = sys;
@@ -74,6 +232,7 @@
         if (r.measured) {
           const L = r.layouts[r.lastK];
           notes.set(r.id, {
+            ...historyFields(r), lastThawedAt:r.lastThawedAt,
             lastK: r.lastK, measureCount: r.measureCount, recallLoss: r.recallLoss,
             bodyCarve: r.bodyCarve, bodyCell: r.bodyCell, tLast: r.tLast,
             replayCell: L ? L.builtWithCell : 'replayCell' in r ? r.replayCell : r.bodyCell,
@@ -220,8 +379,7 @@
         return k;
       }
 
-      function view(v, t) {
-        const time = nowMs(t);
+      function collectObservation(v, time) {
         const cam = camera(v);
         const seen = new Set();
         const observed = [], changed = [], still = [], thawed = [];
@@ -278,11 +436,29 @@
               const held = sameStorey && nearBody(physCam, pcx, cz, opts.playerHold);
               const vis = deepView ? boxVisible(physCam, pcx, cz, pad, yMid, 3.0) : classicalBoxVisible(physCam, pcx, cz, pad);
               if (!held && !vis) continue;
-              const r = prepare(cx, cz, time);
-              if (!r) continue;
-              seen.add(r.id);
-              observed.push(r.id);
-              const inside = sameStorey && pcx === bodyPcx && cz === bodyCz;
+              const id = `${cx},${cz}`;
+              seen.add(id);
+              observed.push(id);
+            }
+          }
+        }
+        const bodyCx = bodyPcx + bodyS*STOREY_SPAN;
+        return {cam,physCam,body,bodyCx,bodyCz,bodyS,seen,observed,changed,still,thawed};
+      }
+      function view(v,t) {
+        const time = nowMs(t);
+        const {cam,physCam,body,bodyCx,bodyCz,bodyS:s,seen,observed,changed,still,thawed} = collectObservation(v,time);
+        const bodyId = `${bodyCx},${bodyCz}`;
+        if (age && !keep) {
+          protectedNow = new Set([...frozen,...seen]);
+          for (let dz=-1;dz<=1;dz++) for (let dx=-1;dx<=1;dx++) for (let ds=-2;ds<=2;ds++)
+            protectedNow.add(`${bodyCx+dx+ds*STOREY_SPAN},${bodyCz+dz}`);
+        }
+        for (const id of observed) {
+              const r0 = regions.get(id);
+              const [cx,cz] = r0 ? [r0.cx,r0.cz] : id.split(',').map(Number);
+              const r = prepare(cx,cz,time);
+              const inside = id === bodyId;
               if (r.frozen) { still.push(r.id); r.tLast = time; continue; }
               if (r.prearmed) {
                 r.prearmed = false;
@@ -295,7 +471,7 @@
               }
               // Plain rooms (the host's setting): a region already measured keeps its plan, so
               // nothing seen before changes while the visitor walks or turns away and back.
-              if (sys.keep && r.measured) {
+              if (r.measured && (sys.keep || pending.has(r.historyKey))) {
                 r.frozen = true;
                 r.tLast = time;
                 frozen.add(r.id);
@@ -312,8 +488,6 @@
               changed.push({ id: r.id, k });
               r.frozen = true;
               frozen.add(r.id);
-            }
-          }
         }
         for (const id of Array.from(frozen)) {
           if (seen.has(id)) continue;
@@ -325,6 +499,7 @@
           frozen.delete(id);
           thawed.push(id);
         }
+        if (age && !keep && v.visit !== false) visit(bodyId,time,changed);
         trim(null); // release temporary overflow once the previous frustum thaws
         pushLog({ t: time, type: 'view', eye: [cam.eye[0], cam.eye[2]], yaw: v.yaw || 0,
           pitch: v.pitch || 0, observed, changed: changed.map((c) => c.id), frozen: still });
@@ -471,6 +646,7 @@
         const R = {};
         for (const [id, r] of regions) {
           R[id] = {
+            ...historyFields(r),
             measured: r.measured, frozen: r.frozen, tLast: r.tLast, measureCount: r.measureCount,
             lastK: r.lastK, prearmed: !!r.prearmed, bodyCarve: r.bodyCarve, bodyCell: r.bodyCell, pairSide: r.pairSide,
             replayCell: r.layouts[r.lastK] ? r.layouts[r.lastK].builtWithCell : 'replayCell' in r ? r.replayCell : r.bodyCell,
@@ -483,14 +659,23 @@
           P.push({ id, idA: p.idA, idB: p.idB, tLast: p.tLast, measureCount: p.measureCount,
             rhoRe: Array.from(p.rhoRe), rhoIm: Array.from(p.rhoIm) });
         }
-        return { v: VERSION, seed: opts.seed, K: opts.K, opts, regions: R, pairs: P,
+        return { v: VERSION, generatorRevision, seed: opts.seed, K: opts.K, opts, regions: R, pairs: P,
+          history: { groups:[...history.values()].map(g=>({...g})),current,pending:[...pending],departed:[...departed] },
           notes: [...notes], pairNotes: [...pairNotes], log: log.slice(), seq: sys.seq };
       }
 
       sys.restoreNotes = (obj) => {
+        sys.seq = obj.seq || 0;
+        if (generatorRevision === 5 && obj.history) {
+          for (const group of obj.history.groups) history.set(group.key,{...group});
+          current = obj.history.current;
+          for (const id of obj.history.pending) pending.add(id);
+          for (const id of obj.history.departed) departed.add(id);
+        }
         for (const [id, n] of obj.notes || []) notes.set(id, n);
         for (const [id, n] of obj.pairNotes || []) pairNotes.set(id, n);
       };
+      sys.collectObservation = collectObservation;
       sys.view = view;
       sys.prepare = prepare;
       sys.measure = (id, t, mustOpen) => {
@@ -532,8 +717,15 @@
     }
 
     function restore(obj, options) {
-      if (!obj || obj.v !== VERSION) throw new Error('quantum: unsupported snapshot');
-      const sys = create(Object.assign({}, options || {}, obj.opts || {}, { seed: obj.seed, K: obj.K }));
+      if (!obj || ![3, 4, VERSION].includes(obj.v) ||
+          (obj.v === VERSION && ![3, 4, 5].includes(obj.generatorRevision))) {
+        throw new Error('quantum: unsupported snapshot');
+      }
+      // Older saves regenerate evicted rooms as well as live ones from the seed.
+      const opts = Object.assign({}, options || {}, obj.opts || {}, { seed: obj.seed, K: obj.K });
+      opts.generatorRevision = obj.v === VERSION ? obj.generatorRevision :
+        obj.v === 3 || obj.opts?.biomes === false ? 3 : 4;
+      const sys = create(opts);
       // serialize writes oldest first. Preserve that order so continuation evicts the same rooms.
       const ids = Object.keys(obj.regions);
       for (const id of ids) {
@@ -541,6 +733,9 @@
         const [cx, cz] = id.split(',').map(Number);
         const r = sys.prepare(cx, cz, s.tLast) || sys.regions.get(id);
         if (!r) continue;
+        if (sys.generatorRevision === 5) for (const field of ['historyKey','historyMode','historyStage','historyVisit','historyRevision']) {
+          if (field in s) r[field] = s[field];
+        }
         r.measured = s.measured;
         r.frozen = s.frozen;
         if (r.frozen) sys.frozen.add(id);

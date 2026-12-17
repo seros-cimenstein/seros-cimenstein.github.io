@@ -1,0 +1,9 @@
+.agy/
+__pycache__/
+tools/spike/
+tools/results/
+tools/base/
+tools/plan/
+LOOP_MULTIPLANAR*.md
+kane-backrooms-overhaul-plan.md
+.omp/

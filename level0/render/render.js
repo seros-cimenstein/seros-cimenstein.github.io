@@ -57,8 +57,10 @@ window.Level0 = (function () {
     // People: bodies from shared/figure.js (Figure.place), traced after the world (11-figures.js);
     // figureSeen(id) counts the pixels of one drawn since it was last asked.
     figureSet, figureClear, figureSeen,
+    figureAvailable:S.figureAvailable,
     ceilAt, floorAt, heightAt: (x, z, feetY) => ceilAt(x, z, feetY) - floorAt(x, z, feetY), lampFieldAt, floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks,
     hasSeg, visible3,
+    acousticPath:S.acousticPath, loadedSupport:S.loadedSupport, airLeg:S.airLeg,
     windowStorey: () => windowState.ws,
     // View distance in metres (8 to MAX_DIST): where rays stop, with the haze matched to it.
     setDrawDistance: (d) => { setRayReach(d); setFogReach(Math.min(MAX_DIST, Math.max(8, d))); },

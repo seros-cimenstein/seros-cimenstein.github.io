@@ -599,9 +599,10 @@
         const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         nx /= nl; ny /= nl; nz /= nl;
 
-        // Crease shade once at entry.
+        // This hit is on the fur envelope, not the core. Measure how
+        // much less the distance grew than on an unobstructed surface.
         const o1 = fieldK(P, hx0 + nx * 0.042, hy0 + ny * 0.042, hz0 + nz * 0.042, K_FUR);
-        let ao = 1 - 7.5 * Math.max(0, 0.042 - o1);
+        let ao = 1 - 7.5 * Math.max(0, dBody0 + 0.042 - o1);
         if (ao < 0.34) ao = 0.34;
 
         // Room bake lighting once at entry (varies smoothly over metres).
@@ -949,7 +950,8 @@
       return lit;
     }
 
-    Object.assign(S, { FIG, figureSet, figureClear, figureSeen, drawFigures, figureFloor });
+    const figureAvailable = (id,n) => !!figs[id] && !figs[id].on && n<=PRIM_MAX;
+    Object.assign(S, { FIG, figureSet, figureClear, figureSeen, figureAvailable, drawFigures, figureFloor });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['11-figures'] = install;
 })(window);

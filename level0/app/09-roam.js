@@ -1,6 +1,204 @@
 /* Free-roam movement, controls, sound and the room's failing-fixture flicker. */
 'use strict';
 (function (win) {
+  // Only movement time advances the rings, cooldown and landing expiry. No timers.
+  function crossings(S, body, Storeys) {
+    const {L,st,cam} = S;
+    const ring = capacity => {
+      const data = new Array(capacity);
+      let n=0;
+      return {push:p=>{data[n++%capacity]=p;}, clear:()=>{data.fill(null);n=0;},
+        get size(){return Math.min(n,capacity);},
+        at:i=>data[(n-1-i+capacity)%capacity]};
+    };
+    const motion=ring(240), contacts=ring(64);
+    let active=0, last=-1, eligible=0, next=90, previous=null, territory=null, lastChunk=null;
+    let heardReplay=false, event=null, landing=null, current=null, candidate=false;
+    let past=0, cues=0, matches=0, visuals=0, breaks=0;
+    let atFlight=false;
+    const enabled=()=>st.roam && st.echoes && !st.plain && !st.noclip && st.visible;
+    const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    const idAt=p=>(Math.floor(p.x/L.CS)+p.storey*Storeys.STOREY_SPAN)+','+Math.floor(p.z/L.CS);
+    function revision(p) {
+      const r=st.Q?.regions.get(idAt(p));
+      return r?.measured ? st.Q.layout(r).hash : L.depthOf(Math.floor(p.x/L.CS),Math.floor(p.z/L.CS))<3 ? 0 : null;
+    }
+    function clearEncounters() {
+      motion.clear(); contacts.clear();
+      active=eligible=past=cues=matches=visuals=breaks=0;
+      last=-1; next=90; previous=territory=landing=current=event=lastChunk=null;
+      atFlight=heardReplay=candidate=false;
+      L.figureClear(2);
+    }
+    function supported(p) {
+      if (p.revision==null || revision(p)!==p.revision || !L.loadedSupport(p) || !body.headroomOK(p.x,p.z,p.y)) return false;
+      const [x,z]=body.resolveCircle(p.x,p.z,p.y);
+      return Math.hypot(x-p.x,z-p.z)<.01;
+    }
+    function traceSupported(path) {
+      for(let i=0;i<path.length;i++) {
+        const b=path[i], a=path[i-1];
+        if (!supported(b)) return false;
+        if (!a) continue;
+        const d=distance(a,b);
+        if (a.segment!==b.segment || b.t<=a.t || b.t-a.t>.25 || d>.85 || a.storey!==b.storey) return false;
+        for(let j=1,n=Math.ceil(d/.09);j<n;j++) {
+          const u=j/n, p={x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,z:a.z+(b.z-a.z)*u,storey:a.storey};
+          p.revision=idAt(p)===idAt(a)?a.revision:b.revision;
+          if (!supported(p)) return false;
+        }
+      }
+      return !!path.length;
+    }
+    function recordCrossing(r,gait,res,dt,moved) {
+      if (!enabled() || r.intro) return;
+      const y=r.ey-r.eyeH;
+      if (r.air || res.jumped || r.climb || r.crouch) {breaks++;current=null;candidate=false;return;}
+      if (!(moved>.001)) return;
+      if (current && distance(current,r)>Math.max(.8,dt*4)) clearEncounters();
+      const sup=L.supportAt(r.x,r.z,y);
+      if (sup.solid || Math.abs(sup.floorY-y)>.05) {breaks++;current=null;return;}
+      active+=dt;
+      const p={x:r.x,z:r.z,y,storey:sup.storey,yaw:r.yaw,phase:gait.phase,side:gait.out.step,
+        t:active,segment:breaks};
+      p.revision=revision(p);
+      if (p.revision==null) {breaks++;current=null;return;}
+      current=p;
+      if (active-last>=.1) {motion.push(p);last=active;}
+      if (!p.side) return;
+      contacts.push(p);
+      if (landing && (active>=landing.expires || !r.audio?.running() || !supported(landing.p) ||
+          (landing.route && (revision(landing.route)!==landing.route.revision ||
+            (idAt(p)!==idAt(landing.route) && idAt(p)!==idAt(landing.p)))))) landing=null;
+      if (landing && idAt(p)===idAt(landing.p) && Math.floor(p.x)===Math.floor(landing.p.x) &&
+          Math.floor(p.z)===Math.floor(landing.p.z) && p.revision===landing.p.revision && supported(p)) {
+        matches++; landing=null;
+      }
+      const region=st.Q?.regions.get(idAt(p));
+      const place=region?.territory?.id || region?.cluster.id;
+      // A hall mouth can be too far from the opening to hear the landing.
+      // Reaching the actual foot of a verified flight is a distinct crossing.
+      const foot=region && Storeys.connectorAt(region.cx,region.cz,L.seed()) && flightAt(p);
+      const entering=!!foot && !atFlight;
+      atFlight=!!foot;
+      if (place && (idAt(p)!==lastChunk || entering)) {
+        lastChunk=idAt(p);
+        territory=place;
+        if (active>=next && place!==previous && !event && !landing) {
+          candidate=win.Arch.hash(++eligible,0,0xecc0,L.seed())%8===0;
+        }
+      }
+    }
+    function play(p) {
+      const audio=st.roam.audio;
+      if (!audio?.running() || !supported(p)) return false;
+      const path=L.acousticPath(current,p);
+      if (!path || path.distance<3) return false;
+      const o=path.panOrigin, f=L.lampFieldAt(p.x,p.z,p.y+1.5);
+      const pan=.8*Math.sin(Math.atan2(o.x-current.x,o.z-current.z)-current.yaw*Math.PI/180);
+      return audio.far(f.vari,f.ceilH,pan,Math.min(.5,1.6/path.distance)*path.transmission,path.lowpass);
+    }
+    function flightAt(listener) {
+      const cx=Math.floor(listener.x/L.CS)+listener.storey*Storeys.STOREY_SPAN, cz=Math.floor(listener.z/L.CS);
+      for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const r=st.Q.regions.get(`${cx+dx},${cz+dz}`);
+        if (!r?.measured || r.biome?.family!=='approach-hall') continue;
+        const wing=st.Q.layout(r)?.biome;
+        if (!wing?.upperRoute || wing.connector[0]!==cx || wing.connector[1]!==cz) continue;
+        const point=([x,z,rise])=>{
+          const y=listener.storey*Storeys.STOREY_H+rise;
+          const p={x:Storeys.physCx(r.cx)*L.CS+x,z:r.cz*L.CS+z,y,storey:Storeys.storeyFromY(y)};
+          p.revision=revision(p);
+          return p;
+        };
+        const p=point(wing.upperRoute.at(-1)), route=point(wing.upperRoute.at(-2));
+        if (distance(route,listener)<1.6 && supported(route)) return {p,route};
+      }
+      return null;
+    }
+    function future() {
+      const flight=flightAt(current);
+      if (!flight || !play(flight.p)) return false;
+      landing={...flight,expires:active+90};
+      cues++;
+      return true;
+    }
+    function exposed(p) {
+      const [x,y,z]=cam.eye, dx=p.x-x, dz=p.z-z;
+      const yaw=cam.yaw*Math.PI/180, depth=dx*Math.sin(yaw)+dz*Math.cos(yaw);
+      const width=st.view.w/(2*st.view.f);
+      if (depth<-.5 || Math.abs(dx*Math.cos(yaw)-dz*Math.sin(yaw))>depth*width+.6) return false;
+      for (const h of [.15,.85,1.65]) if (L.airLeg({x,y,z},{x:p.x,y:p.y+h,z:p.z})) return true;
+      return false;
+    }
+    function beginVisual(now) {
+      const fig=win.Figure;
+      if (!fig?.TRACE || !L.figureAvailable(2,fig.TRACE.shapes.length)) return false;
+      let path=[];
+      for (let i=motion.size-1;i>=0;i--) {
+        const p=motion.at(i);
+        if (distance(p,current)<18 || distance(p,current)>L.MAX_DIST-1 || !supported(p)) {path=[];continue;}
+        if (path.length && p.segment!==path[0].segment) path=[];
+        if (!path.length && exposed(p)) continue;
+        path.push(p);
+        if (path.length>42) path.shift();
+        if (path.length<10 || distance(path[0],p)<2 || exposed(p) || exposed(path[0])) continue;
+        if (!path.some(exposed) || !traceSupported(path)) continue;
+        const steps=[];
+        for (let j=contacts.size-1;j>=0;j--) {
+          const c=contacts.at(j);
+          if (c.t>=path[0].t && c.t<=p.t && c.segment===p.segment) steps.push(c);
+        }
+        if (steps.length<2) continue;
+        event={path,steps,start:now,body:{}};
+        visuals++;
+        return true;
+      }
+      return false;
+    }
+    function advanceEncounter(now) {
+      if (landing && (!st.roam?.audio?.running() || active>=landing.expires || !supported(landing.p))) landing=null;
+      if (!event) return;
+      const {path,start,steps}=event, end=path.at(-1), t=path[0].t+(now-start)/1000;
+      if (!enabled() || !current || t>=end.t || !traceSupported(path) ||
+          path.some(p=>distance(p,st.roam)<18) || exposed(end)) {
+        L.figureClear(2);event=null;return;
+      }
+      let i=1;
+      while (path[i].t<t) i++;
+      const a=path[i-1], b=path[i], u=(t-a.t)/(b.t-a.t);
+      const mix=(v,w)=>v+(w-v)*u;
+      const yaw=a.yaw+(((b.yaw-a.yaw+540)%360)-180)*u;
+      let phase=mix(a.phase,b.phase);
+      const j=steps.findIndex(c=>c.t>=t);
+      if (j>0) {
+        const l=steps[j-1], r=steps[j];
+        phase=Math.floor(l.phase/Math.PI)*Math.PI+Math.PI*(t-l.t)/(r.t-l.t);
+      }
+      const fig=win.Figure;
+      L.figureSet(2,fig.place(fig.TRACE,mix(a.x,b.x),mix(a.y,b.y),mix(a.z,b.z),yaw,event.body,fig.tracePose(phase)));
+    }
+    Object.assign(S,{advanceEncounter,encounterBusy:()=>!!event});
+    function considerEncounter(now,observation) {
+      if (!enabled() || !candidate || !current || !observation) return;
+      candidate=false;
+      if (event || landing || active<next || territory===previous || !supported(current)) return;
+      let success=false;
+      if (heardReplay) success=beginVisual(now);
+      if (!success && st.roam.audio?.running()) {
+        success=future();
+        for(let i=contacts.size-1;!success && i>0;i--) {
+          const p=contacts.at(i);
+          if (active-p.t>=3 && play(p)) {heardReplay=true;past++;success=true;}
+        }
+      }
+      if (success) {next=active+90;previous=territory;}
+    }
+    const encounterStats=()=>({active,eligible,territory,heardReplay,past,cues,matches,visuals,
+      playing:!!event,pending:!!landing,samples:motion.size,contacts:contacts.size,running:!!st.roam?.audio?.running()});
+    Object.assign(S,{recordCrossing,clearEncounters,considerEncounter,encounterStats,traceSupported});
+  }
+
   function install(S) {
     const state = S.st;
     const {
@@ -42,14 +240,16 @@
     // The field under the body, at most every 0.25 m or on a chunk/storey change: it drives the
     // cross-floor hum, atrium reverb, the failing-fixture flicker and the tape's wear (depth and
     // recall) and splice on leaving the CV behind.
+    let fieldVersion = -1;
     function syncField(x, z, ey) {
       const y = ey !== undefined ? ey : (state.roam ? state.roam.ey : L.EYE);
       const cx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
-      if (cx === lastAudioCx && cz === lastAudioCz) {
+      if (fieldVersion === L.planVersion() && cx === lastAudioCx && cz === lastAudioCz) {
         const dx = x - lastAudioX, dy = y - lastAudioY, dz = z - lastAudioZ;
         if (dx * dx + dy * dy + dz * dz <= 0.25 * 0.25) return;
       }
       lastAudioX = x; lastAudioY = y; lastAudioZ = z; lastAudioCx = cx; lastAudioCz = cz;
+      fieldVersion = L.planVersion();
       const f = L.lampFieldAt(x, z, y);
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
       state.lastField = f;
@@ -207,6 +407,7 @@
       on = !!on;
       if (on === state.noclip) return;
       state.noclip = on;
+      S.clearEncounters();
       root.classList.toggle('noclip', on);
       const r = state.roam;
       if (r) {
@@ -253,6 +454,13 @@
     // against the stacked building, the same code tools/level0/walk-check.js drives.
     const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
     const body = Body.world(L, Storeys);
+    crossings(S,body,Storeys);
+    S.validSavedPose = p => {
+      L.focus(p.x,p.z,p.y+Body.STAND_EYE);
+      const sup = L.supportAt(p.x,p.z,p.y), at = body.place({},p.x,p.z,p.y);
+      return !sup.solid && sup.storey === p.storey && Math.abs(sup.floorY-p.y)<=.05 &&
+        Math.hypot(at.x-p.x,at.z-p.z)<.001 && body.headroomOK(p.x,p.z,p.y);
+    };
     const bodyIn = { f: 0, s: 0, fast: false, jump: false, crouch: false };
     // Space queues one jump for the next frame; C is crouch while held.
     let jumpQueued = false;
@@ -309,6 +517,8 @@
 
     // Free roam with the body put at continuous world (x, z, optional y feet elevation); yaw and pitch in degrees.
     function roamTo(x, z, yaw, pitch, y) {
+      state.diagnosticPose = true;
+      S.clearEncounters?.('jump');
       if (!state.roam) startRoam(false);
       if (!state.roam) return null;      // Still mode, or before the first still
       held.clear();
@@ -388,10 +598,11 @@
       gaitIn.motion = roamFx();
       gaitIn.aspect = Math.max(state.view.w / state.view.h, state.view.h / state.view.w);
       Gait.step(gait, gaitIn);
+      S.recordCrossing(r,gait,res,dt,gaitIn.moved);
       if (r.audio && (gait.out.step || res.jumped || res.impact > 1.2)) {
         const fl = L.lampFieldAt(r.x, r.z, r.ey);
         // The push-off of a jump is a footfall of its own.
-        if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1);
+        if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1, fl.finish);
         if (res.impact > 1.2) r.audio.land(Math.min(1, res.impact / 5), fl.vari, fl.ceilH);
       }
       if (res.impact > 1.2) buzz(Math.round(8 + Math.min(1, res.impact / 5) * 14));
@@ -449,7 +660,12 @@
       jumpQueued = false;
       state.roam.audio = sound ? window.BackroomsAudio : null;
       if (state.roam.audio && state.visible) state.roam.audio.start(); // Keep Web Audio inside the entry gesture.
-      state.roam.intro = roamIntro(state.roam);
+      const saved = state.savedPose;
+      state.savedPose = null;
+      if (saved && sound && S.validSavedPose(saved)) {
+        body.place(state.roam,saved.x,saved.z,saved.y);
+        Object.assign(state.roam,{yaw:saved.yaw,pitch:saved.pitch});
+      } else state.roam.intro = roamIntro(state.roam);
       if (state.roam.intro && reducedMotion()) stepIntro();
       look.yaw = look.pitch = 0;
       // The window the player will walk into must already have plans, preview light and bakes;
@@ -503,6 +719,9 @@
 
     function exitRoam(instant) {
       if (!state.roam) return;
+      S.saveWorldCheckpoint('exit');
+      state.diagnosticPose = false;
+      S.clearEncounters?.('exit');
       stopPrewarm();
       held.clear();
       Gait.reset(gait);

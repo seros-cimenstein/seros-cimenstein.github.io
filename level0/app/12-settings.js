@@ -37,6 +37,8 @@
     aim.haptics = get('haptics') !== 'off';
     // Plain rooms (on unless turned off): a room once seen keeps its plan (13-system.js keep).
     state.plain = get('plain') !== 'off';
+    state.age = get('age') === 'on';
+    state.echoes = get('echoes') === 'on';
     const showLook = () => { f.lookval.value = aim.speed.toFixed(1) + '×'; };
 
     // The form shows the live state: VHS and noclip also change by key (V, N), crumbs (B) and
@@ -59,6 +61,9 @@
       f.tilt.checked = S.tiltOn();
       f.haptics.checked = aim.haptics;
       f.plain.checked = !!state.plain;
+      f.age.checked = state.age;
+      f.echoes.checked = state.echoes;
+      f.age.disabled = f.echoes.disabled = state.plain;
     }
 
     function applyView() {
@@ -98,10 +103,10 @@
         aim.haptics = t.checked;
         put('haptics', t.checked ? 'on' : 'off');
         S.buzz(15);
-      } else if (t.name === 'plain') {
-        state.plain = t.checked;
-        put('plain', t.checked ? 'on' : 'off');
-        if (state.Q) state.Q.keep = t.checked;
+      } else if (['plain','age','echoes'].includes(t.name)) {
+        state[t.name] = t.checked;
+        put(t.name, t.checked ? 'on' : 'off');
+        S.applyWorldSettings();
       }
       syncSettings();
     });
@@ -122,7 +127,7 @@
       // Controls the device can't use stay out of the sheet (15-phone.js knows about tilt).
       f.tilt.closest('label').hidden = !S.canTilt;
       f.haptics.closest('label').hidden = !(S.coarse && navigator.vibrate);
-      if (state.Q) state.Q.keep = !!state.plain;
+      S.applyWorldSettings();
       setRenderQuality(QUALITY[pick.quality]);
       syncSettings();
     };

@@ -296,7 +296,7 @@
     // Light baking runs in 8 ms slices while chunks near the camera are unbaked, then stops.
     // The first still waits only for the camera's own chunk; later bakes refresh the view
     // once, debounced, so idle work drops back to zero when the queue is empty.
-    let pumping = 0;
+    let pumping = 0, lightChanged = false;
     function pumpBake() {
       if (pumping) return;
       pumping = setTimeout(function step() {
@@ -308,9 +308,15 @@
             state.baked = true;
             drawStill();
             if (S.firstStill) S.firstStill();
-          } else if (state.baked && !state.raf && !animating()) { state.stale = true; scheduleStill(300); }
+          } else if (state.baked) lightChanged = true;
         }
         if (r & 1) pumping = setTimeout(step, 0);
+        else if (lightChanged) {
+          // On a slow device even one bake can outlast the debounce. Restarting
+          // the still after each chunk then prevents any sharp frame finishing.
+          lightChanged = false;
+          if (!state.raf && !animating()) { state.stale = true; scheduleStill(300); }
+        }
       }, 0);
     }
 
@@ -340,7 +346,7 @@
     // Continuous frames only while something is animating on purpose: auto-rotate, a held
     // movement key (or easing to a stop), the blend back to the tour, or someone walking in
     // view (16-people.js). Capped at ~30 fps.
-    const animating = () => state.auto || !!state.blend || roamMoving() || peopleBusy();
+    const animating = () => state.auto || !!state.blend || roamMoving() || peopleBusy() || S.encounterBusy();
     function loop(now) {
       state.raf = 0;
       if (!canRun()) return;

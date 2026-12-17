@@ -341,7 +341,14 @@
             const fl = nb.fl[k] + 0.5 * (nb.flGx[k] + nb.flGz[k]), h = by - fl;
             if (nb.solid[k] || (nb.open[k] & OPEN_DN) || h <= 0.035 ||
                 bakeSegBlocks(tile.faces, k, lx, z, 0, 0, fl + 0.015, h - 0.035, 0, 1, false)) continue;
-            lamps.push(x, z, y + fl + 0.015, w * 0.42 * trofferFalloff(0, h));
+            const q = nb.quantum, u = lx - tile.gx0, v = z - tile.gz0;
+            let bounce = 0.42;
+            if (q?.patches?.some(([a,b,c,d]) => u >= a && u < c && v >= b && v < d)) {
+              const finish = q.biome === 'cleared-office' ? 1 : q.biome === 'offset-bays' ? 2 : 3;
+              const sum = ({mean}) => mean[0] + mean[1] + mean[2];
+              bounce *= sum(S.WING_CARPET[finish + 3*q.historyStage]) / sum(S.CARPET);
+            }
+            lamps.push(x, z, y + fl + 0.015, w * bounce * trofferFalloff(0, h));
           }
         }
         yield;
@@ -708,7 +715,8 @@
       };
       const lamps = thinWalls ? bakeLampsNear(ch.cx, ch.cz, PAD + 8, neighbours) : lampsNear(ch.cx, ch.cz, PAD + 8);
       const firstCell = (z0 - gz0) * GW + x0 - gx0;
-      const lampBins = thinWalls ? bakeLampBins(lamps, grid, GW, firstCell, PW, x0, z0) : null;
+      // Conservative cell bins preserve lamp order and include the core's exact 8 m edge.
+      const lampBins = bakeLampBins(lamps, grid, GW, firstCell, PW, x0, z0);
       if (crossLayers) for (const layer of crossLayers) {
         layer.bins = bakeLampBins(layer.lamps, grid, GW, firstCell, PW, x0, z0);
       }
@@ -723,10 +731,11 @@
           open[k] = 1;
           amb[k] = gMood(cxl, czl);
           const flr = gFloorAt(x, z);
+          const bin = (czl - z0) * PW + cxl - x0;
           let e = 0;
           if (thinWalls) {
             const ay = flr + 0.015;
-            const c = (czl - gz0) * GW + cxl - gx0, bin = (czl - z0) * PW + cxl - x0;
+            const c = (czl - gz0) * GW + cxl - gx0;
             for (let p = lampBins.start[bin], end = lampBins.start[bin + 1]; p < end; p++) {
               const l = lampBins.ids[p];
               const bx = lamps[l], bz = lamps[l + 1], by = lamps[l + 2];
@@ -738,7 +747,8 @@
             }
             if (crossLayers) e += bakeCrossLight(crossLayers, paths, faces, slabs, c, bin, x, z, flr, ay);
           } else
-          for (let l = 0; l < lamps.length; l += 4) {
+          for (let p = lampBins.start[bin], end = lampBins.start[bin + 1]; p < end; p++) {
+            const l = lampBins.ids[p];
             const dx = lamps[l] - x, dz = lamps[l + 1] - z, d2 = dx * dx + dz * dz;
             if (d2 > 64 || !see(x, z, flr, lamps[l], lamps[l + 1], lamps[l + 2])) continue;
             const height = lamps[l + 2] - flr;
@@ -753,7 +763,6 @@
           direct[k] = e;
           let near = 1;
           if (thinWalls) {
-            const bin = (czl - z0) * PW + cxl - x0;
             near = bakeSolidNear(contact.solid[bin], i % LR, j % LR);
             let nearSq = near * near;
             for (let p = contact.start[bin], end = contact.start[bin + 1]; p < end; p += 3) {
