@@ -7,7 +7,7 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      WALLS, FLOORS, DADOS, CEILS, FIXTURE, SKIRT_H, SKIRT_RGB, DADO_H,
+      WALLS, FLOORS, DADOS, CEILS, CEIL_KIND, FIXTURE, SKIRT_H, SKIRT_RGB, DADO_H,
       LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS,
       FIG, drawFigures, figureFloor } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
@@ -159,6 +159,24 @@
       return activeLayer.finW[(z | 0) * WW + (x | 0)];
     }
 
+    // Grid finishes use continuous room coordinates, not the rounded wallpaper
+    // column. The dado follows the foot but courses stay level across corners,
+    // sloping ceilings and steps. Filter a wider footprint at grazing angles.
+    const wallRGB = new Float64Array(3);
+    function sampleJoints(wall, hx, y, hz, side, dx, dz, len, foot) {
+      const facing = Math.max(0.1, Math.abs(side ? dz : dx) / len);
+      const level = Math.min(6, Math.max(0, Math.log2(foot * 128 / Math.sqrt(facing)) + 0.5 | 0));
+      const n = 64 >> level, m = n - 1, tex = wall.mips[level];
+      const u = (side ? hx : hz) * (2*n) - 0.5, v = (CEIL - y) * (2*n) - 0.5;
+      const x = Math.floor(u), z = Math.floor(v), fx = u-x, fz = v-z;
+      const a = (z & m)*n, b = ((z+1) & m)*n, l = x & m, r = (x+1) & m;
+      for (let c = 0; c < 3; c++) {
+        const near = tex[3*(a+l)+c] * (1-fx) + tex[3*(a+r)+c] * fx;
+        const far = tex[3*(b+l)+c] * (1-fx) + tex[3*(b+r)+c] * fx;
+        wallRGB[c] = near + (far - near) * fz;
+      }
+    }
+
     // One shading routine for both paths. Writes the final colour of pixel p.
     // hit: 0 none (fog), 1 floor, 2 ceiling, 3 wall. For walls, litW/snW/uIdx/side come
     // from the column (fast path) or are computed by the caller (per-pixel path).
@@ -176,6 +194,7 @@
         const tn = wHasTint ? tintAt(hx, hz) : null;
         let tex = null, idx = 0, mean = null, detail = 0, lit;
         if (hit === 3) {
+          let wall;
           // The default 0..2.6 wall is the v18 arithmetic, unchanged, so flat windows keep
           // their cost; a floor or ceiling span uses the face-relative branch.
           if (bottom === 0 && top === CEIL) {
@@ -187,10 +206,8 @@
             const f = wallFinish(hx, hz, side, dx, dz);
             if (v < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
             else {
-              const wall = v < DADO_H[f] ? DADOS[f] : WALLS[f];
-              tex = wall.tex; mean = wall.mean;
+              wall = v < DADO_H[f] ? DADOS[f] : WALLS[f];
               idx = ((((CEIL - v) * 128) | 0) & 63) * 64 + uIdx;
-              detail = foot * 128;
             }
           } else {
             let v = ey + dy * t; if (v < bottom) v = bottom; else if (v > top) v = top;
@@ -201,10 +218,16 @@
             const f = wallFinish(hx, hz, side, dx, dz);
             if (yy < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
             else {
-              const wall = yy < DADO_H[f] ? DADOS[f] : WALLS[f];
-              tex = wall.tex; mean = wall.mean;
+              wall = yy < DADO_H[f] ? DADOS[f] : WALLS[f];
               idx = ((((top - v) * 128) | 0) & 63) * 64 + uIdx;
-              detail = foot * 128;
+            }
+          }
+          if (wall) {
+            if (wall.mips) {
+              sampleJoints(wall, hx, ey + dy * t, hz, side, dx, dz, len, foot);
+              r = wallRGB[0]; g = wallRGB[1]; b = wallRGB[2];
+            } else {
+              tex = wall.tex; mean = wall.mean; detail = foot * 128;
             }
           }
           if (wHasProp || activeLayer.hasProp) lit *= propShadow(hx, ey + dy * t, hz, side, dx, dz);
@@ -261,7 +284,8 @@
             r = cap[0]; g = cap[1]; b = cap[2];
           } else {
             const lk = cell >= 0 ? activeLayer.lamp[cell] : 0;
-            const fc = cell >= 0 ? activeLayer.finC[cell] : 0, downlight = FIXTURE[fc] === 1;
+            const fc = cell >= 0 ? activeLayer.finC[cell] : 0, fixture = FIXTURE[fc];
+            const halfWidth = fixture === 2 ? 0.06 : 0.27;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
             const ax = ox < 0 ? -ox : ox, az = oz < 0 ? -oz : oz;
             // Deep tiles pick up room bounce, not the carpet's contact shadow. Above a waist-high
@@ -277,6 +301,9 @@
                 sampleMap(activeLayer.light, hx, hz - 0.35));
             }
             lit = deep ? 0.24 + 0.67 * cMap : 0.27 + 0.5 * sampleMap(activeLayer.floor, hx, hz);
+            // Plaster picks up diffuse room light, not a sharp projection of
+            // the occlusion at floor level on the far side of a pillar.
+            if (fixture === 1) lit = 0.20 + 0.30 * cMap;
             if (!deep && wMoodAny) { const mm = activeLayer.mood[cell]; if (mm > 0) lit *= mm; }
             if (deep && cell >= 0 && activeLayer.ce[cell] >= CEIL + 0.45 && !(activeLayer.open[cell] & OPEN_UP)) {
               // Missing acoustic ceiling tile exposing the dark overhead structural plenum.
@@ -284,12 +311,15 @@
               const joist = jp < 0.08 || jp > 0.92 ? 0.68 : 1;
               r = 0.085 * joist; g = 0.08 * joist; b = 0.068 * joist;
               lit = 0.14 + 0.42 * cMap;
-            } else if (downlight && lk && ax * ax + az * az < 0.0121) {
-              const glow = lk === 2 ? 0 : lk === 3 ? 0.31 : 0.74;
-              const e = ax * ax + az * az > 0.0085 ? 0.09 + 0.73 * lit : 0.09 + 0.64 * lit + glow;
+            } else if (fixture === 1 && lk && ax * ax + az * az < 0.0121) {
+              const glow = lk === 2 ? 0 : lk === 3 ? 0.31 : 0.95;
+              const radius = Math.sqrt(ax*ax + az*az);
+              const width = Math.min(0.045, foot / Math.max(0.15, dy / len));
+              const lens = Math.max(0, Math.min(1, (0.082 - radius) / width + 0.5));
+              const e = 0.07 + 0.32 * lit + lens * (0.07 + 0.35 * lit + glow);
               r = e; g = e * 1.048; b = e * 1.082; lit = 1;
-            } else if (deep && !downlight && lk && ax < 0.27 && az < 0.47) {
-              const edge = Math.min(0.27 - ax, 0.47 - az);
+            } else if (deep && fixture !== 1 && lk && ax < halfWidth && az < 0.47) {
+              const edge = Math.min(halfWidth - ax, 0.47 - az);
               const facing = Math.max(0.15, dy / len);
               let e;
               if (edge < 0.025) {
@@ -306,8 +336,8 @@
                 e = frosted + glow * (tubes + prism * 0.65);
               }
               r = e; g = e * 1.048; b = e * 1.082; lit = 1;
-            } else if (!downlight && lk && ax < 0.27 && az < 0.47) {
-              if (ax > 0.24 || az > 0.44) { r = g = b = 0.55; lit = 0.5 + lit * 0.5; }
+            } else if (fixture !== 1 && lk && ax < halfWidth && az < 0.47) {
+              if (ax > (fixture === 2 ? 0.03 : 0.24) || az > 0.44) { r = g = b = 0.55; lit = 0.5 + lit * 0.5; }
               else if (lk === 1 || lk === 4) {
                 // Prismatic diffuser over two tubes.
                 const e = 2.6 * (0.9 + 0.1 * Math.cos(ox * 23));
@@ -317,22 +347,29 @@
                 r = (tn ? tn[0] : LAMP_TINT[0]) * e; g = (tn ? tn[1] : LAMP_TINT[1]) * e; b = (tn ? tn[2] : LAMP_TINT[2]) * e; lit = 1;
               } else { r = 0.44; g = 0.44; b = 0.4; }
             } else {
-              if (!deep && !downlight && (lk === 1 || lk === 4)) {
+              if (fixture && lk && lk !== 2) {
+                const halo = lk === 3 ? 0.35 : 1;
+                if (fixture === 1) lit += halo * 0.46 * Math.exp(-24 * (ax*ax + az*az));
+                else lit += halo * 1.65 * Math.exp(-37 * ax*ax) * (1 - 4 * az*az);
+              } else if (!deep && !fixture && (lk === 1 || lk === 4)) {
                 // Soft halo around a lit panel.
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.55 * Math.exp(-(qx * qx + qz * qz) * 70);
-              } else if (!deep && !downlight && lk === 3) {
+              } else if (!deep && !fixture && lk === 3) {
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.25 * Math.exp(-(qx * qx + qz * qz) * 70);
               }
               const ceiling = CEILS[fc];
               tex = ceiling.tex; mean = ceiling.mean;
-              if (vv === 2) {
+              // A metre of roof carries two joists and a pipe. Keep the
+              // runs continuous across cells with displaced acoustic tiles.
+              const scale = CEIL_KIND[fc] === 3 ? 32 : 64;
+              if (vv === 2 && !CEIL_KIND[fc]) {
                 idx = (((hz + VAR_CEIL[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CEIL[0]) * 64 | 0) & 31);
               } else {
-                idx = ((hz * 64 | 0) & 31) * 32 + ((hx * 64 | 0) & 31);
+                idx = ((hz * scale | 0) & 31) * 32 + ((hx * scale | 0) & 31);
               }
-              detail = foot * 64 / Math.max(0.15, dy / len);
+              detail = foot * scale / Math.max(0.15, dy / len);
               if (hit === 6) lit *= 0.78;   // a horizontal face without a light fixture
             }
           }
@@ -532,11 +569,18 @@
       const y = ey + dy * t, v = Math.max(0, Math.min(top - bottom, y - bottom));
       const span = top - bottom, vf = skirt === -Infinity ? 1 : v / span, foot = t * len * invF, yy = y - (skirt === skirt ? skirt : bottom);
       const hx = ex + dx * t, hz = ez + dz * t;
-      // A floor riser is carpet up to one step and a wallpapered pit wall above that.
-      const edge = (hit === 4 || hit === 5) && span <= 0.35;
-      const f = hit === 3 ? wallFinish(hx, hz, side, dx, dz) : 0;
+      // Tall floor transitions are walls. At the foot of a flight the first
+      // two steps are short too: distinguish their side from the riser by
+      // the direction of the gradient across the face.
+      const f = hit === 3 || hit === 5 ? wallFinish(hx, hz, side, dx, dz) : 0;
+      let edge = (hit === 4 || hit === 5) && span <= 0.35;
+      if (edge && f) {
+        const k = Math.floor(hz + (side ? Math.sign(dz)*0.01 : 0)) * WW +
+          Math.floor(hx + (side ? 0 : Math.sign(dx)*0.01));
+        if (activeLayer.vari[k] === STAIR && (side ? activeLayer.flGx[k] : activeLayer.flGz[k])) edge = false;
+      }
       const tex = edge ? (hit === 5 ? CARPET : CEILING) : yy >= SKIRT_H[f] && yy < DADO_H[f] ? DADOS[f] : WALLS[f];
-      const idx = ((((top - y) * 128) | 0) & (edge ? 31 : 63)) * tex.size + (uIdx & tex.mask);
+      const idx = ((((top - y) * 128) | 0) & tex.mask) * tex.size + (uIdx & tex.mask);
       const k = foot * 128 > 1 ? 1 / (foot * 128) : 1;
       let lit;
       if (hit === 5 && edge) {
@@ -553,16 +597,18 @@
       let r, g, b;
       // Every wall face stands on a floor, whatever its height: a storey up or a sunken room
       // down shades its foot exactly as the ground floor does.
-      if ((hit === 3 || hit === 5 && span > 0.35) && yy < SKIRT_H[f]) {
+      if ((hit === 3 || hit === 5 && !edge) && yy < SKIRT_H[f]) {
         r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2];
-      }
-      else {
+      } else if (tex.mips) {
+        sampleJoints(tex, hx, y, hz, side, dx, dz, len, foot);
+        r = wallRGB[0]; g = wallRGB[1]; b = wallRGB[2];
+      } else {
         const i = idx * 3;
         r = tex.mean[0] + (tex.tex[i] - tex.mean[0]) * k;
         g = tex.mean[1] + (tex.tex[i + 1] - tex.mean[1]) * k;
         b = tex.mean[2] + (tex.tex[i + 2] - tex.mean[2]) * k;
       }
-      if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.35) lit *= 0.72 + 0.28 * Math.max(0, yy) / 0.35;
+      if ((hit === 3 || hit === 5 && !edge) && yy < 0.35) lit *= 0.72 + 0.28 * Math.max(0, yy) / 0.35;
       // A fitting in front of the face (the ladder off its wall) shades it.
       if ((wHasProp || activeLayer.hasProp) && (hit === 3 || hit === 5)) lit *= propShadow(hx, y, hz, side, dx, dz);
       const tn = wHasTint || windowState.hasStack ? tintAt(hx, hz) : null;
@@ -746,11 +792,15 @@
         const yb = eyL + dy * leave;
         if (yb >= hFarC) {
           if (yb <= hNearC && hNearC - hFarC >= SEAM) { hit = 4; t = leave; bottom = hFarC; top = hNearC; break; }
-          hit = 2; t = leave; bottom = fl; top = ce; break;
+          // At a flat seam the accumulated DDA time can round a texel away
+          // from the column path even when the height is exactly on the plane.
+          t = !cgx && !cgz && yb === ce && dy > 1e-9 ? (ce - eyL) / dy : leave;
+          hit = 2; bottom = fl; top = ce; break;
         }
         if (yb <= hFarF) {
           if (yb >= hNearF && hFarF - hNearF >= SEAM) { hit = 5; t = leave; bottom = hNearF; top = hFarF; break; }
-          hit = 1; t = leave; bottom = fl; top = ce; break;
+          t = !stair && !fgx && !fgz && yb === fl && dy < -1e-9 ? (fl - eyL) / dy : leave;
+          hit = 1; bottom = fl; top = ce; break;
         }
         fl = nfl; ce = nce; enter = leave;
       }

@@ -34,9 +34,12 @@
       const out = [], x0 = cx * CS - reach, z0 = cz * CS - reach, x1 = (cx + 1) * CS + reach, z1 = (cz + 1) * CS + reach;
       for (const ch of neighbours) {
         const lamps = chunkEmitters(ch);
+        const fixture = S.FIXTURE[ch.finC];
         for (let l = 0; l < lamps.length; l += 4) {
           const x = lamps[l], z = lamps[l + 1];
-          if (x >= x0 && x <= x1 && z >= z0 && z <= z1) out.push(x, z, lamps[l + 2], lamps[l + 3]);
+          if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+          if (fixture) (out.beams ||= [])[out.length >> 2] = fixture;
+          out.push(x, z, lamps[l + 2], lamps[l + 3]);
         }
       }
       return out;
@@ -93,7 +96,7 @@
           if (d2 >= reach2) continue;
           const height = lamps[l + 2] - flr;
           if (quantum) {
-            if (height > 0.035) e += lamps[l + 3] * trofferFalloff(d2, height);
+            if (height > 0.035) e += lampFalloff(lamps, l, d2, dz, height);
           } else if (height === CEIL) {
             const q = 1 + d2 / h2;
             e += lamps[l + 3] / (q * Math.sqrt(q));
@@ -423,6 +426,16 @@
       return e;
     }
 
+    // Recessed lamps concentrate their output beneath the lens. Strips
+    // spread it along their long (z) axis. Keep the ordinary bake unchanged.
+    function lampFalloff(lamps, l, d2, dz, height) {
+      const light = lamps[l + 3] * trofferFalloff(d2, height);
+      const beam = lamps.beams && lamps.beams[l >> 2];
+      if (!beam) return light;
+      const q = 1 + 4 * (beam === 2 ? d2 - 0.65 * dz * dz : d2) / (height * height);
+      return light * (0.35 + 1.85 / (q * q));
+    }
+
     function trofferFalloff(d2, height) {
       // Finite footprint, with a cosine for the diffuser and another at the floor.
       // Fade the outer two metres rather than painting an 8 m ring at the bake's cutoff.
@@ -743,7 +756,7 @@
               if (d2 >= 64) continue;
               const height = by - flr;
               if (height <= 0.035 || !bakeThinSee(paths, faces, slabs, c, x, z, ay, dx, dz, height - 0.035)) continue;
-              e += lamps[l + 3] * trofferFalloff(d2, height);
+              e += lampFalloff(lamps, l, d2, dz, height);
             }
             if (crossLayers) e += bakeCrossLight(crossLayers, paths, faces, slabs, c, bin, x, z, flr, ay);
           } else

@@ -8,23 +8,24 @@ const { checkReachability, index } = require('./reachability.js');
 const Arch = requireArch(), Q = requireQuantum(), { CS } = Q;
 const { STAND_EYE } = Body;
 const current = Q.create({ seed: 20261109 }).serialize();
-assert.equal(current.v, 7);
-assert.equal(current.generatorRevision, 7);
-for (const revision of [null, undefined, 2, 3, 4, 5, 6, '7', 8]) {
+assert.equal(current.v, 8);
+assert.equal(current.generatorRevision, 8);
+for (const revision of [null, undefined, 2, 3, 4, 5, 6, 7, '8', 9]) {
   assert.throws(() => Q.restore({ ...current, generatorRevision: revision }), /unsupported snapshot/);
 }
-for (const v of [1, 2, 3, 4, 5, 6, '7', 8]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
+for (const v of [1, 2, 3, 4, 5, 6, 7, '8', 9]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
 
 function territories() {
   const { depthAt, STOREY_SPAN } = Arch.level0;
   const shares = [], sizes = [], families = {}, levels = new Set(), edges = new Set();
+  const stripeAxes = new Set();
   let fringes = 0, ordinary = 0;
   for (const seed of [20261109, 42, 7, 1, 2, 3, 99, 1234, 777, 31337, 2027, 555]) {
     const sys = Q.create({ seed }), control = Q.create({ seed, biomes: false });
     const sites = new Map(), siteFamilies = new Map();
     let deep = 0, covered = 0, halls = 0;
     for (let z = -13; z <= 13; z++) for (let x = -13; x <= 13; x++) {
-      const r = sys.prepare(x, z, 0), up = sys.prepare(x + STOREY_SPAN, z, 0).biome;
+      const r = sys.prepare(x, z, 0), upper = sys.prepare(x + STOREY_SPAN, z, 0), up = upper.biome;
       if (depthAt(x, z) < 3) {
         assert(!r?.biome && !up);
         continue;
@@ -57,7 +58,22 @@ function territories() {
       if (Math.abs(gx) <= 3 && Math.abs(gz) <= 3) sites.set(b.site, (sites.get(b.site) || 0) + 1);
       assert.equal(r.fin.finW, b.level >= 2 ? b.index : 0);
       assert.equal(r.fin.finC, b.level === 3 ? b.index : 0);
-      if (b.edge === 'hard') assert(b.level === 3 && r.fin.finF.every(f => (f & 127) === b.index), label);
+      if (b.family === 'green-concourse' && b.level === 3) {
+        stripeAxes.add(b.axis);
+        assert(r.fin.finF.some(f => f === (b.index | (b.axis === 'z' ? 128 : 0))), label);
+      }
+      for (const room of [r, upper]) {
+        if (room.biome?.edge !== 'hard') continue;
+        for (const [side, dx, dz] of [['W',-1,0],['E',1,0],['N',0,-1],['S',0,1]]) {
+          if (sys.prepare(room.cx+dx,z+dz,0)?.biome?.site === b.site) continue;
+          assert(room.edge[side].reduce((n,v) => n+v,0) < CS/2, `hard edge on open floor: ${seed}:${room.id} ${side}`);
+        }
+      }
+      if (b.edge === 'hard') {
+        const striped = b.family === 'green-concourse';
+        const code = b.index | (striped && b.axis === 'z' ? 128 : 0);
+        assert(b.level === 3 && r.fin.finF.every(f => f === code), label);
+      }
     }
     assert(halls <= covered / 2, `${seed}: ${halls} halls out of ${covered}`);
     sizes.push(...sites.values());
@@ -71,6 +87,7 @@ function territories() {
   assert(mean >= 18 && mean <= 23 && median >= 9 && median <= 14, `${mean}%, median ${median}`);
   assert.deepEqual(levels, new Set([1,2,3]));
   assert.deepEqual(edges, new Set(['hard','slow']));
+  assert.deepEqual(stripeAxes, new Set(['x','z']));
   for (const row of Arch.BIOMES.slice(1)) assert(families[row.id], `missing ${row.id}`);
   // Only the original fitted families are eligible for the site-wide hall override.
   const eligible = Arch.BIOMES.filter(row => row.fitted).reduce((n,row) => n + families[row.id], 0);
@@ -78,7 +95,7 @@ function territories() {
   assert(hallShare >= .12 && hallShare <= .28,
     `approach-hall share ${hallShare} among chunks of sites rolled cleared-office or offset-bays (expected 12–28%)`);
   assert(ordinary && fringes);
-  console.log(`TERRITORY ok: ${mean.toFixed(1)}% (${Math.min(...shares).toFixed(1)}-${Math.max(...shares).toFixed(1)}%), median ${median}, ${JSON.stringify(families)}, ${ordinary} unchanged, ${fringes} floor-only fringes`);
+  console.log(`TERRITORY ok: ${mean.toFixed(1)}% (${Math.min(...shares).toFixed(1)}-${Math.max(...shares).toFixed(1)}%), median ${median}, ${JSON.stringify(families)}, halls ${(100*hallShare).toFixed(1)}% of ${eligible} eligible, ${ordinary} unchanged, ${fringes} floor-only fringes`);
 }
 territories();
 
@@ -134,7 +151,7 @@ function inspect(L, plan, points) {
   counts[family]++;
 }
 
-for (const seed of [20261109, 42, 1]) {
+for (const seed of [20261109, 42, 1, 7, 2, 3, 99]) {
   const win = { Arch };
   loadRenderer(ROOT, ['window', 'performance'], [win, performance]);
   const L = win.Level0;
@@ -212,7 +229,8 @@ function checkFallback(plan, plain, label) {
   const { finF, finW, finC, lamp } = plain;
   assert.equal(Q.layoutHash({ ...plan, finF, finW, finC, lamp }), plain.hash, label);
 }
-const seeds = [20261109, 603821, 42, 1, 381947, 917263, 71599, 371113, 311709, 846724, 912583];
+// 31337 still fits two different bay counts after open borders soften.
+const seeds = [20261109, 603821, 42, 1, 381947, 917263, 71599, 371113, 311709, 846724, 912583, 7, 2, 3, 99, 31337];
 const accepted = new Map();
 let rejected = 0, blocked = 0;
 for (const seed of seeds) {

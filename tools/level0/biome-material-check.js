@@ -59,18 +59,18 @@ for (let i = 0; i < parts.WW; i++) assert.equal(parts.tintAt(i,i), parts.TINT_LU
 // Four distinct tints at neighbouring cell centres, then a protected tour corner.
 {
   const { wTint, WW, windowFlags, tintAt, TINT_LUT: lut } = parts;
-  const keys = [6,7,8,9];
+  const keys = [6,7,10,11];
   [wTint[0],wTint[1],wTint[WW],wTint[WW+1]] = keys;
   windowFlags();
   const blend = tintAt(.75,1.25);
   for (let i = 0; i < 6; i++) {
-    const expected = (3*lut[6][i] + lut[7][i] + 9*lut[8][i] + 3*lut[9][i]) / 16;
+    const expected = (3*lut[6][i] + lut[7][i] + 9*lut[10][i] + 3*lut[11][i]) / 16;
     assert(Math.abs(blend[i] - expected) < 1e-6, `tint channel ${i}`);
   }
   wTint[0] = 0;
   windowFlags();
   assert.equal(tintAt(.75,.75), lut[0]);
-  assert.equal(tintAt(.75,1.25), lut[8]);
+  assert.equal(tintAt(.75,1.25), lut[10]);
   wTint.fill(0);
   windowFlags();
 }
@@ -89,7 +89,7 @@ function findView({ L, sys, install, parts }, index, level) {
     install(cx, cz, plan);
     for (let j = 2; j < CS - 2; j++) for (let i = 2; i < CS - 2; i++) {
       const k = j * CS + i, x = x0 + i + .5, z = z0 + j + .5;
-      if (plan.lamp[k] || ![k, k+1, k-1, k+CS, k-CS].every(n => plan.finF[n] === index)) continue;
+      if (plan.lamp[k] || ![k, k+1, k-1, k+CS, k-CS].every(n => (plan.finF[n] & 127) === index)) continue;
       const [px,pz,blocked] = L.segPush(x,z,.6,0);
       if (blocked || x !== px || z !== pz || L.lightAt(x,z) < .4 || plan.ceil[k] !== parts.CEIL) continue;
       for (const [yaw, dx, dz] of [[0,0,1],[90,1,0],[180,0,-1],[270,-1,0]]) {
@@ -101,26 +101,34 @@ function findView({ L, sys, install, parts }, index, level) {
 }
 
 // Toggle just the fixture code, keeping the ceiling light map identical.
-// Looking straight up converts pixel radius to metres without foreshortening.
-function downlight({ parts, draw }, x, z) {
+// Looking straight up converts pixel offsets to metres without foreshortening.
+function fixtureShape({ parts, draw }, x, z, strip) {
   const { wLamp, WW, windowState: { wox, woz } } = parts;
   const cell = Math.floor(z-woz)*WW + Math.floor(x-wox);
   const ceiling = code => { wLamp[cell] = code; return draw(x,z,0,90); };
   const lit = ceiling(1), dim = ceiling(3), dead = ceiling(2), bare = ceiling(0);
   const scale = (parts.CEIL - 1.6) / (lit.w * .5245);
-  let lens = 0, rim = 0;
+  let lens = 0, rim = 0, halo = 0;
   for (let i = 0; i < lit.px.length; i++) {
-    const r2 = ((i % lit.w + .5 - lit.w/2) ** 2 + ((i / lit.w | 0) + .5 - lit.h/2) ** 2) * scale ** 2;
-    if (r2 >= .0121) assert.equal(lit.px[i], bare.px[i], `outside disc ${Math.sqrt(r2)}`);
-    else if (r2 > .0085) {
+    const ax = Math.abs(i % lit.w + .5 - lit.w/2) * scale;
+    const az = Math.abs((i / lit.w | 0) + .5 - lit.h/2) * scale;
+    const r2 = ax*ax + az*az;
+    if (strip ? ax >= .06 || az >= .47 : r2 >= .0121) {
+      // A dead housing ends at the rim. A lit lamp also spills softly on the ceiling.
+      assert.equal(dead.px[i], bare.px[i], `outside fixture ${ax},${az}`);
+      const spill = lit.img.data[4*i] - bare.img.data[4*i];
+      if (ax > .18 && ax < .22 && az < .08 && spill > 2) halo++;
+      if (ax > .2) assert(spill < 60, `lens escaped fixture ${ax},${az}`);
+    } else if (strip ? ax > .035 || az > .445 : r2 > .0085) {
       assert.equal(lit.px[i], dead.px[i]);
       if (bare.px[i] !== lit.px[i]) rim++;
-    } else {
+    } else if (strip || r2 < .006) {
       assert(lit.img.data[4*i] > dim.img.data[4*i] && dim.img.data[4*i] > dead.img.data[4*i]);
       lens++;
     }
   }
-  assert(lens > 250 && rim > 80, `downlight ${lens} lens, ${rim} rim`);
+  assert(lens > (strip ? 500 : 180) && rim > (strip ? 400 : 80) && halo > 80,
+    `fixture ${lens} lens, ${rim} rim, ${halo} halo`);
 }
 
 function check(index, level) {
@@ -144,7 +152,7 @@ function check(index, level) {
   if (level === 1) assert.deepEqual(sample(wing[0]), sample(base[0]), `wall leak: ${label}`);
   else assert.notDeepEqual(sample(wing[0]), sample(base[0]), `missing wall: ${label}`);
   assert.deepEqual(wing[3].px, base[3].px, `neighbour leak: ${label}`);
-  // Check plaster directly. Also substitute a different texture for the tile
+  // Check non-tile ceilings directly. Also substitute a different texture for the tile
   // families so their ceiling index cannot silently fall back to classic.
   const tile = parts.CEILS[index];
   if (row.ceiling === 'tile' || level < 3) assert.deepEqual(sample(wing[2]), sample(base[2]), label);
@@ -177,8 +185,23 @@ function check(index, level) {
     } else if (row.id === 'service') {
       const [tr,tg,tb] = sample(draw(x,z,yaw,0,.9));
       assert(g > b && a > c && c > d && tr > a && tg > tb && sr < tr && sg > sb && cg > cb, colors);
+    } else if (row.id === 'school') {
+      const [wr,wg,wb] = sample(draw(x,z,yaw,0,2.1), 4);
+      assert(b > g && g > r && a > 1.5*c && a/c > wr/wg && wb > wr && sb > sr && cb > cr && cb < wb,
+        `${colors}; render ${wr},${wg},${wb}`);
+    } else if (row.id === 'green-concourse') {
+      assert(g > b && b > r && c > a && d > a && sg > sr && sg < c && cg < sg, colors);
+      // Look down at the stripe boundary. Changing only the axis should turn the bright half a quarter turn.
+      const stripe = axis => {
+        install(cx,cz,{ ...plan, finF: plan.finF.map(f => (f & 127) | axis) });
+        const t = draw(x,z), green = (i,j) => t.img.data[4 * ((60+j)*t.w + 96+i) + 1];
+        return [green(-10,-10), green(10,10)];
+      };
+      const alongX = stripe(0), alongZ = stripe(128);
+      assert(alongX[0] < alongZ[0] && alongX[1] > alongZ[1], 'stripe did not turn');
+      install(cx,cz,plan);
     }
-    if (row.fixture === 'downlight') downlight(scene,x,z);
+    if (row.fixture !== 'troffer') fixtureShape(scene,x,z,row.fixture === 'strip');
   }
   const field = L.lampFieldAt(x,z,1.6);
   assert.equal(field.finish, index);
@@ -191,6 +214,28 @@ function check(index, level) {
 }
 for (let index = 1; index < Arch.BIOMES.length; index++) check(index, 3);
 check(1, 1);
+
+// A stair side arrives as a floor transition (hit 5). Use the same measured
+// mezzanine with three finishes, including the side of the second tread.
+{
+  const { L, sys, install, draw } = fixture(7);
+  const region = sys.prepare(5,10,0);
+  sys.measure(region,0);
+  const plan = sys.layout(region);
+  L.focus(90,167,1.6);
+  const side = (x, h) => {
+    assert.equal(L.probeRay(x,h,167.5,0,0,-1).hit, 5);
+    return sample(draw(x,167.5,180,0,h),1);
+  };
+  install(5,10,{ ...plan, finW: 0 });
+  const foot = side(86.75,.045), wall = side(90.5,1);
+  install(5,10,{ ...plan, finW: 7 });
+  assert.notDeepEqual(side(86.75,.045), foot);
+  assert.notDeepEqual(side(90.5,1), wall);
+  install(5,10,{ ...plan, finW: 8 });
+  const [br,bg] = side(90.5,1.85), [wr,wg] = side(90.5,1.95);
+  assert(br/bg > 1.5 * wr/wg, 'school stair dado does not end at 1.9 m');
+}
 
 // A west seam belongs to the eastern chunk. Only the room facing each
 // side may colour it, including when the western room has the only finish.
@@ -212,4 +257,4 @@ function faces(a,b) {
 const ordinary = faces(0,0), eastern = faces(1,0), western = faces(0,2);
 assert.notDeepEqual(eastern[0], ordinary[0]); assert.deepEqual(eastern[1], ordinary[1]);
 assert.deepEqual(western[0], ordinary[0]); assert.notDeepEqual(western[1], ordinary[1]);
-console.log('BIOME MATERIALS ok: floor, facing walls, dado, skirting, ceiling, downlights, tint, acoustics, column/volume, depth, neighbour, shift');
+console.log('BIOME MATERIALS ok: floor, stripes, facing walls, dado, skirting, ceiling, downlights, strips, tint, acoustics, column/volume, depth, neighbour, shift');

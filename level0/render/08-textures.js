@@ -124,20 +124,27 @@
     // Independent streams keep every other material stable when a pattern changes.
     const black = rng(0xb10e0000), navy = rng(0xb10e0001), white = rng(0xb10e0002), taupe = rng(0xb10e0003);
     textures['black-panel'] = makeTexture(64, [0.07, 0.065, 0.07], x =>
-      x < 5 ? 3.2 : x === 5 ? 0.5 : 0.95 + 0.07 * black());
+      x < 5 ? 4.5 : x === 5 ? 0.5 : 0.95 + 0.07 * black());
     textures['navy-panel'] = makeTexture(64, [0.07, 0.10, 0.20], x =>
-      x < 4 ? 4.5 : x === 4 ? 0.6 : 0.94 + 0.08 * navy());
+      x < 4 ? 1 : x === 4 ? 0.6 : 0.94 + 0.08 * navy());
+    // A metal mullion, not a brighter shade of the blue panel.
+    const panel = textures['navy-panel'];
+    for (let c = 0; c < 3; c++) {
+      const metal = [0.42, 0.40, 0.38][c];
+      panel.mean[c] += (metal - panel.tex[c]) / 16;
+      for (let i = c; i < panel.tex.length; i += 3) if ((i / 3 & 63) < 4) panel.tex[i] = metal;
+    }
     textures['white-paint'] = makeTexture(64, [0.90, 0.90, 0.88], (x, y) =>
       0.97 + 0.04 * white() - 0.015 * (y & 1));
     textures['taupe-paint'] = makeTexture(64, [0.58, 0.53, 0.47], () => 0.96 + 0.05 * taupe());
     const cream = rng(0xb10e0004), tiles = Array.from({ length: 16 }, () => cream() < 0.06);
     textures['cream-tile'] = makeTexture(64, [0.86, 0.82, 0.70], (x, y) => {
-      if (!(x & 15) || !(y & 15)) return 0.56;
+      if ((x & 15) < 2 || (y & 15) < 2) return 0.63;
       return tiles[(y >> 4) * 4 + (x >> 4)] ? 0.92 : 0.97 + 0.05 * cream();
     });
 
     const vein = rng(0xb10e0005), runner = rng(0xb10e0006);
-    textures['red-vein'] = carpet([0.82, 0.065, 0.075], (x, y) =>
+    textures['red-vein'] = carpet([0.65, 0.065, 0.075], (x, y) =>
       ((x + y) & 15) === 0 || ((x - y * 2) & 31) === 3 ? 0.45 : 0.95 + 0.1 * vein(),
       () => 0.2 * (vein() - 0.5));
     textures['pale-runner'] = carpet([0.66, 0.64, 0.58], (x, y) =>
@@ -151,6 +158,48 @@
       (x & 7) === 0 || (y & 7) === 0 ? 0.78 : 0.97 + 0.04 * pale(),
       () => 0.05 * (pale() - 0.5));
     textures.plaster = makeTexture(32, [0.90, 0.89, 0.86], () => 0.97 + 0.03 * plaster());
+
+    const brick = rng(0xb10e000a), render = rng(0xb10e000b), concrete = rng(0xb10e000c), soffit = rng(0xb10e000d);
+    const bricks = Array.from({ length: 16 }, () => 0.88 + 0.2 * brick());
+    textures.brick = makeTexture(64, [0.50, 0.20, 0.14], (x, y) => {
+      const u = (x + ((y & 8) << 1)) & 63; // half a brick on alternate courses
+      return !(u & 31) || !(y & 7) ? 1.8 : bricks[(y >> 3) * 2 + (u >> 5)];
+    });
+    textures['pale-render'] = makeTexture(64, [0.74, 0.72, 0.66], (x, y) =>
+      0.95 + 0.06 * render() + 0.05 * stain[y * 64 + x]);
+    textures.concrete = carpet([0.42, 0.42, 0.41], (x, y) =>
+      !x || !y ? 0.8 : 0.9 + 0.1 * concrete() + 0.08 * stain[y * 128 + x * 2],
+      () => 0.08 * (concrete() - 0.5));
+    textures.soffit = makeTexture(32, [0.20, 0.20, 0.21], () => 0.95 + 0.06 * soffit());
+
+    const steel = rng(0xb10e000e), stripe = rng(0xb10e000f), roof = rng(0xb10e0010);
+    textures['steel-panel'] = makeTexture(64, [0.50, 0.52, 0.54], (x, y) => {
+      if (x < 4) return x < 2 ? 0.4 : 1.14;
+      if ((x === 5 || x === 60) && (y & 31) === 4) return 0.6;
+      return 0.98 + 0.04 * steel();
+    });
+    textures['green-stripe'] = carpet([0.20, 0.42, 0.26], (x, y) =>
+      ((y & 15) < 8 ? 1.22 : 0.9) + 0.06 * stripe(), () => 0.12 * (stripe() - 0.5));
+    textures['open-roof'] = makeTexture(32, [0.07, 0.07, 0.075], (x, y) => {
+      if (y >= 20 && y <= 22) return [2.2, 4.3, 1.6][y - 20];
+      if (y === 23) return 0.45;
+      return (x & 15) < 2 ? 2.2 : 0.98 + 0.04 * roof();
+    });
+
+    // Fine joints disappear between pixel centres at walking distance.
+    // Average them into successively smaller repeats before sampling.
+    for (const name of ['black-panel', 'navy-panel', 'steel-panel', 'cream-tile', 'brick']) {
+      const wall = textures[name];
+      wall.mips = [wall.tex];
+      for (let n = wall.size >> 1; n; n >>= 1) {
+        const src = wall.mips.at(-1), dst = new Float32Array(n * n * 3);
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let c = 0; c < 3; c++) {
+          const i = (y * 2 * n + x) * 6 + c, j = i + 6 * n;
+          dst[(y * n + x) * 3 + c] = (src[i] + src[i+3] + src[j] + src[j+3]) * 0.25;
+        }
+        wall.mips.push(dst);
+      }
+    }
 
     const { BIOMES } = S.Arch;
     function texture(name) {

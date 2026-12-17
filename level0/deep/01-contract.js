@@ -8,7 +8,7 @@
 'use strict';
 (function (root) {
   function install(S) {
-    const VERSION = 7;
+    const VERSION = 8;
     const CS = 16;                    // chunk size in cells (metres)
     const NC = CS * CS;
     const CEIL = 2.6;                 // bay ceiling base (render.js's CEIL)
@@ -231,6 +231,21 @@
       return w;
     }
 
+    // Ask the owner (the east or south chunk) from either side. A guarded
+    // tour border has no deep opening contract, so never promise a hard cut.
+    function openBorder(cx, cz, dx, dz, seed) {
+      const mask = new Uint8Array(CS);
+      if (!deepEdgeOpenings(cx + Math.max(0,dx), cz + Math.max(0,dz), dx ? 'W' : 'N', seed, mask)) return true;
+      return mask.reduce((n, v) => n + v, 0) >= CS / 2;
+    }
+
+    function centreSite(cx, cz, seed, thinning) {
+      const x = S.Arch.level0.physCx(cx);
+      if (S.Arch.level0.depthAt(x, cz) < 3) return null;
+      const w = winnerAt(x + 0.5, cz + 0.5, seed);
+      return w && 1.55 * w.score > thinning ? w.t : null;
+    }
+
     // Physical footprint first, vertical thinning second. A higher floor
     // can lose a fringe, but cannot inherit a different competing building.
     function territoryOf(cx, cz, seed) {
@@ -241,7 +256,15 @@
       if (!w) return null;
       const t = Math.min(1, 1.55 * w.score - 0.13 * Math.abs(storeyOf(cx)));
       if (t <= 0) return null;
-      const { edge, index, site: { id: site } } = w.t, family = BIOMES[index].id;
+      const { index, site: { id: site } } = w.t, family = BIOMES[index].id;
+      let edge = w.t.edge;
+      if (edge === 'hard') {
+        const thinning = 0.13 * Math.abs(storeyOf(cx));
+        for (const [dx, dz] of NB_CHUNK) {
+          if (centreSite(cx + dx, cz + dz, seed, thinning)?.site.id === site) continue;
+          if (openBorder(cx, cz, dx, dz, seed)) { edge = 'slow'; break; }
+        }
+      }
       const level = edge === 'hard' || t >= 0.6 ? 3 : t >= 0.4 ? 2 : 1;
       return { id: site + ':' + family, site, family, index, strength: t*t*(3-2*t), core: t >= 0.7,
         axis: w.t.alongX ? 'x' : 'z', edge, level };
@@ -257,7 +280,7 @@
     }
 
     Object.assign(S, { VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
-      edgeOpenings, SIN, basisFor, SIDES, NB_CHUNK, snap, grammarOf, territoryOf, winnerAt, SITE_P,
+      edgeOpenings, SIN, basisFor, SIDES, NB_CHUNK, snap, grammarOf, territoryOf, winnerAt, centreSite, openBorder, SITE_P,
       recallOrder });
     return function link() {};
   }

@@ -1135,8 +1135,8 @@ function upperReturnSheet(seed, out) {
 function territorySheet(seed, out, grid) {
   const scale = 28, size = 27 * scale, rows = Math.ceil((Arch.BIOMES.length - 1) / 3);
   const img = new ImageData(size, size + 29 + 25 * rows);
-  const palette = [[73,70,55], [227,123,188], [67,207,193], [173,141,255],
-    [255,68,68], [61,146,255], [244,243,242], [244,175,64]];
+  const palette = [[73,70,55], [255,64,215], [28,226,212], [151,91,255],
+    [255,36,51], [48,143,255], [244,243,242], [254,223,42], [255,123,31], [108,237,75]];
   const counts = Object.fromEntries(Arch.BIOMES.slice(1).map(row => [row.id, 0])), nearest = {};
   for (let cz = -13; cz <= 13; cz++) for (let cx = -13; cx <= 13; cx++) {
     const t = grid.get(idOf(cx, cz));

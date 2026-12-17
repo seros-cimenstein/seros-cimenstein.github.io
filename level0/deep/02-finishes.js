@@ -28,9 +28,22 @@
       } else {
         // Slow fringes can reach into rooms whose centres are still classic.
         const x = physCx(cx), thinning = 0.13 * Math.abs(storeyOf(cx));
+        // A normally hard site can spill out on open floor. Sample the
+        // same border as the room on the other side, at most once per side.
+        let spills;
         for (let z0 = 0; z0 < CS; z0 += 4) for (let x0 = 0; x0 < CS; x0 += 4) {
           const w = winnerAt(x + (x0 + 2) / CS, cz + (z0 + 2) / CS, seed);
-          if (!w || w.t.edge !== 'slow' || 1.55 * w.score <= thinning) continue;
+          if (!w || 1.55 * w.score <= thinning) continue;
+          if (w.t.edge === 'hard' && territory?.site !== w.t.site.id) {
+            if (!spills) {
+              spills = new Set();
+              for (const [dx, dz] of S.NB_CHUNK) {
+                const t = S.centreSite(cx + dx, cz + dz, seed, thinning);
+                if (t?.edge === 'hard' && S.openBorder(cx, cz, dx, dz, seed)) spills.add(t.site.id);
+              }
+            }
+            if (!spills.has(w.t.site.id)) continue;
+          }
           const f = code(w.t.index, w.t.alongX ? 'x' : 'z');
           for (let i = z0 * CS + x0, end = i + 4 * CS; i < end; i += CS) finF.fill(f, i, i + 4);
         }
