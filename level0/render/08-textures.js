@@ -121,6 +121,37 @@
       return rug;
     }
 
+    // Independent streams keep every other material stable when a pattern changes.
+    const black = rng(0xb10e0000), navy = rng(0xb10e0001), white = rng(0xb10e0002), taupe = rng(0xb10e0003);
+    textures['black-panel'] = makeTexture(64, [0.07, 0.065, 0.07], x =>
+      x < 5 ? 3.2 : x === 5 ? 0.5 : 0.95 + 0.07 * black());
+    textures['navy-panel'] = makeTexture(64, [0.07, 0.10, 0.20], x =>
+      x < 4 ? 4.5 : x === 4 ? 0.6 : 0.94 + 0.08 * navy());
+    textures['white-paint'] = makeTexture(64, [0.90, 0.90, 0.88], (x, y) =>
+      0.97 + 0.04 * white() - 0.015 * (y & 1));
+    textures['taupe-paint'] = makeTexture(64, [0.58, 0.53, 0.47], () => 0.96 + 0.05 * taupe());
+    const cream = rng(0xb10e0004), tiles = Array.from({ length: 16 }, () => cream() < 0.06);
+    textures['cream-tile'] = makeTexture(64, [0.86, 0.82, 0.70], (x, y) => {
+      if (!(x & 15) || !(y & 15)) return 0.56;
+      return tiles[(y >> 4) * 4 + (x >> 4)] ? 0.92 : 0.97 + 0.05 * cream();
+    });
+
+    const vein = rng(0xb10e0005), runner = rng(0xb10e0006);
+    textures['red-vein'] = carpet([0.82, 0.065, 0.075], (x, y) =>
+      ((x + y) & 15) === 0 || ((x - y * 2) & 31) === 3 ? 0.45 : 0.95 + 0.1 * vein(),
+      () => 0.2 * (vein() - 0.5));
+    textures['pale-runner'] = carpet([0.66, 0.64, 0.58], (x, y) =>
+      ((x + y) & 7) === 0 || ((x - y) & 7) === 0 ? 0.82 : 0.96 + 0.07 * runner(),
+      () => 0.16 * (runner() - 0.5));
+    const plank = rng(0xb10e0007), boards = Array.from({ length: 64 }, () => 0.72 + 0.56 * plank());
+    textures['dark-plank'] = carpet([0.10, 0.085, 0.07], (x, y) => boards[(y >> 3) * 16 + (x >> 1)],
+      x => (x & 7) === 0 ? -0.5 : 0.1 * (plank() - 0.5));
+    const pale = rng(0xb10e0008), plaster = rng(0xb10e0009);
+    textures['pale-tile'] = carpet([0.74, 0.73, 0.68], (x, y) =>
+      (x & 7) === 0 || (y & 7) === 0 ? 0.78 : 0.97 + 0.04 * pale(),
+      () => 0.05 * (pale() - 0.5));
+    textures.plaster = makeTexture(32, [0.90, 0.89, 0.86], () => 0.97 + 0.03 * plaster());
+
     const { BIOMES } = S.Arch;
     function texture(name) {
       if (!Object.hasOwn(textures, name)) throw Error('biome texture missing: ' + name);

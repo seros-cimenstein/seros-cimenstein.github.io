@@ -29,6 +29,7 @@
         lamp: new Uint8Array(WW * WW),
         vari: new Uint8Array(WW * WW),
         tint: new Uint8Array(WW * WW),
+        tintRows: new Array(WW * WW),
         finF: new Uint8Array(WW * WW),
         finW: new Uint8Array(WW * WW),
         finC: new Uint8Array(WW * WW),

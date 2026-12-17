@@ -8,12 +8,12 @@ const { checkReachability, index } = require('./reachability.js');
 const Arch = requireArch(), Q = requireQuantum(), { CS } = Q;
 const { STAND_EYE } = Body;
 const current = Q.create({ seed: 20261109 }).serialize();
-assert.equal(current.v, 6);
-assert.equal(current.generatorRevision, 6);
-for (const revision of [null, undefined, 2, 3, 4, 5, '6', 7]) {
+assert.equal(current.v, 7);
+assert.equal(current.generatorRevision, 7);
+for (const revision of [null, undefined, 2, 3, 4, 5, 6, '7', 8]) {
   assert.throws(() => Q.restore({ ...current, generatorRevision: revision }), /unsupported snapshot/);
 }
-for (const v of [1, 2, 3, 4, 5, '6', 7]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
+for (const v of [1, 2, 3, 4, 5, 6, '7', 8]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
 
 function territories() {
   const { depthAt, STOREY_SPAN } = Arch.level0;
@@ -71,8 +71,12 @@ function territories() {
   assert(mean >= 18 && mean <= 23 && median >= 9 && median <= 14, `${mean}%, median ${median}`);
   assert.deepEqual(levels, new Set([1,2,3]));
   assert.deepEqual(edges, new Set(['hard','slow']));
-  const hallShare = families['approach-hall'] / Object.values(families).reduce((a,b) => a+b);
-  assert(hallShare >= .12 && hallShare <= .28, `approach-hall share ${hallShare}`);
+  for (const row of Arch.BIOMES.slice(1)) assert(families[row.id], `missing ${row.id}`);
+  // Only the original fitted families are eligible for the site-wide hall override.
+  const eligible = Arch.BIOMES.filter(row => row.fitted).reduce((n,row) => n + families[row.id], 0);
+  const hallShare = families['approach-hall'] / eligible;
+  assert(hallShare >= .12 && hallShare <= .28,
+    `approach-hall share ${hallShare} among chunks of sites rolled cleared-office or offset-bays (expected 12–28%)`);
   assert(ordinary && fringes);
   console.log(`TERRITORY ok: ${mean.toFixed(1)}% (${Math.min(...shares).toFixed(1)}-${Math.max(...shares).toFixed(1)}%), median ${median}, ${JSON.stringify(families)}, ${ordinary} unchanged, ${fringes} floor-only fringes`);
 }

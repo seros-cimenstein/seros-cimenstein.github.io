@@ -1133,8 +1133,10 @@ function upperReturnSheet(seed, out) {
 }
 
 function territorySheet(seed, out, grid) {
-  const scale = 28, size = 27 * scale, img = new ImageData(size, size + 54);
-  const palette = [[73,70,55], [227,123,188], [67,207,193], [98,152,255]];
+  const scale = 28, size = 27 * scale, rows = Math.ceil((Arch.BIOMES.length - 1) / 3);
+  const img = new ImageData(size, size + 29 + 25 * rows);
+  const palette = [[73,70,55], [227,123,188], [67,207,193], [173,141,255],
+    [255,68,68], [61,146,255], [244,243,242], [244,175,64]];
   const counts = Object.fromEntries(Arch.BIOMES.slice(1).map(row => [row.id, 0])), nearest = {};
   for (let cz = -13; cz <= 13; cz++) for (let cx = -13; cx <= 13; cx++) {
     const t = grid.get(idOf(cx, cz));
@@ -1162,9 +1164,9 @@ function territorySheet(seed, out, grid) {
   }
   caption(img, 0, `SEED ${seed}    SOLID HARD    DASHED SLOW    LEVELS 1-3`, size, size);
   Arch.BIOMES.slice(1).forEach((row,i) => {
-    const x = i * 252;
-    caption(img,x+24,`${row.id} ${counts[row.id]}`,size+25,228);
-    for (let j = 0; j < 14; j++) for (let k = 0; k < 14; k++) paint(img,x+8+k,size+29+j,...palette[i+1]);
+    const x = (i % 3) * 252, y = size + 25 * (1 + Math.floor(i / 3));
+    caption(img,x+24,`${row.id} ${counts[row.id]}`,y,228);
+    for (let j = 0; j < 14; j++) for (let k = 0; k < 14; k++) paint(img,x+8+k,y+4+j,...palette[i+1]);
   });
   fs.writeFileSync(path.join(out, 'territory.png'), png(img.width, img.height, img.data));
   fs.writeFileSync(path.join(out, 'territory.json'), JSON.stringify({ seed, counts, nearest: Object.values(nearest) }, null, 2) + '\n');

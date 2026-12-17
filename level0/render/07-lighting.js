@@ -19,11 +19,12 @@
       const cached = cache.get(ch);
       if (cached) return cached;
       const out = [], ox = ch.cx * CS, oz = ch.cz * CS;
+      const power = S.Arch.BIOMES[ch.finC].light.power;
       for (let k = 0; k < CS * CS; k++) {
         const v = ch.lamp[k];
         if (v !== 1 && v !== 3) continue;
         out.push(ox + k % CS + 0.5, oz + (k / CS | 0) + 0.5,
-          ch.ce[k] + ch.ceGx[k] * 0.5 + ch.ceGz[k] * 0.5, v === 1 ? 1 : DEEP_DIM_LAMP);
+          ch.ce[k] + ch.ceGx[k] * 0.5 + ch.ceGz[k] * 0.5, power * (v === 1 ? 1 : DEEP_DIM_LAMP));
       }
       cache.set(ch, out);
       return out;

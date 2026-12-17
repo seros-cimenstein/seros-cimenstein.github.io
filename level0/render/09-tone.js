@@ -22,6 +22,10 @@
       [1.03, 0.975, 0.925, 0.13, 0.106, 0.047],
       [1.03, 0.975, 0.925, 0.18, 0.148, 0.068],
     ];
+    // Full-member rooms use key 2 + finish index. Other rooms keep their depth haze.
+    for (const { light } of S.Arch.BIOMES.slice(1)) {
+      TINT_LUT.push(light.lamp ? [...light.lamp, ...light.fog] : TINT_LUT[2].slice());
+    }
     const FOG_RES = 32; // LUT entries per metre
     const FOG_N = MAX_DIST * FOG_RES + 1;
     const FOG_LUT = new Float32Array(FOG_N);

@@ -7,7 +7,7 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      WALLS, FLOORS, DADOS, CEILS, SKIRT_H, SKIRT_RGB, DADO_H,
+      WALLS, FLOORS, DADOS, CEILS, FIXTURE, SKIRT_H, SKIRT_RGB, DADO_H,
       LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS,
       FIG, drawFigures, figureFloor } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
@@ -45,6 +45,7 @@
     function windowFlags() {
       wHasCe = false; wHasFl = false; wHasLean = false; wHasSeg = false; wHasSlope = false; wMoodAny = false;
       wHasTint = false; wHasProp = false;
+      for (const layer of wLayers) if (layer.loaded) cacheTintRows(layer);
       for (let i = 0; i < WW * WW; i++) {
         if (wCe[i] !== CEIL) wHasCe = true;
         if (wFl[i] !== 0) wHasFl = true;
@@ -63,11 +64,41 @@
     const hasWindowLean = () => wHasLean;
     const hasWindowTint = () => wHasTint;
 
+    // Cache the nearest palette row per layer. Only cells touching a mixed
+    // square need the four-centre lookup. This also keeps the depth haze
+    // seam stable when the last coloured lamp leaves the window.
+    function cacheTintRows({ tint, tintRows }) {
+      for (let i = 0; i < tint.length; i++) tintRows[i] = TINT_LUT[tint[i]];
+      for (let z = 0; z < WW - 1; z++) for (let x = 0; x < WW - 1; x++) {
+        const k = z * WW + x;
+        const a = tint[k], b = tint[k+1], c = tint[k+WW], d = tint[k+WW+1];
+        if (!a || !b || !c || !d || (a === b && a === c && a === d)) continue;
+        tintRows[k] = tintRows[k+1] = tintRows[k+WW] = tintRows[k+WW+1] = null;
+      }
+    }
     function tintAt(x, z) {
       if (!wHasTint && !windowState.hasStack) return TINT_LUT[0];
-      const ix = Math.min(WW - 1, Math.max(0, Math.floor(x)));
-      const iz = Math.min(WW - 1, Math.max(0, Math.floor(z)));
-      return TINT_LUT[activeLayer.tint[iz * WW + ix]] || TINT_LUT[0];
+      const ix = Math.min(WW - 1, Math.max(0, x | 0)), iz = Math.min(WW - 1, Math.max(0, z | 0));
+      return activeLayer.tintRows[iz * WW + ix] || blendTint(x, z);
+    }
+
+    // Shaders consume the whole row before the next lookup. Blend lamp and haze
+    // together between cell centres, but never bleed a deep tint into the tour.
+    const mixedTint = new Float32Array(6);
+    function blendTint(x, z) {
+      const gx = Math.min(WW - 1, Math.max(0, x - 0.5)), gz = Math.min(WW - 1, Math.max(0, z - 0.5));
+      const ix = Math.min(WW - 2, gx | 0), iz = Math.min(WW - 2, gz | 0);
+      const t = activeLayer.tint, k = iz * WW + ix;
+      const a = t[k], b = t[k+1], c = t[k+WW], d = t[k+WW+1];
+      if (a === b && a === c && a === d) return TINT_LUT[a];
+      const fx = gx - ix, fz = gz - iz;
+      if (!a || !b || !c || !d) return TINT_LUT[fz < 0.5 ? (fx < 0.5 ? a : b) : (fx < 0.5 ? c : d)];
+      const A = TINT_LUT[a], B = TINT_LUT[b], C = TINT_LUT[c], D = TINT_LUT[d];
+      for (let i = 0; i < 6; i++) {
+        const near = A[i] + (B[i] - A[i]) * fx, far = C[i] + (D[i] - C[i]) * fx;
+        mixedTint[i] = near + (far - near) * fz;
+      }
+      return mixedTint;
     }
 
     /* ---------- Rotation matrix ---------- */
@@ -230,6 +261,7 @@
             r = cap[0]; g = cap[1]; b = cap[2];
           } else {
             const lk = cell >= 0 ? activeLayer.lamp[cell] : 0;
+            const fc = cell >= 0 ? activeLayer.finC[cell] : 0, downlight = FIXTURE[fc] === 1;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
             const ax = ox < 0 ? -ox : ox, az = oz < 0 ? -oz : oz;
             // Deep tiles pick up room bounce, not the carpet's contact shadow. Above a waist-high
@@ -252,7 +284,11 @@
               const joist = jp < 0.08 || jp > 0.92 ? 0.68 : 1;
               r = 0.085 * joist; g = 0.08 * joist; b = 0.068 * joist;
               lit = 0.14 + 0.42 * cMap;
-            } else if (deep && lk && ax < 0.27 && az < 0.47) {
+            } else if (downlight && lk && ax * ax + az * az < 0.0121) {
+              const glow = lk === 2 ? 0 : lk === 3 ? 0.31 : 0.74;
+              const e = ax * ax + az * az > 0.0085 ? 0.09 + 0.73 * lit : 0.09 + 0.64 * lit + glow;
+              r = e; g = e * 1.048; b = e * 1.082; lit = 1;
+            } else if (deep && !downlight && lk && ax < 0.27 && az < 0.47) {
               const edge = Math.min(0.27 - ax, 0.47 - az);
               const facing = Math.max(0.15, dy / len);
               let e;
@@ -270,7 +306,7 @@
                 e = frosted + glow * (tubes + prism * 0.65);
               }
               r = e; g = e * 1.048; b = e * 1.082; lit = 1;
-            } else if (lk && ax < 0.27 && az < 0.47) {
+            } else if (!downlight && lk && ax < 0.27 && az < 0.47) {
               if (ax > 0.24 || az > 0.44) { r = g = b = 0.55; lit = 0.5 + lit * 0.5; }
               else if (lk === 1 || lk === 4) {
                 // Prismatic diffuser over two tubes.
@@ -281,15 +317,15 @@
                 r = (tn ? tn[0] : LAMP_TINT[0]) * e; g = (tn ? tn[1] : LAMP_TINT[1]) * e; b = (tn ? tn[2] : LAMP_TINT[2]) * e; lit = 1;
               } else { r = 0.44; g = 0.44; b = 0.4; }
             } else {
-              if (!deep && (lk === 1 || lk === 4)) {
+              if (!deep && !downlight && (lk === 1 || lk === 4)) {
                 // Soft halo around a lit panel.
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.55 * Math.exp(-(qx * qx + qz * qz) * 70);
-              } else if (!deep && lk === 3) {
+              } else if (!deep && !downlight && lk === 3) {
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.25 * Math.exp(-(qx * qx + qz * qz) * 70);
               }
-              const ceiling = CEILS[cell >= 0 ? activeLayer.finC[cell] : 0];
+              const ceiling = CEILS[fc];
               tex = ceiling.tex; mean = ceiling.mean;
               if (vv === 2) {
                 idx = (((hz + VAR_CEIL[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CEIL[0]) * 64 | 0) & 31);
@@ -1460,7 +1496,7 @@
       return out;
     };
 
-    Object.assign(S, { windowFlags, hasWindowSegs, hasWindowLean, hasWindowTint,
+    Object.assign(S, { windowFlags, hasWindowSegs, hasWindowLean, hasWindowTint, tintAt,
       DEG, R, setRotation, makeTarget, render, renderPixels, probeRay,
       getColFallbacks, windowDigest, windowParts, segOut, segHit, leanHit, boundedTime, setRayReach });
   }

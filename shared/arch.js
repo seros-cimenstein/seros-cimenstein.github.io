@@ -42,12 +42,28 @@
   };
   const BIOMES = Object.freeze([
     classic,
-    { ...classic, id: 'cleared-office', weight: 70, fitted: 'wing', wall: 'ivory-cloth', floor: 'plum-tile',
+    { ...classic, id: 'cleared-office', weight: 22, fitted: 'wing', wall: 'ivory-cloth', floor: 'plum-tile',
       light: { ...classic.light, bias: [5, 8] }, sound: { area: 'common', damping: 1, stepHz: 145 } },
-    { ...classic, id: 'offset-bays', weight: 30, fitted: 'wing', wall: 'peach-plaster', floor: 'teal-twill',
+    { ...classic, id: 'offset-bays', weight: 14, fitted: 'wing', wall: 'peach-plaster', floor: 'teal-twill',
       light: { ...classic.light, bias: [2, 10] }, sound: { area: 'common', damping: 0.6, stepHz: 182 } },
     { ...classic, id: 'approach-hall', fitted: 'hall', wall: 'cream-sheet', floor: 'greygreen-sheet',
       light: { ...classic.light, bias: [-4, -4] }, sound: { area: 'common', damping: 0.2, stepHz: 310 } },
+    { ...classic, id: 'red-runner', weight: 16, wall: 'black-panel', skirt: { h: 0.22, rgb: [0.86, 0.84, 0.78] },
+      floor: 'red-vein', ceiling: 'plaster', fixture: 'downlight',
+      light: { bias: [6, 14], lamp: [1.05, 0.93, 0.80], fog: [0.10, 0.045, 0.04], power: 0.55 },
+      sound: { area: 'hotel', damping: 1, stepHz: 140 }, grammar: 'twin-lanes' },
+    { ...classic, id: 'blue-passage', weight: 16, wall: 'navy-panel', skirt: { h: 0.09, rgb: [0.05, 0.07, 0.13] },
+      floor: 'pale-runner', ceiling: 'plaster', fixture: 'downlight',
+      light: { bias: [10, 16], lamp: [0.92, 0.97, 1.06], fog: [0.05, 0.065, 0.11], power: 0.55 },
+      sound: { area: 'hotel', damping: 0.8, stepHz: 160 }, grammar: 'twin-lanes' },
+    { ...classic, id: 'white-box', weight: 14, wall: 'white-paint', skirt: { h: 0.09, rgb: [0.80, 0.80, 0.78] },
+      floor: 'dark-plank',
+      light: { bias: [-6, -8], lamp: [1.0, 1.0, 0.98], fog: [0.16, 0.16, 0.15], power: 1 },
+      sound: { area: 'white', damping: 0, stepHz: 330 }, grammar: 'open-floor', density: 0.04 },
+    { ...classic, id: 'service', weight: 18, wall: 'taupe-paint', dado: { tex: 'cream-tile', h: 1.2 },
+      skirt: { h: 0.09, rgb: [0.30, 0.29, 0.26] }, floor: 'pale-tile',
+      light: { bias: [4, 6], lamp: [0.98, 1.0, 0.93], fog: [0.13, 0.135, 0.10], power: 1 },
+      sound: { area: 'service', damping: 0, stepHz: 340 }, grammar: 'twin-lanes' },
   ]);
 
   /* ---------- the site plan, in module-index space ---------- */

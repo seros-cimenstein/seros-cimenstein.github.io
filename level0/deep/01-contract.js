@@ -8,7 +8,7 @@
 'use strict';
 (function (root) {
   function install(S) {
-    const VERSION = 6;
+    const VERSION = 7;
     const CS = 16;                    // chunk size in cells (metres)
     const NC = CS * CS;
     const CEIL = 2.6;                 // bay ceiling base (render.js's CEIL)
