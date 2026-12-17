@@ -129,9 +129,9 @@
       const band = pace(depth);
       let dead = Math.min(38, (band.dead + (depth >= 4 ? 10 : 4)) * scale);
       let dim = Math.min(54, (band.dim + (depth >= 4 ? 8 : 6)) * scale);
-      if (o.wing) {
-        const { family, strength } = o.wing;
-        const [a,b] = family === 'cleared-office' ? [5,8] : family === 'offset-bays' ? [2,10] : [-4,-4];
+      if (o.territory) {
+        const { index, strength } = o.territory;
+        const [a, b] = Arch.BIOMES[index].light.bias;
         dead = Math.min(100, Math.max(0, dead + strength * a));
         dim = Math.min(100, Math.max(dead, dim + strength * b));
       }

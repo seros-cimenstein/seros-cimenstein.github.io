@@ -2,7 +2,7 @@
  "about": "Pixel and light goldens of render.js, written by `node tools/level0/golden.js --write`; see its header.",
  "format": 1,
  "deep": {
-  "renderJs": "0e374a61522e1b5e45a29ee4c8c509f8ad4f007be8528d32fe6ecc8d40ba78dd",
+  "renderJs": "10b50a6f157afa5537bad97a50a8ffafea0b3fb7756aa5f0ef2def354cc943c3",
   "posesJson": "03a3cbede264d1eea87c30f00982a75e4b3468d85891919ef86272d6a626c2cb",
   "sizes": {
    "desktop": {
@@ -283,7 +283,7 @@
       "floor": "82011f9a0565a0cd020e29f43df4aec756717d08a62d37709979b533b3212f98"
      }
     },
-    "geometry": "0589247636c677d4ce3ea9712a225a9fbe0b5084747e7c54901555f8eccc6842"
+    "geometry": "7f908e517d9b50e28315fc98578b9d7cf077178b7e7b4fb3f7d71552c61aebd8"
    },
    {
     "id": "seed20261109-d4",
@@ -316,8 +316,8 @@
     },
     "light": {
      "-6,-2": {
-      "light": "0fb23ac1bc99e86e689f67b8d1609cd72ce4bf32f65acb8d853bc4064a555d5b",
-      "floor": "ceb510f4cdb5dab8be18a09d6bc9775fdd3553d4251881dddab72a765250922e"
+      "light": "a8454e5569a47fe5a30df3eedff103f4960ed494939b80752ec3a51a2d0a3df8",
+      "floor": "dc928a58a012871131c89a78a9b05ce4de67ad40841d0a4cad2308af6aa68896"
      },
      "-5,-2": {
       "light": "b691707a7dac692331477b1040d0affba6bae6588ae2846d65bacdcc9e0697e1",
@@ -336,8 +336,8 @@
       "floor": "6b0af78cc4d09a205980051065e3d13d4e5c027995b233095c12d0faffb8558b"
      },
      "-6,-1": {
-      "light": "fe5df55dfe52d2eb2ea3139a4f2435f586549d95e6ce41eeb84ba74d5a62bed6",
-      "floor": "1db35c570ad2aec31f948cf3f1522c8dcc5752f4fc12b71084293537091d4381"
+      "light": "311505dc8f72badbb7173088277d553077de36a33651ea4d7513f275000c6c01",
+      "floor": "8604fc3b7fd8b4385ab1684cf715c73599d3ce09c8701ae236dd60abd471e01e"
      },
      "-5,-1": {
       "light": "81a2faadc633fd85cd5f70b4324ae56da1b43e0314f1ee83cd616a2f47a422ca",
@@ -416,7 +416,7 @@
       "floor": "7a2dba2e0bb2b2c11fed662bb3367f1d5922fe894cd1a7a85ea09c9e064d0dea"
      }
     },
-    "geometry": "13057878e71f4439b3eca280e113452f5d9143812d727cc66b9be9a2024ad381"
+    "geometry": "c0014e92cb7f15cb141e4362d170b4cd0a06ba06ed05c0530f743acba233892c"
    },
    {
     "id": "seed20261109-d6",
@@ -449,16 +449,16 @@
     },
     "light": {
      "-8,-2": {
-      "light": "66281d94b8179afb038131a87422f25ec7bc4f0ab11b7533759fe01b2bef830a",
-      "floor": "3f85e38804baddaa3ae749802bb6b92f19a10b4c9155daa80e80d031f742f230"
+      "light": "96d46eff072be7216a0a7b0a0b34dbaa74394f67a99bd251d0d021c39f6d564d",
+      "floor": "8927559c4751aa0673c835cbb830d9b88fafe06af0c0306de2ead9397f0647a0"
      },
      "-7,-2": {
-      "light": "e03d6679de0df583e3ea4a2af5791e58d8c6a9bb35d490dec4c884d9a46b4de7",
-      "floor": "37be94714e6c348d5b678791be9c943d2bc05371b173904982ab4184c199ff99"
+      "light": "4fdbb768b3298741c417ef3912fe771aad88b337175d9e25ad29b5d54e0579d3",
+      "floor": "fdbd53eea3bb05e8d2c3c47a4d54e37ae425860af8bed8bfaf559473d608716e"
      },
      "-6,-2": {
-      "light": "0fb23ac1bc99e86e689f67b8d1609cd72ce4bf32f65acb8d853bc4064a555d5b",
-      "floor": "ceb510f4cdb5dab8be18a09d6bc9775fdd3553d4251881dddab72a765250922e"
+      "light": "a8454e5569a47fe5a30df3eedff103f4960ed494939b80752ec3a51a2d0a3df8",
+      "floor": "dc928a58a012871131c89a78a9b05ce4de67ad40841d0a4cad2308af6aa68896"
      },
      "-5,-2": {
       "light": "b691707a7dac692331477b1040d0affba6bae6588ae2846d65bacdcc9e0697e1",
@@ -469,16 +469,16 @@
       "floor": "f143422b4e98699567c2b55f96cca8f8b7c5ce277c1cc1afd5b2935d7c41bb44"
      },
      "-8,-1": {
-      "light": "64368b28a04a5db8a0c20c18ec608a9c5ddd000655b424c9c9507adc72327fb3",
-      "floor": "8376476d3d8e5873cd9b5633391764e9897b9995fcffd90b47e60ed70de6d7d9"
+      "light": "9eee3311b550ceb0aea228a54b4f7865bbc5eea3d0011e30d7bafc38a3ed3ec3",
+      "floor": "0640e8db84864ff933ca1cd1322a2236d96f6ad5e6b97af1035cd433ee2e51b9"
      },
      "-7,-1": {
-      "light": "aed603ce8dac442d7540cc9ab12d05a7763e96c6bb4c75563d5d7d4a5296178f",
-      "floor": "a06ac9abda071a85fa95178ca2aa01e23b7add581ba32ec74a939170114222bc"
+      "light": "e3c104505ef6c8253bdf7dc8f5ea01841e215cb7ce249d2dc11d3ed153310220",
+      "floor": "16dd15d0b19f9f355e2d6627c94bc0785dbdd8c2835ca650aff6a71e1c4c707e"
      },
      "-6,-1": {
-      "light": "fe5df55dfe52d2eb2ea3139a4f2435f586549d95e6ce41eeb84ba74d5a62bed6",
-      "floor": "1db35c570ad2aec31f948cf3f1522c8dcc5752f4fc12b71084293537091d4381"
+      "light": "311505dc8f72badbb7173088277d553077de36a33651ea4d7513f275000c6c01",
+      "floor": "8604fc3b7fd8b4385ab1684cf715c73599d3ce09c8701ae236dd60abd471e01e"
      },
      "-5,-1": {
       "light": "81a2faadc633fd85cd5f70b4324ae56da1b43e0314f1ee83cd616a2f47a422ca",
@@ -549,7 +549,7 @@
       "floor": "8bad72e5c46349bbb449d40bb4e7109dfba05f5ea051be1a7ff67bca9c833246"
      }
     },
-    "geometry": "5b8e57b25ccfb60122f4b6a5870cf91b18e7e3ece5d2e5168f171878ff1701f6"
+    "geometry": "f71e39d10f42a952cf0729d8df53806ff80621a51e96737212aed69da9e27417"
    },
    {
     "id": "seed20261109-d8",
@@ -590,16 +590,16 @@
       "floor": "52b4fbc86cb9eb6d186a4ff97650e8fcb36f432587a62ee8296bf930aae01f82"
      },
      "-8,-2": {
-      "light": "66281d94b8179afb038131a87422f25ec7bc4f0ab11b7533759fe01b2bef830a",
-      "floor": "3f85e38804baddaa3ae749802bb6b92f19a10b4c9155daa80e80d031f742f230"
+      "light": "96d46eff072be7216a0a7b0a0b34dbaa74394f67a99bd251d0d021c39f6d564d",
+      "floor": "8927559c4751aa0673c835cbb830d9b88fafe06af0c0306de2ead9397f0647a0"
      },
      "-7,-2": {
-      "light": "e03d6679de0df583e3ea4a2af5791e58d8c6a9bb35d490dec4c884d9a46b4de7",
-      "floor": "37be94714e6c348d5b678791be9c943d2bc05371b173904982ab4184c199ff99"
+      "light": "4fdbb768b3298741c417ef3912fe771aad88b337175d9e25ad29b5d54e0579d3",
+      "floor": "fdbd53eea3bb05e8d2c3c47a4d54e37ae425860af8bed8bfaf559473d608716e"
      },
      "-6,-2": {
-      "light": "0fb23ac1bc99e86e689f67b8d1609cd72ce4bf32f65acb8d853bc4064a555d5b",
-      "floor": "ceb510f4cdb5dab8be18a09d6bc9775fdd3553d4251881dddab72a765250922e"
+      "light": "a8454e5569a47fe5a30df3eedff103f4960ed494939b80752ec3a51a2d0a3df8",
+      "floor": "dc928a58a012871131c89a78a9b05ce4de67ad40841d0a4cad2308af6aa68896"
      },
      "-10,-1": {
       "light": "e8d69b1beff555e9601fd1200ae67968f5910bfe470dc5fa896bc2a501fdbd75",
@@ -610,16 +610,16 @@
       "floor": "6d84548c4bbc3eec41f69f56f977caa9ddc9815b2f6f13b63b8fb5cbaa988525"
      },
      "-8,-1": {
-      "light": "64368b28a04a5db8a0c20c18ec608a9c5ddd000655b424c9c9507adc72327fb3",
-      "floor": "8376476d3d8e5873cd9b5633391764e9897b9995fcffd90b47e60ed70de6d7d9"
+      "light": "9eee3311b550ceb0aea228a54b4f7865bbc5eea3d0011e30d7bafc38a3ed3ec3",
+      "floor": "0640e8db84864ff933ca1cd1322a2236d96f6ad5e6b97af1035cd433ee2e51b9"
      },
      "-7,-1": {
-      "light": "aed603ce8dac442d7540cc9ab12d05a7763e96c6bb4c75563d5d7d4a5296178f",
-      "floor": "a06ac9abda071a85fa95178ca2aa01e23b7add581ba32ec74a939170114222bc"
+      "light": "e3c104505ef6c8253bdf7dc8f5ea01841e215cb7ce249d2dc11d3ed153310220",
+      "floor": "16dd15d0b19f9f355e2d6627c94bc0785dbdd8c2835ca650aff6a71e1c4c707e"
      },
      "-6,-1": {
-      "light": "fe5df55dfe52d2eb2ea3139a4f2435f586549d95e6ce41eeb84ba74d5a62bed6",
-      "floor": "1db35c570ad2aec31f948cf3f1522c8dcc5752f4fc12b71084293537091d4381"
+      "light": "311505dc8f72badbb7173088277d553077de36a33651ea4d7513f275000c6c01",
+      "floor": "8604fc3b7fd8b4385ab1684cf715c73599d3ce09c8701ae236dd60abd471e01e"
      },
      "-10,0": {
       "light": "c3a527a432c468c5ad2b454c9826ed8296554c31b8133a1f064195d3fc0fb42c",
@@ -682,7 +682,7 @@
       "floor": "f63dfbe1100bd6301e1e03fac4beb92f92cb414501b1c31ea38f9a79e108d895"
      }
     },
-    "geometry": "7278a61d1e546173ca1c59e41d25d30324238f2e6d1b4fbce38bb89019886fda"
+    "geometry": "cf48f09ef51f9f884cc7cfca2e3d70f2c1e0179eb8bb84f6d4c1eb62b9d3198c"
    },
    {
     "id": "seed20261109-d10",
@@ -715,8 +715,8 @@
     },
     "light": {
      "-12,-2": {
-      "light": "f67eaefde99b3a3d59471d75b1954b05711aaeef7c733603c21cb94791939791",
-      "floor": "56cf04c8b8bb3a203eed7d64a074daea91143e54d9cbd57f35633fc1ece184a3"
+      "light": "077a61cb9175da5d3f6d798feea65bcb60f3a120e1e3b0d3bc2c30e433ff5249",
+      "floor": "222098ce69e95937cd18d093b80b2c2fbc522a0cd4847b5041ef0dceb97c3624"
      },
      "-11,-2": {
       "light": "0c1189e8f7a0c544ee3ba185a8840316b296c4d57a8a2fe3792e550dbe2b7372",
@@ -731,16 +731,16 @@
       "floor": "52b4fbc86cb9eb6d186a4ff97650e8fcb36f432587a62ee8296bf930aae01f82"
      },
      "-8,-2": {
-      "light": "66281d94b8179afb038131a87422f25ec7bc4f0ab11b7533759fe01b2bef830a",
-      "floor": "3f85e38804baddaa3ae749802bb6b92f19a10b4c9155daa80e80d031f742f230"
+      "light": "96d46eff072be7216a0a7b0a0b34dbaa74394f67a99bd251d0d021c39f6d564d",
+      "floor": "8927559c4751aa0673c835cbb830d9b88fafe06af0c0306de2ead9397f0647a0"
      },
      "-12,-1": {
-      "light": "b19d9ab2747a571fe358dc46777b63787af9fb2159b373af27334cbe9bb30e5e",
-      "floor": "4e018243c0b32d65f6a34ac2ca6dde9a3f4e17ef31ec5e7c899c20808b6eb09b"
+      "light": "151c2d67531d65736d427b84e915f459e90f32737748562bbaba8620a61b0c8a",
+      "floor": "d467be5993befc15e4c054063cb85cb832f9d4fc09927ddae113bdfa804db41c"
      },
      "-11,-1": {
-      "light": "df97eae7aca8205378ca30aa28df125934949bcb4d861920d14637c12f0ce410",
-      "floor": "96f5b5dd7e89001dd6945b81a19e8ad5c592004ea14fe538358ad2a545cf2414"
+      "light": "6dc3ba8d339bf65e651444a903c9f414c3df128a623a6b658f36315ea8015fca",
+      "floor": "f3e98b2187b316781a0c65341d543f3ac269e203aea63e27dd2438eaab93b6dd"
      },
      "-10,-1": {
       "light": "e8d69b1beff555e9601fd1200ae67968f5910bfe470dc5fa896bc2a501fdbd75",
@@ -751,16 +751,16 @@
       "floor": "6d84548c4bbc3eec41f69f56f977caa9ddc9815b2f6f13b63b8fb5cbaa988525"
      },
      "-8,-1": {
-      "light": "64368b28a04a5db8a0c20c18ec608a9c5ddd000655b424c9c9507adc72327fb3",
-      "floor": "8376476d3d8e5873cd9b5633391764e9897b9995fcffd90b47e60ed70de6d7d9"
+      "light": "9eee3311b550ceb0aea228a54b4f7865bbc5eea3d0011e30d7bafc38a3ed3ec3",
+      "floor": "0640e8db84864ff933ca1cd1322a2236d96f6ad5e6b97af1035cd433ee2e51b9"
      },
      "-12,0": {
-      "light": "d7adbf746db3a8683300948f43e41f0b865c771aa9d866a2b0a35bce924f7c1a",
-      "floor": "0634ea50dbf80adedbec443ad24cf4fdd73a9a9d0383681f0953f61d2de19c0e"
+      "light": "616b3224798a5c945cfce9ffca6cca911002306d5c0e2a6f8c0c50a31ad6a44b",
+      "floor": "3868ae805e2a63ece875225896d5efd36a856ab83fbbe89d6222f23b0da2c916"
      },
      "-11,0": {
-      "light": "8c73d20698156998b119bd76f527ae2870f962fe20ce32d36d32ff1b339cad8a",
-      "floor": "1c8ea1d03de7b358edd7b95797aa4f9d0a8aecb44a7b993459514309b2441b91"
+      "light": "23de17acd227c3783ba48a8a22f07c2878ee9932bc4f4e1e1f7d5a14442f313d",
+      "floor": "e8a9fa62a82c5eafe0544ebddb9fddb6ef51b180b494326de9ddfc079d5247c0"
      },
      "-10,0": {
       "light": "c3a527a432c468c5ad2b454c9826ed8296554c31b8133a1f064195d3fc0fb42c",
@@ -775,12 +775,12 @@
       "floor": "2ed5832726d577ff4813337e1d33223e9502d21d35484a1cf2aa04dab2fc22dc"
      },
      "-12,1": {
-      "light": "bebe14c7b434719d26b617cc8617b0acd8fd3daa99b41ab3ca6bc026c2b2e4b0",
-      "floor": "66ec812e999afaa659d7ac0b79565d8807b0164d4be7035c3e08303907297ca2"
+      "light": "121f944250c4a30faf34e503a9365aff971b65731c70481132afd5560ad21d96",
+      "floor": "89f6f3f1e0b701ad8365db6784ac1a27155da2c6dd658e7907c37f64095bcb49"
      },
      "-11,1": {
-      "light": "001673789f4ee02a6e9d921059536648410a30bac256eab73193c0fe77d368ae",
-      "floor": "db01747d77064f72e29f531edb9914e1fa39f513d54c2dd78b8263bf292262aa"
+      "light": "d46b9bbb3405bd2e9273197e6b79c4dc5a0e3940dd6f8afccacd974f6c0c0415",
+      "floor": "534eeb7156e4f966761cb44fa43e0d8ccaa0a8b23f0ebe033ec8941475c55a7b"
      },
      "-10,1": {
       "light": "b2413095ef0084826b8a8d49782a627df8a735aaad80be36a52117212226d30a",
@@ -815,7 +815,7 @@
       "floor": "b552536c60dfc14ae88e4689eecd619acf7a579e330967f2def0a0ad05d7e24f"
      }
     },
-    "geometry": "417c07ad339fbfc1fb4c4dc2c17a066be298fdf3d27e9a62b390c0d1e129a739"
+    "geometry": "60b716a173c41ce59557b0984e592cdb2241c23972eccb76508f204ddcaec19e"
    },
    {
     "id": "seed296128405-d4",
@@ -834,22 +834,22 @@
     "d": 4,
     "images": {
      "desktop": {
-      "render": "e0304808528ef35261dced4d973cee8afd262d7788edbfbfee534c1cb0af93f6",
-      "renderPixels": "e0304808528ef35261dced4d973cee8afd262d7788edbfbfee534c1cb0af93f6",
-      "pitched": "df82367e8636ac0fac7065519126df07604627668b8fcd74bdc9bfd1b921c677",
+      "render": "40eb8b4442f92f8997a761586eb98cff12b8918873a97203b670fe6416deb2e3",
+      "renderPixels": "40eb8b4442f92f8997a761586eb98cff12b8918873a97203b670fe6416deb2e3",
+      "pitched": "83ed182e169049b55ba5b8c93f00dacd46f203f190b218f74d1de97a142ad972",
       "fastVsPixels": 0
      },
      "phone": {
-      "render": "c81c1397210336abc9219414e7bfb25576710f093e180afd2bbefda7dbd56076",
-      "renderPixels": "c81c1397210336abc9219414e7bfb25576710f093e180afd2bbefda7dbd56076",
-      "pitched": "8af30fd0954335fe9373835a29f6ba24465d9be512fcb85e5b23c629b5512285",
+      "render": "8659cd1e93fb758b130e8d287e353ff4bed570d1dda714095c9f998341de0646",
+      "renderPixels": "8659cd1e93fb758b130e8d287e353ff4bed570d1dda714095c9f998341de0646",
+      "pitched": "4bc5790dd4c3ca2755c1f8949640042634a5f4d3cb66cf930cfb765a91edc48b",
       "fastVsPixels": 0
      }
     },
     "light": {
      "-6,-2": {
-      "light": "939455b3562c8a63d40c2a86909924aa1ba512daa606c24b518d1bf3657a4241",
-      "floor": "b09e9d8182b992eeba9ad3acb1ebd88039a52e081bf3a9ea3e167f5ef27c925a"
+      "light": "1f8621faf60e1e089e76165b912f704c10a5b8555074080c27a1826817e2c6d3",
+      "floor": "638f5fa13b5b7408471c80406049ce9f268768c36fbd21cedc5f588132874cc1"
      },
      "-5,-2": {
       "light": "d05ac2d17f3d2a253cb707b5f0691f3710bae9e84a430e934086688d7ca87b4a",
@@ -876,16 +876,16 @@
       "floor": "0a05ffdf65505d3b2cd43aba3f294d33a969fa679540a14acdeb08275273d442"
      },
      "-4,-1": {
-      "light": "2c8a5544d1770959a57c913bd9d6f7d41c4631ac83eed9d3757c63c1d290323b",
-      "floor": "df0888f47706d7ecafda120141abc79dc0684f1ffe6780cabdf1a674f7af79bd"
+      "light": "85046c7dee4d0c5a218a2df38f79775e1f10576089c83bd9d2d566cfb5ac5e51",
+      "floor": "1770312334c92df18620a53d2f86229c4319a4e961fb5d9cf2966a2b7db44317"
      },
      "-3,-1": {
-      "light": "3d050217f54cc8f278ed2f1713bd72b4d1eb217d5f7961bff0d40dc4f41d6319",
-      "floor": "8017a23dc90c9143e95c64699ffa8a1c5dc5b92a06a18f447ed598e1026f1e50"
+      "light": "cd87cdf3be11be07f22f47fdf1f63f1d336939c947148fb792554f5185c09e3f",
+      "floor": "e57ade7d020ecd8765b460d30bda02e370759efde8dd043bb50474352f5e6583"
      },
      "-2,-1": {
-      "light": "8ebbb14ce9efbfb4a5eccb2a6455182bde4af5ea6a1648fa1f05e5f06de9d91d",
-      "floor": "f2dcb058daa625707f82596c37b5f22c60c35dfb5481fc462637cd1636b5bc58"
+      "light": "b0ad85f9e7e3c36385fd6690a8392d6c60b883863d0de98e8ef5efe84064e9d2",
+      "floor": "2cb924b101432094a8d3aafb290e569a9a74a72f1de41d747b7164e3dcffbeee"
      },
      "-6,0": {
       "light": "afa72f8eadeb378ab0adc962b507c160481eb31d17153e8dcaef3f8d11ab4726",
@@ -896,16 +896,16 @@
       "floor": "8d05c2b826e57534059342e6085572f080a467d101bfbafa86cafa7ebdfdea71"
      },
      "-4,0": {
-      "light": "efeef36ac26a62b2abb7a121bf9f0a648d26a5e1c3a2b1821f94380f6eafa00e",
-      "floor": "99eaa3be613b9611904663cc2cd9402808a2271f8dccf3e797ae91d3a4cf6de5"
+      "light": "f88ff2f7c3cbc0da507055fdce45ed06aae1a021bf17ba31d8d50d6ae80e36ef",
+      "floor": "391588571d59b94f1050eee150144e324d3374d0a10c1daeac12a6d070fb7c09"
      },
      "-3,0": {
-      "light": "0b264905449af6427702088fb3f4aa124f1d407f91e0d42ad5c3c072eed1c714",
-      "floor": "cae549fe26cb7ce06c69b29b14e52da2b2866afe68271fd51661bd935a65a1f1"
+      "light": "1b0817417c4211dfd58c9fb23430ebb4325c17ef42df8e5aebd4027302fc2666",
+      "floor": "3b598684e3f45d8129ecf5f83d07a4e389c4be7f5c197d4f2e9cf3ea9c9e2286"
      },
      "-2,0": {
-      "light": "40028881892f886a146203734bb9ee26ccc6e8a1e25b588f00b03e2df8300dfc",
-      "floor": "de372795eab0d378521025c190a2cd72ddf56af60b06547393efdf86d2bb382d"
+      "light": "31d554e7a9ebb3133201efd3efcaf01ff5836409b29f7db4531743239981d134",
+      "floor": "1ccac00aab9c98327c443d081e77569239bd8217e9732eee1755ba16a89816c1"
      },
      "-6,1": {
       "light": "2bea7f72ffc277be38e47bbad686dae53ba6f3f88457032f16d343ce7bc17e55",
@@ -916,16 +916,16 @@
       "floor": "4581e5f876e49cf1525539e860663125f71537ffb7e9e394de8eb6c00f9f6308"
      },
      "-4,1": {
-      "light": "ee898836313b8ccfe62cc3567834ae5559121f580953b83b83ca5a44341f201e",
-      "floor": "c2a980bdd210e2f1f4fc9a30f29b1b4eb7142fb6d485d89488d6d0b554236632"
+      "light": "017ddc4c3b6d0d0b4db761316b2fed7290510f06cc10a7e08a91b4a6e6acd0bb",
+      "floor": "515b3e6006d72a5db27c61d088794ee420ea56cf0a6f49a28ebb7e32b037fc92"
      },
      "-3,1": {
-      "light": "89ee9caf837c732899bce31f4c173a1592709308996b47bc8fd86b3bd5e9c0ac",
-      "floor": "09de92531dd0cafef4c1ac606b8062e62655cd87c3f57c20b6ac35a84abacadc"
+      "light": "a2cd5e25be59e0f8ba892bae58248096cbe20a67f639c5ad4094ad733e8eade7",
+      "floor": "e603c17ff7604ff0c1b325aab187bd59a1e9c50581e1ead4ebb79c7af39068f8"
      },
      "-2,1": {
-      "light": "e5dcc5a9059a8330c27eee67d33b7e5f7d91909801946166835790397a876d62",
-      "floor": "bcd29b3fa56a639a05dcbd38d6f6e351263df777d3d84e4cf566edb13975c486"
+      "light": "71cd72ee5cc5a262e8d9052b09f9f9c7e84c485116df310a1adfbdb0eada0e65",
+      "floor": "e9be20886e33b0f4096393f7c82ab4fe67f5f49e7f71829110523a73f130c9ea"
      },
      "-6,2": {
       "light": "8b3f60a7f6bc6d14b1c08fb423370a4d019d8a0814ded297bcb7c437ac6757c6",
@@ -936,19 +936,19 @@
       "floor": "7e724d77a60453776aebb2d847613e4f573614d01dbf3e9a07448adde151bb40"
      },
      "-4,2": {
-      "light": "42b779bd7377fbbd895ebbaac25748835445eac3bc9ed5d6e42645c5eac5ff87",
-      "floor": "ec8c6665e939db16508260dcf526dfc5bace85654cf655ca2b21a3b65dd6ce18"
+      "light": "6ac407929c3794f4bb8ff5fa50cf67dab8fbc83032fd641c15386d93e44c3fa7",
+      "floor": "d1c05ce898b0daecdf785fd34e4f9e14c7d6666a24b8cdaed810b412c27be391"
      },
      "-3,2": {
-      "light": "b8c5e89211c6ee438981eddb2a923f328fcbdfe316adf95e36a0517e54e40998",
-      "floor": "ac309a11fe190516f22a8f1dbfa7de1c887b5878a5f841028f5bcd6b3d352a5d"
+      "light": "c318d574e5bdc98dd925697fea4ada3d06f6647e2da6e2ec974ec700f1402158",
+      "floor": "867d123a1cec99f6fd53e4c383d77e711b2439f98ff2a2753287587174440058"
      },
      "-2,2": {
-      "light": "8cc945d50a9a56693874ff8bd3f2ede99560f5f5f62b5cd9cd99c9079bbe9e93",
-      "floor": "80234a5f55e82890636c23e9fccce5a8e39aec5321ca3472191d2eb1b7cb9e9e"
+      "light": "beef4c0913391001c935891660a76fe455087b5526bdbacc4cb1c279e1f0e851",
+      "floor": "696dbb66fca5ea4f31f01f38b6dde77fce7403e664f522e0c828a0645d68e738"
      }
     },
-    "geometry": "d62773d7ba9aef5289ebe4abc24cd820bc7c3a8f29505b2c8e0a6ec9a3c2ab97"
+    "geometry": "91a48f12a726c184e3727ffe69b96d9d81536f4a70f868adb96640612640f324"
    },
    {
     "id": "seed296128405-d8",
@@ -993,12 +993,12 @@
       "floor": "385d593d1ab64e2f45a649d656cfe59fae40fbc85686d40795aa2013d94ee89c"
      },
      "-7,-2": {
-      "light": "62a037b8a35e014be18f7e1b719acc24913e63e99bb84d5b46287ecc2af1fc8a",
-      "floor": "f8b0049dcadcc5054405a5f9f355841e26a952094292a923552a7bf0911f3511"
+      "light": "a694c7a9b5662fdbcf795276f0a917db635ad59ce6de55903c4f1bd833f82680",
+      "floor": "eb5d85f508d815816f3cb513e06b0f95692b489fa0c85ca03ac01dcf776f0c5e"
      },
      "-6,-2": {
-      "light": "939455b3562c8a63d40c2a86909924aa1ba512daa606c24b518d1bf3657a4241",
-      "floor": "b09e9d8182b992eeba9ad3acb1ebd88039a52e081bf3a9ea3e167f5ef27c925a"
+      "light": "1f8621faf60e1e089e76165b912f704c10a5b8555074080c27a1826817e2c6d3",
+      "floor": "638f5fa13b5b7408471c80406049ce9f268768c36fbd21cedc5f588132874cc1"
      },
      "-10,-1": {
       "light": "ae9dcd87c2b44840ee2a6998cdd46c2af5bc8060ce055c5611bfa1d185ee0732",
@@ -1045,12 +1045,12 @@
       "floor": "60168aa466f64fe4f00ccb16d4b6b7075500919a5fee9e5eec7d242ed4f8b663"
      },
      "-9,1": {
-      "light": "45ee0e313193de56524fc80e194c979a3dc872e81d00269ae4085ca102de896f",
-      "floor": "f176fc6584fb7774be3542f98448f877d9e9baf98678bae828183a6708141728"
+      "light": "f8835172618c11153330d284728340cac27f646f007740d0f463a7159cbbeb0e",
+      "floor": "d579ff0200832f58f5d594a84108aeb8ecb5e2a622ef1ef7f2ab9bb0b8f72fb4"
      },
      "-8,1": {
-      "light": "1a953abac8323c7e40df50dd537ad6124c56e3b374b33b7328f5f8e41dd335fb",
-      "floor": "deb042cef991fbc3f685ef70311ac6f49738d3a8085314c3e27b299e3a26ce2d"
+      "light": "a1b8b39ff3893ffd6017cb782a4565d5876f28c5f5030719dbe3f29920a07bb2",
+      "floor": "a095d2cfeeb8d18db62dca0981801a4d4c3a1e8a38a361e00af8f3ce535ac13f"
      },
      "-7,1": {
       "light": "528769052d3a82996d313fcfddfcd4afcfb6aa0c57484dc9a4e5c7731bf5a821",
@@ -1061,16 +1061,16 @@
       "floor": "47790bb1b35bec9c95445481624f72570ebbfa11137caf5551d88a7c4fb92e6f"
      },
      "-10,2": {
-      "light": "89d640a7210693a67c3678cce4b64b244f118f2af2d781b6b47da7987de5b3d6",
-      "floor": "bf04941ef79229be675c76bd2a8d0d7d9fca2d60573538a2ae33926a4acae425"
+      "light": "722200f69457b33641c323d4cb1730684ab450e994c045c567e556fb819f91ec",
+      "floor": "2d5bb0843d9378d3ac9fce4fd4e904162fe76558b744e8e4952fa532e712ae11"
      },
      "-9,2": {
-      "light": "8acee34899501ee881ea2284092b4b5b5818a6831cf8e1c023a1b281d6c27fef",
-      "floor": "2728b42be89b94e981147c5eebfdd506429dc4273eb32a8956282c5bb4c72fb8"
+      "light": "f1864ee013440703e35cc009761ff47b1ec9ac7e5d7f585246397276cfe8356f",
+      "floor": "1b29a723d9ba69d5a6344d1f47fd441f42146b8ab0e90cef716f63cc41c6ad13"
      },
      "-8,2": {
-      "light": "f7ebca4cdca483c66cc8fec21d7c3974f89fc9d2f7e73edd501202a7076cace2",
-      "floor": "7b0e33c82e731c79ae7d2da2ef1dbb5ff644bbebddbc8c1c2664855967757a37"
+      "light": "ab8c7fecbd4db5fb4a59a199681ebfaf281cb2d024de543e81503f3d5efe5dd4",
+      "floor": "83a12d8a43b4ad5fc4c595980bc2adbee4f4a75ed86999b90bfc38e9a8929b4b"
      },
      "-7,2": {
       "light": "5c0c09f450969bd555fcde55229732bd5c337c541df22d08bb5ba95a84c4bffa",
@@ -1081,7 +1081,7 @@
       "floor": "c1dda4c2751b59890e190cd1756398fed061351ad18df6103a95d5f98ce964d3"
      }
     },
-    "geometry": "c43a00f1258c13298c5cfc4a81f48b53add0dab6151a24502ea3a5c76588cc07"
+    "geometry": "4579340b220d2a0419a144b7bf4cb6affaceffe6405c36c98ac1276bf9c31d42"
    }
   ]
  }

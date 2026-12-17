@@ -14,7 +14,7 @@
 │   ├── level0/deep/
 │   │   ├── parts.json — browser load order
 │   │   ├── 01-contract.js — constants, chunk seams, box modes, grammar selection and recall order
-│   │   ├── 02-finishes.js — yellow office finish and depth-based fog tint
+│   │   ├── 02-finishes.js — territory floor, wall and ceiling planes and depth-based fog tint
 │   │   ├── 04-walls.js — layout geometry pipeline, wall helpers and face budgets
 │   │   ├── 05-skeleton.js — open floors of free-standing partitions, their crowding field, and pillared halls
 │   │   ├── 06-relief.js — the connector a module shares with the storey above or below (ramp hall, stair, ladder room, floor drop) and its fittings, or an enclosed low or sunken room (steps or a ramp)
@@ -98,8 +98,8 @@ Run from the repo root. Browser commands expect a local server on port 8417 and 
 | `node tools/level0/quantum-integration.js` | Plan-to-renderer agreement, protected tour, visibility and cost. |
 | `node tools/level0/quantum-eviction.js` | The live-region cap; a room evicted from the model comes back with the same geometry on return. |
 | `node tools/level0/map-check.js` | Eight deep-map gates for rooms, circulation, light and continuity. |
-| `node tools/level0/biome-check.js` | Each biome's first collapse, walked with the roam body. |
-| `node tools/level0/biome-material-check.js` | Biome finishes change textures only: same geometry and light with and without them. |
+| `node tools/level0/biome-check.js` | Territory coverage, v6 replay and fitted plans walked with the roam body. |
+| `node tools/level0/biome-material-check.js` | Finish planes, facing walls, unchanged depth buffers and floor acoustics. |
 | `node tools/level0/boxiness.js` | Axis alignment, face budgets, sealed plans and traps. |
 | `node tools/level0/surface-check.js` | Synthetic fixture for render-path agreement at floor and ceiling changes and wall faces. |
 | `node tools/level0/ceiling-check.js` | Render paths match an independent ceiling march; column events are preallocated. |

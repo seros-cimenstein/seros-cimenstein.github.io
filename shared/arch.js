@@ -31,6 +31,25 @@
   const PACE = [{ dead: 6, dim: 18 }, { dead: 14, dim: 32 }, { dead: 24, dim: 44 }];
   const pace = (depth) => PACE[depth <= 3 ? 0 : depth <= 5 ? 1 : 2];
 
+  // Indices are the finish codes shared by the planner, renderer and sound field.
+  const classic = {
+    id: 'classic', weight: 0, fitted: null,
+    wall: 'wallpaper', dado: null, skirt: { h: 0.09, rgb: [0.42, 0.33, 0.18] },
+    floor: 'carpet', floorAxis: false, gloss: 0, ceiling: 'tile', fixture: 'troffer',
+    light: { bias: [0, 0], lamp: null, fog: null, power: 1 },
+    sound: { area: 'common', damping: 0, stepHz: 220 },
+    grammar: null, density: null,
+  };
+  const BIOMES = Object.freeze([
+    classic,
+    { ...classic, id: 'cleared-office', weight: 70, fitted: 'wing', wall: 'ivory-cloth', floor: 'plum-tile',
+      light: { ...classic.light, bias: [5, 8] }, sound: { area: 'common', damping: 1, stepHz: 145 } },
+    { ...classic, id: 'offset-bays', weight: 30, fitted: 'wing', wall: 'peach-plaster', floor: 'teal-twill',
+      light: { ...classic.light, bias: [2, 10] }, sound: { area: 'common', damping: 0.6, stepHz: 182 } },
+    { ...classic, id: 'approach-hall', fitted: 'hall', wall: 'cream-sheet', floor: 'greygreen-sheet',
+      light: { ...classic.light, bias: [-4, -4] }, sound: { area: 'common', damping: 0.2, stepHz: 310 } },
+  ]);
+
   /* ---------- the site plan, in module-index space ---------- */
   // Normalise Level 0's storey-packed cx back to physical module x so stacked storeys share one
   // building footprint, bay grid and structural column lattice.
@@ -38,18 +57,23 @@
   const storeyOf = (cx) => Math.round(cx / STOREY_SPAN);
   const physCx = (cx) => cx - storeyOf(cx) * STOREY_SPAN;
 
+  function siteAt(gx, gz, seed) {
+    const jitter = salt => 0.4 + 2.2 *
+      (hash(hash(gx, gz, salt, seed), 0x9e3779b1, 0x85ebca6b, 0x27d4eb2d) / 4294967296);
+    return { id: gx + ',' + gz, gx, gz, h: hash(gx, gz, 0x49a1, seed),
+      sx: gx * 3 + jitter(0x49b1), sz: gz * 3 + jitter(0x49b2) };
+  }
+
   function clusterOf(cx, cz, seed) {
     cx = physCx(cx);
     const gx = Math.floor(cx / 3), gz = Math.floor(cz / 3);
-    const jitter = (x, z, salt) => 0.4 + 2.2 *
-      (hash(hash(x, z, salt, seed), 0x9e3779b1, 0x85ebca6b, 0x27d4eb2d) / 4294967296);
-    let best = Infinity, bestGx = gx, bestGz = gz, sx = 0, sz = 0;
+    let best = Infinity, winner;
     for (let z = gz - 1; z <= gz + 1; z++) for (let x = gx - 1; x <= gx + 1; x++) {
-      const px = x * 3 + jitter(x, z, 0x49b1), pz = z * 3 + jitter(x, z, 0x49b2);
-      const dx = cx + 0.5 - px, dz = cz + 0.5 - pz, d = dx * dx + dz * dz;
-      if (d < best) { best = d; bestGx = x; bestGz = z; sx = px; sz = pz; }
+      const site = siteAt(x, z, seed);
+      const dx = cx + 0.5 - site.sx, dz = cz + 0.5 - site.sz, d = dx * dx + dz * dz;
+      if (d < best) { best = d; winner = site; }
     }
-    return { id: bestGx + ',' + bestGz, gx: bestGx, gz: bestGz, h: hash(bestGx, bestGz, 0x49a1, seed), sx, sz };
+    return winner;
   }
 
   // One corridor spine per cluster: the chunk row (alongX) or column through its site point,
@@ -1298,7 +1322,7 @@
 
   return {
     hash, rng,
-    ZONE, pace, clusterOf, spineOf, macroOf, quietOf,
+    ZONE, pace, BIOMES, siteAt, clusterOf, spineOf, macroOf, quietOf,
     level0: {
       CS, depthAt, deepEdgeOpenings, bayOf, bayLines, structuralColumns,
       STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM,

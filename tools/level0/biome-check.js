@@ -8,12 +8,76 @@ const { checkReachability, index } = require('./reachability.js');
 const Arch = requireArch(), Q = requireQuantum(), { CS } = Q;
 const { STAND_EYE } = Body;
 const current = Q.create({ seed: 20261109 }).serialize();
-assert.equal(current.v, 5);
-assert.equal(current.generatorRevision, 5);
-for (const revision of [null, undefined, 2, 3, 4, '5', 6]) {
+assert.equal(current.v, 6);
+assert.equal(current.generatorRevision, 6);
+for (const revision of [null, undefined, 2, 3, 4, 5, '6', 7]) {
   assert.throws(() => Q.restore({ ...current, generatorRevision: revision }), /unsupported snapshot/);
 }
-for (const v of [1, 2, 3, 4, 6]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
+for (const v of [1, 2, 3, 4, 5, '6', 7]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
+
+function territories() {
+  const { depthAt, STOREY_SPAN } = Arch.level0;
+  const shares = [], sizes = [], families = {}, levels = new Set(), edges = new Set();
+  let fringes = 0, ordinary = 0;
+  for (const seed of [20261109, 42, 7, 1, 2, 3, 99, 1234, 777, 31337, 2027, 555]) {
+    const sys = Q.create({ seed }), control = Q.create({ seed, biomes: false });
+    const sites = new Map(), siteFamilies = new Map();
+    let deep = 0, covered = 0, halls = 0;
+    for (let z = -13; z <= 13; z++) for (let x = -13; x <= 13; x++) {
+      const r = sys.prepare(x, z, 0), up = sys.prepare(x + STOREY_SPAN, z, 0).biome;
+      if (depthAt(x, z) < 3) {
+        assert(!r?.biome && !up);
+        continue;
+      }
+      deep++;
+      const b = r.biome, label = `${seed}:${r.id}`;
+      if (up) assert(b && up.id === b.id && up.strength <= b.strength, label);
+      if (!b) {
+        const other = control.prepare(x, z, 0);
+        r.lastK = other.lastK = 0;
+        const plan = sys.layout(r), baseline = control.layout(other);
+        assert(!other.biome && !baseline.finW && !baseline.finC && !baseline.finF.some(Boolean), label);
+        // A slow fringe can reach across a classic centre. In that case only the floor may differ.
+        if (plan.finF.some(Boolean)) {
+          assert.equal(Q.layoutHash({ ...plan, finF: baseline.finF }), baseline.hash, label);
+          fringes++;
+        } else {
+          assert.equal(plan.hash, baseline.hash, label);
+          ordinary++;
+        }
+        continue;
+      }
+      covered++;
+      if (b.family === 'approach-hall') halls++;
+      if (siteFamilies.has(b.site)) assert.equal(b.family, siteFamilies.get(b.site), label);
+      else siteFamilies.set(b.site, b.family);
+      levels.add(b.level); edges.add(b.edge);
+      families[b.family] = (families[b.family] || 0) + 1;
+      const [gx, gz] = b.site.split(',').map(Number);
+      if (Math.abs(gx) <= 3 && Math.abs(gz) <= 3) sites.set(b.site, (sites.get(b.site) || 0) + 1);
+      assert.equal(r.fin.finW, b.level >= 2 ? b.index : 0);
+      assert.equal(r.fin.finC, b.level === 3 ? b.index : 0);
+      if (b.edge === 'hard') assert(b.level === 3 && r.fin.finF.every(f => (f & 127) === b.index), label);
+    }
+    assert(halls <= covered / 2, `${seed}: ${halls} halls out of ${covered}`);
+    sizes.push(...sites.values());
+    const share = 100 * covered / deep;
+    assert(share >= 12 && share <= 28, `${seed}: ${share}% territory`);
+    shares.push(share);
+  }
+  const mean = shares.reduce((a,b) => a+b) / shares.length;
+  sizes.sort((a,b) => a-b);
+  const median = sizes[Math.floor(sizes.length / 2)];
+  assert(mean >= 18 && mean <= 23 && median >= 9 && median <= 14, `${mean}%, median ${median}`);
+  assert.deepEqual(levels, new Set([1,2,3]));
+  assert.deepEqual(edges, new Set(['hard','slow']));
+  const hallShare = families['approach-hall'] / Object.values(families).reduce((a,b) => a+b);
+  assert(hallShare >= .12 && hallShare <= .28, `approach-hall share ${hallShare}`);
+  assert(ordinary && fringes);
+  console.log(`TERRITORY ok: ${mean.toFixed(1)}% (${Math.min(...shares).toFixed(1)}-${Math.max(...shares).toFixed(1)}%), median ${median}, ${JSON.stringify(families)}, ${ordinary} unchanged, ${fringes} floor-only fringes`);
+}
+territories();
+
 const counts = { 'cleared-office': 0, 'offset-bays': 0 };
 const widths = [], rows = new Set();
 let adjacent = 0, unchanged = 0;
@@ -80,23 +144,20 @@ for (const seed of [20261109, 42, 1]) {
     const prior = control.prepare(x, z, 0);
     assert.equal(sys.measure(r, 0), control.measure(prior, 0));
     const plan = sys.layout(r), baseline = control.layout(prior);
-    if (!plan.biome) {
+    if (!r.biome && !plan.finF.some(Boolean)) {
       assert.equal(plan.hash, baseline.hash, `changed ordinary ${r.id}`);
       unchanged++;
-      continue;
     }
+    if (!r.biome) continue;
+    for (const key of [`${x - 1},${z}`, `${x},${z - 1}`]) if (built.get(key) === r.biome.family) adjacent++;
+    built.set(r.id, r.biome.family);
+    if (!plan.biome) continue;
+    assert(plan.wanted && r.biome.level === 3);
     assert.equal(baseline.biome, null);
     assert.notEqual(plan.hash, baseline.hash);
     assert.equal(r.macro.role, 'wing');
     assert.equal(r.skeleton, 'open-floor');
     assert.deepEqual(plan.seam, baseline.seam);
-    const upper = sys.prepare(x + Arch.level0.STOREY_SPAN, z, 0).biome;
-    if (upper) {
-      assert.equal(upper.id, r.biome.id);
-      assert(upper.strength <= r.biome.strength);
-    }
-    for (const key of [`${x - 1},${z}`, `${x},${z - 1}`]) if (built.get(key) === r.biome.family) adjacent++;
-    built.set(r.id, r.biome.family);
   }
   for (const s of [sys, control]) {
     const replay = Q.restore(JSON.parse(JSON.stringify(s.serialize())), { edgeOf: L.edgeFor });
@@ -142,6 +203,11 @@ function checkHall(L, sys, world, wing, x, z, k, label) {
   returns++;
 }
 
+// Fallback retains the territory's finishes and lamp bias but no fragment of the fitted plan.
+function checkFallback(plan, plain, label) {
+  const { finF, finW, finC, lamp } = plain;
+  assert.equal(Q.layoutHash({ ...plan, finF, finW, finC, lamp }), plain.hash, label);
+}
 const seeds = [20261109, 603821, 42, 1, 381947, 917263, 71599, 371113, 311709, 846724, 912583];
 const accepted = new Map();
 let rejected = 0, blocked = 0;
@@ -156,7 +222,7 @@ for (const seed of seeds) {
   L.setPlanSource((x,z) => sys.layout(`${x},${z}`));
   for (let x = -8; x <= 8; x++) for (let z = -8; z <= 8; z++) {
     const r = sys.prepare(x,z,0);
-    if (!r?.biome) continue;
+    if (r?.biome?.level !== 3 || r.macro.role !== 'wing' || r.skeleton !== 'open-floor') continue;
     const ordinary = control.prepare(x,z,0);
     sys.measure(r,0);
     const first = r.lastK;
@@ -164,24 +230,13 @@ for (const seed of seeds) {
       r.lastK = ordinary.lastK = k;
       const p = sys.layout(r), w = p.biome;
       const label = `${seed}:${r.id}:${k}`;
+      if (!p.wanted) continue;
       if (!w) {
-        assert.equal(p.hash, control.layout(ordinary).hash, `partial fallback ${label}`);
+        checkFallback(p, control.layout(ordinary), `partial fallback ${label}`);
         rejected++;
         continue;
       }
       accepted.set(w.family, (accepted.get(w.family) || 0) + 1);
-      assert(w.patches.length && w.patches.length <= 4 && Object.isFrozen(w.patches), label);
-      for (const [i, rect] of w.patches.entries()) {
-        const [a,b,c,d] = rect;
-        assert(Object.isFrozen(rect) && a >= 0 && b >= 0 && c <= CS && d <= CS && c > a && d > b, label);
-        for (const [e,f,g,h] of w.patches.slice(i+1)) {
-          assert(c <= e || d <= f || a >= g || b >= h, `overlap ${label}`);
-        }
-      }
-      for (const t of w.thresholds) {
-        const q = w.patches[t.patch], axis = ['W','E'].includes(t.side) ? 1 : 0;
-        assert(q && t.hi > t.lo && t.lo >= q[axis] && t.hi <= q[axis+2], label);
-      }
       const reach = checkReachability(p);
       assert(!reach.noStart && !reach.traps && !reach.returnBad && !p.wallRepairs && !p.pockets, label);
       for (const pt of w.path) assert(reach.seen[index(...pt)], label);
@@ -202,7 +257,7 @@ for (const seed of seeds) {
       const fallback = guarded.layout(guard);
       assert(!fallback.biome, label);
       assert.equal(guard.wingRejection, 'body guard', label);
-      assert.equal(fallback.hash, guardedControl.layout(plain).hash, `guard fallback ${label}`);
+      checkFallback(fallback, guardedControl.layout(plain), `guard fallback ${label}`);
       blocked++;
     }
     r.lastK = first;
@@ -212,4 +267,4 @@ assert(Math.max(...widths) - Math.min(...widths) > 0.5 && rows.size > 1);
 console.log(`BIOMES ok: ${JSON.stringify(counts)} walked both ways, ${adjacent} matching edges, ${unchanged} unchanged regions`);
 assert(accepted.get('cleared-office') && accepted.get('offset-bays') && rejected && blocked);
 assert(returns > 0);
-console.log('FITTED', Object.fromEntries(accepted), { rejected, blocked, returns, seeds });
+console.log(`FITTED ok: ${JSON.stringify(Object.fromEntries(accepted))}, ${rejected} rejected, ${blocked} guarded, ${returns} returns`);

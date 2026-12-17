@@ -42,6 +42,7 @@
 - "center of gravity of sleeper feels like it doesn't exist" … "leans from right to left where he would have tripped 100 percent" … "idea of trying to keep balance is that you try to keep your center of gravity in between your foots and inline with your body" (2026-12-14): The Sleeper’s sideways leans need visible weight. When his balance escapes his stance, a foot must catch him instead of his body floating back upright.
 - "very good only thing left as a problem for me is that back trip and head swiveling rolling looks very scripted" (2026-12-14): Keep the Sleeper’s current walk. His backward saves and the way his head turns and rolls shouldn’t look like rehearsed gestures.
 - "couldn't see any biomes in the videos bro i though you would make textures as well" (2026-12-15): New biomes should be recognizable from their wall and carpet textures, not just their layout. The normal maze stays classic yellow Level 0.
+- (2026-12-17): Biomes fill whole wings of many rooms, about one deep room in five. The rest stays classic yellow. Edges mix slow changes (carpet first, walls later, yellow survives in corners) and clean lines at openings. Each biome has its own ceiling, lights, room shapes and sound. The three older looks stay and grow. "and may other w ecan even make a fusion of threejs and raycasting to get very different feelings"
 
 ## Words
 

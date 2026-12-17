@@ -37,7 +37,8 @@
         }
         return false;
       };
-      const tint = new Uint8Array(NC).fill(finish.tint), lamp = new Uint8Array(NC);
+      const row = r.biome && r.biome.level === 3 ? Arch.BIOMES[r.biome.index] : null;
+      const tint = new Uint8Array(NC).fill(row && row.light.lamp ? 2 + r.biome.index : finish.tint), lamp = new Uint8Array(NC);
 
       const slabs = [], doorCells = new Set();
       const boundedList = bounded ? bounded.slice() : [];
@@ -153,7 +154,8 @@
       };
       for (const p of walls) place(p, true);
       for (const p of boundedList) { countFaces(budget, p, 1); countCaps(budget, p, 1); }
-      const candidate = allowWing && r.biome && !R.connector && !clear.some(Boolean) ? r.biome : null;
+      const wanted = !!(allowWing && row && row.fitted && wing && skeleton === 'open-floor');
+      const candidate = wanted && !R.connector && !clear.some(Boolean) ? r.biome : null;
       const biome = buildSkeleton(skeleton, {
         r, k, rand, storeyRand, twinSeed, shift, recallTier, recallLoss: r.recallLoss,
         // Never displace a connector, structural column or local change of level.
@@ -191,7 +193,7 @@
       const rejection = candidate ? guardCut ? 'body guard' : !biome ? 'placement' :
         walk.repairs ? 'repair' : walk.pockets ? 'pocket' : validateWing(mesh, biome, walk, seam, R) : null;
       planLights({ lamp, segN: mesh.segN, ceil, fl, open, turn, r, finish, tier: recallTier, rooms, amp,
-        wing: candidate && !rejection ? biome : null });
+        territory: row ? r.biome : null });
       // A connector fixes its own lamps, the same in both storeys and every layout; a two-cell
       // fixture of the layout's that it cuts in half goes as a whole.
       const step = turn ? CS : 1;
@@ -205,6 +207,7 @@
       // Recall loss dims a module; a connector keeps its storeys' light the same on both sides.
       const twin = !!R.connector;
       return { ...mesh, rooms, ceil, ceilGx, ceilGz, fl, flGx, flGz, open, tint, lamp, relief: kinds,
+        wanted, finF: r.fin.finF, finW: r.fin.finW, finC: r.fin.finC,
         // The survey path describes a complete assembly, never a repaired fragment.
         rejection, biome: biome && !rejection && !walk.repairs && !walk.pockets ? biome : null,
         vari: R.vari, conn: R.conn, voidCells: R.void, props: R.props, connector: R.connector ? R.connector.kind : null,
@@ -217,8 +220,6 @@
     function validateWing(mesh, wing, walk, seam, R) {
       const { WALK_SIDE: n, WALK_STEP: step, WALK_RADIUS: radius } = S;
       if (mesh.maxFaces > FACE_SLOTS) return 'face budget';
-      if (!wing.patches?.length || wing.patches.length > 4 || wing.patches.some(
-        ([a,b,c,d]) => !(a >= 0 && b >= 0 && a < c && b < d && c <= CS && d <= CS))) return 'floor fit';
       const cell = x => Math.max(0, Math.min(n - 1, Math.round(x / step) - 1));
       const reached = (x,z) => walk.state[cell(z) * n + cell(x)] === 2;
       for (const side of ['W','E','N','S']) {

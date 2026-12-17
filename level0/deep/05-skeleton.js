@@ -330,7 +330,8 @@
         const plan = buildWing(g);
         if (plan) return plan;
       }
-      const d = densityOf(r.cx, r.cz, r.seed, r.cluster);
+      const row = r.biome && r.biome.level === 3 ? S.Arch.BIOMES[r.biome.index] : null;
+      const d = row && row.density != null ? row.density : densityOf(r.cx, r.cz, r.seed, r.cluster);
       const goal = Math.max(1, Math.round(9 * d ** 1.2)), gap = 3.2 - 1.9 * d, reachMore = 3.5 + 3 * (1 - d);
       const placed = [];
       const pick = (list) => list[(rand() * list.length) | 0];
@@ -664,23 +665,21 @@
             rail(bend+half-T,offset+sign*(half-T),bend+half+T,inner-sign*T) &&
             rail(bend+half+T,inner-T,14.25,inner+T) &&
             rail(bend-half+T,mid-sign*half-T,14.25,mid-sign*half+T))) return null;
-          const patches = [rect(2,offset-half,bend-half,offset+half),
-            rect(bend-half,mid-sign*half,bend+half,offset+sign*half), rect(bend+half,mid-half,14.25,mid+half)];
-          return { ...g.biome, path: [point(2.75,offset),point(bend,offset),point(bend,mid),point(15.4,mid)],
-            patches: Object.freeze(patches.map(Object.freeze)), thresholds: [],
+          return { family: g.biome.family, strength: g.biome.strength,
+            path: [point(2.75,offset),point(bend,offset),point(bend,mid),point(15.4,mid)],
             upperRoute: route.map(([x,z,y]) => [x+dx*CS,z+dz*CS,y]), connector: [cx,cz] };
         }
       }
       return null;
     }
 
-    // Fit patches to real wall ends and rails; thresholds line up with neighbouring wings.
+    // Fit a walkable blind turn or offset passage into an open wing.
     function buildWing(g) {
       const { r, k, turn, biome, batch, mass } = g;
       const { family, strength } = biome;
       const pcx = S.Arch.level0.physCx(r.cx);
       const rand = rng(hash(pcx, r.cz, 0xb109 + k * 137, r.seed));
-      if (family === 'approach-hall') return buildApproachHall(g,rand);
+      if (S.Arch.BIOMES[biome.index].fitted === 'hall') return buildApproachHall(g,rand);
       const outward = (turn ? r.cz : pcx) > r.macro.spine.row;
       const left = (hash(pcx,r.cz,0xb10a,r.seed) & 1) === 0;
       const u = (d) => outward ? d : CS - d;
@@ -688,28 +687,6 @@
       const path = [];
       const step = (d, w) => path.push(turn ? [v(w), u(d)] : [u(d), v(w)]);
       const roll = (lo, hi) => quarter(lo + rand() * (hi - lo));
-      const sideDepth = (inc) => turn
-        ? (outward ? (inc ? 'S' : 'N') : (inc ? 'N' : 'S'))
-        : (outward ? (inc ? 'E' : 'W') : (inc ? 'W' : 'E'));
-      const sideAcross = (inc) => turn
-        ? (left ? (inc ? 'E' : 'W') : (inc ? 'W' : 'E'))
-        : (left ? (inc ? 'S' : 'N') : (inc ? 'N' : 'S'));
-      const uSpan = (d0, d1) => {
-        const a = u(d0), b = u(d1);
-        return [Math.min(a, b), Math.max(a, b)];
-      };
-      const vSpan = (w0, w1) => {
-        const a = v(w0), b = v(w1);
-        return [Math.min(a, b), Math.max(a, b)];
-      };
-      const localRect = (d0, w0, d1, w1) => {
-        const [ua, ub] = uSpan(d0, d1), [va, vb] = vSpan(w0, w1);
-        return turn ? [va, ua, vb, ub] : [ua, va, ub, vb];
-      };
-      const localPoint = (d, w) => turn ? [v(w), u(d)] : [u(d), v(w)];
-
-      // buildWalls excludes connectors, reserved relief and spine lanes before
-      // attempting a wing. Keep floor cuts in the same coordinates as its walls.
       const width = roll(2.25, 3.0) + quarter(1.25 * (1 - strength));
       const boxes = [];
       const addBox = (d0, w0, d1, w1) => {
@@ -720,23 +697,9 @@
       };
       const rail = (a, b, w) => addBox(Math.min(a, b), w - T, Math.max(a, b), w + T);
       const screen = (d, a, b) => addBox(d - T, Math.min(a, b), d + T, Math.max(a, b));
-      const mergeStrip = (strips, d0, d1, w0, w1) => {
-        if (!(d1 - d0 > 1e-9 && w1 - w0 > 1e-9)) return;
-        const prev = strips[strips.length - 1];
-        if (prev && Math.abs(prev.w0 - w0) < 1e-9 && Math.abs(prev.w1 - w1) < 1e-9 &&
-            Math.abs(prev.d1 - d0) < 1e-9) {
-          prev.d1 = d1;
-        } else strips.push({ d0, d1, w0, w1 });
-      };
-
-      let result = null;
       const built = batch(() => {
-        const strips = [];
-        const tSpecs = [];
         if (family === 'cleared-office') {
-          // Two unequal runs hide a broad carpet behind the inside corner; the cross
-          // screen's end sets the real blind turn and the outer rail break (when
-          // present) is the wall-end pair offered to a neighbouring wing.
+          // Two unequal runs hide a broad carpet behind the inside corner.
           const outer = roll(1.75, 2.5), inner = outer + width;
           const end = roll(7, 9) + quarter(1.75 * strength);
           const stop = end + roll(2.25, 3.5);
@@ -747,15 +710,12 @@
           if (!rail(innerStart, end, inner)) return false;
           const farBound = roll(11.5, 14);
           if (!screen(stop, outer - T, farBound + T)) return false;
-          let cut = null, cut2 = null, sideEnd = null;
           if (end > 8 && rand() < 0.45) {
-            cut = roll(4, end - 4);
-            const cutGap = roll(1.5, 2.25);
-            cut2 = cut + cutGap;
+            const cut = roll(4, end - 4), cut2 = cut + roll(1.5, 2.25);
             if (!rail(side, cut, outer)) return false;
             if (!rail(cut2, end, outer)) return false;
           } else {
-            sideEnd = end + roll(-1, 0.5);
+            const sideEnd = end + roll(-1, 0.5);
             if (!rail(side, sideEnd, outer)) return false;
           }
           // Close the long edge across the visitor's gaze. An occasional
@@ -763,14 +723,6 @@
           if (!rail(start + T, stop - T, farBound)) return false;
           if (!screen(start, inner + T, lip ? farBound + T : farBound - 2.5)) return false;
           if (!lip && !screen(start, farBound - .65, farBound + T)) return false;
-          mergeStrip(strips, start, end, inner, farBound);
-          const corrStart = Math.max(side, innerStart);
-          mergeStrip(strips, corrStart, end, outer, inner);
-          mergeStrip(strips, end, stop, outer, farBound);
-          if (cut !== null) {
-            tSpecs.push({ side: sideAcross(false), lo: uSpan(cut, cut2)[0], hi: uSpan(cut, cut2)[1],
-              d: (cut + cut2) / 2, w: (outer + inner) / 2 });
-          }
           const reveal = end + .425;
           step(3, axis); step(reveal, axis); step(reveal, farBound - 1); step(start + 1.5, farBound - 1);
         } else {
@@ -822,7 +774,6 @@
             const leftEnd = c - s.half, rightEnd = c + s.half;
             if (!screen(s.d, s.a, leftEnd)) return false;
             if (!screen(s.d, rightEnd, s.b)) return false;
-            s.leftEnd = leftEnd; s.rightEnd = rightEnd; s.axis = c;
             if (!i) step(1, c);
             else {
               // Clear the jamb before crossing to the next aperture.
@@ -833,8 +784,6 @@
             step(s.d, c);
             if (i === count - 1) step(15, c);
           }
-          // Bays sweep between real screen lines; each span comes from the two real
-          // screen wall extents, split when it changes and merged when equal.
           for (let i = 0; i < count - 1; i++) {
             const s0 = screens[i], s1 = screens[i + 1];
             const near = Math.max(s0.a, s1.a) + T, far = Math.min(s0.b, s1.b) - T;
@@ -847,57 +796,15 @@
                 if (!rail(lo, opening, edge) || !rail(opening + 1.8, hi, edge)) return false;
               } else if (!rail(lo, hi, edge)) return false;
             }
-            mergeStrip(strips, s0.d, s1.d, near, far);
           }
-          for (let i = 0; i < count; i++) {
-            const s = screens[i];
-            if (i !== 0 && i !== count - 1) continue;
-            const after = i < count - 1;
-            const refD = after ? (s.d + screens[i + 1].d) / 2 : (screens[i - 1].d + s.d) / 2;
-            tSpecs.push({
-              side: sideDepth(after ? false : true),
-              lo: vSpan(s.leftEnd, s.rightEnd)[0], hi: vSpan(s.leftEnd, s.rightEnd)[1],
-              d: refD, w: s.axis,
-            });
-          }
-        }
-        if (!strips.length || strips.length > 4) return false;
-        const fitted = [];
-        for (const st of strips) {
-          const [x0, z0, x1, z1] = localRect(st.d0, st.w0, st.d1, st.w1);
-          if (!(x0 >= -1e-9 && z0 >= -1e-9 && x1 <= CS + 1e-9 && z1 <= CS + 1e-9 && x1 > x0 && z1 > z0)) return false;
-          fitted.push([x0, z0, x1, z1]);
-        }
-        if (!fitted.length || fitted.length > 4) return false;
-        for (const q of fitted) {
-          if (!(q[0] >= 0 && q[1] >= 0 && q[2] <= CS && q[3] <= CS && q[2] > q[0] && q[3] > q[1])) return false;
-        }
-        const resolvePatch = (d, w) => {
-          const [px, pz] = localPoint(d, w);
-          for (let pi = 0; pi < fitted.length; pi++) {
-            const q = fitted[pi];
-            if (px >= q[0] - 1e-9 && px <= q[2] + 1e-9 && pz >= q[1] - 1e-9 && pz <= q[3] + 1e-9) return pi;
-          }
-          return -1;
-        };
-        const thresholds = [];
-        for (const t of tSpecs) {
-          if (!(t.hi > t.lo)) continue;
-          const pi = resolvePatch(t.d, t.w);
-          if (pi < 0) continue;
-          thresholds.push({ side: t.side, lo: t.lo, hi: t.hi, patch: pi });
         }
         for (const b of boxes) {
           if (!mass(u(outward ? b.d0 : b.d1), v(left ? b.w0 : b.w1),
                     u(outward ? b.d1 : b.d0), v(left ? b.w1 : b.w0))) return false;
         }
-        result = { path: path.slice(), patches: fitted, thresholds };
         return true;
       });
-      if (!built || !result) return null;
-      const patches = result.patches.map((q) => Object.freeze([q[0], q[1], q[2], q[3]]));
-      const thresholds = Object.freeze(result.thresholds.map(t => Object.freeze(t)));
-      return { family, strength, path: result.path, patches: Object.freeze(patches), thresholds };
+      return built ? { family, strength, path } : null;
     }
 
     // One side of a rectangular ring at `fixed` from a to b, with an opening [g0, g1] or a viewing slit.

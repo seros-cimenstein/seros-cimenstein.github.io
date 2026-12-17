@@ -399,7 +399,7 @@
       if (r.audio && (gait.out.step || res.jumped || res.impact > 1.2)) {
         const fl = L.lampFieldAt(r.x, r.z, r.ey);
         // The push-off of a jump is a footfall of its own.
-        if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1, fl.finish);
+        if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1, fl.stepHz);
         if (res.impact > 1.2) r.audio.land(Math.min(1, res.impact / 5), fl.vari, fl.ceilH);
       }
     }

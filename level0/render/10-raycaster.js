@@ -6,9 +6,10 @@
   function install(S) {
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
-      wLight, wFloor, windowState, WALL, CARPET, WING_WALL, WING_CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
+      wLight, wFloor, windowState, CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
+      WALLS, FLOORS, DADOS, CEILS, SKIRT_H, SKIRT_RGB, DADO_H,
       LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS,
-      FIG, drawFigures, figureFloor, floorFinishAt } = S;
+      FIG, drawFigures, figureFloor } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
     // View distance: rays stop here (the HUD's View distance setting, at most MAX_DIST).
@@ -119,12 +120,12 @@
 
     // The room facing a shared wall supplies its finish, not the chunk that
     // owns the seam. Offset along the normal only, even for grazing rays.
-    function wallTexture(x, z, side, dx, dz) {
-      if (!wHasTint && !windowState.hasStack) return WALL;
+    function wallFinish(x, z, side, dx, dz) {
+      if (!wHasTint && !windowState.hasStack) return 0;
       if (side === 0) x += dx > 0 ? -0.01 : 0.01;
       else z += dz > 0 ? -0.01 : 0.01;
-      if (x < 0 || z < 0 || x >= WW || z >= WW) return WALL;
-      return WING_WALL[activeLayer.finish[(z | 0) * WW + (x | 0)]];
+      if (x < 0 || z < 0 || x >= WW || z >= WW) return 0;
+      return activeLayer.finW[(z | 0) * WW + (x | 0)];
     }
 
     // One shading routine for both paths. Writes the final colour of pixel p.
@@ -152,9 +153,10 @@
             let sh = (0.8 + 0.28 * vf) * (side === 0 ? 0.93 : 1);
             if (v < 0.35) sh *= 0.72 + 0.28 * (v / 0.35);
             lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
-            if (v < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
+            const f = wallFinish(hx, hz, side, dx, dz);
+            if (v < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
             else {
-              const wall = wallTexture(hx, hz, side, dx, dz);
+              const wall = v < DADO_H[f] ? DADOS[f] : WALLS[f];
               tex = wall.tex; mean = wall.mean;
               idx = ((((CEIL - v) * 128) | 0) & 63) * 64 + uIdx;
               detail = foot * 128;
@@ -165,9 +167,10 @@
             let sh = (0.8 + 0.28 * vf) * (side === 0 ? 0.93 : 1);
             if (yy < 0.35) sh *= 0.72 + 0.28 * (yy / 0.35);
             lit = litW * sh * (1 - 0.22 * snW * (1 - vf));
-            if (yy < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
+            const f = wallFinish(hx, hz, side, dx, dz);
+            if (yy < SKIRT_H[f]) { r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2]; }
             else {
-              const wall = wallTexture(hx, hz, side, dx, dz);
+              const wall = yy < DADO_H[f] ? DADOS[f] : WALLS[f];
               tex = wall.tex; mean = wall.mean;
               idx = ((((top - v) * 128) | 0) & 63) * 64 + uIdx;
               detail = foot * 128;
@@ -200,15 +203,13 @@
               else if (frac > 0.84) lit *= 0.80 + 0.20 * ((1 - frac) / 0.16);
             }
             if (FIG.n) lit *= figureFloor(hx, hz);
-            // Only fitted cells need the patch and seam lookup. The ordinary
-            // path already resolved the point to a cell above.
-            const finish = cell >= 0 && activeLayer.finish[cell] ? floorFinishAt(activeLayer, hx, hz) : 0;
+            const fc = cell >= 0 ? activeLayer.finF[cell] : 0, fi = fc & 127;
             detail = foot * 64 / Math.max(0.15, -dy / len);
-            if (finish) {
-              const rug = WING_CARPET[finish];
+            if (fi) {
+              const rug = FLOORS[fi], u = fc & 128 ? hz : hx, v = fc & 128 ? hx : hz;
               tex = rug.tex; mean = rug.mean;
-              lit *= 1 + rug.thread[((hz * 64 | 0) & 127) * 128 + ((hx * 64 | 0) & 127)] / Math.max(1, detail);
-              idx = ((hz * 16 | 0) & 31) * 32 + ((hx * 16 | 0) & 31);
+              lit *= 1 + rug.thread[((v * 64 | 0) & 127) * 128 + ((u * 64 | 0) & 127)] / Math.max(1, detail);
+              idx = ((v * 16 | 0) & 31) * 32 + ((u * 16 | 0) & 31);
               detail *= 0.25;
             } else {
               tex = CARPET.tex; mean = CARPET.mean;
@@ -225,7 +226,8 @@
               sampleMap(activeLayer.light, hx, hz + 0.35) +
               sampleMap(activeLayer.light, hx, hz - 0.35)) * 0.2;
             lit = (topCap ? 1 : 0.72) * cLit;
-            r = WALL.mean[0]; g = WALL.mean[1]; b = WALL.mean[2];
+            const cap = WALLS[cell >= 0 ? activeLayer.finW[cell] : 0].mean;
+            r = cap[0]; g = cap[1]; b = cap[2];
           } else {
             const lk = cell >= 0 ? activeLayer.lamp[cell] : 0;
             const ox = hx - ix - 0.5, oz = hz - iz - 0.5;
@@ -287,7 +289,8 @@
                 const qx = ax > 0.27 ? ax - 0.27 : 0, qz = az > 0.47 ? az - 0.47 : 0;
                 lit += 0.25 * Math.exp(-(qx * qx + qz * qz) * 70);
               }
-              tex = CEILING.tex; mean = CEILING.mean;
+              const ceiling = CEILS[cell >= 0 ? activeLayer.finC[cell] : 0];
+              tex = ceiling.tex; mean = ceiling.mean;
               if (vv === 2) {
                 idx = (((hz + VAR_CEIL[1]) * 64 | 0) & 31) * 32 + (((hx + VAR_CEIL[0]) * 64 | 0) & 31);
               } else {
@@ -495,7 +498,8 @@
       const hx = ex + dx * t, hz = ez + dz * t;
       // A floor riser is carpet up to one step and a wallpapered pit wall above that.
       const edge = (hit === 4 || hit === 5) && span <= 0.35;
-      const tex = edge ? (hit === 5 ? CARPET : CEILING) : hit === 3 ? wallTexture(hx, hz, side, dx, dz) : WALL;
+      const f = hit === 3 ? wallFinish(hx, hz, side, dx, dz) : 0;
+      const tex = edge ? (hit === 5 ? CARPET : CEILING) : yy >= SKIRT_H[f] && yy < DADO_H[f] ? DADOS[f] : WALLS[f];
       const idx = ((((top - y) * 128) | 0) & (edge ? 31 : 63)) * tex.size + (uIdx & tex.mask);
       const k = foot * 128 > 1 ? 1 / (foot * 128) : 1;
       let lit;
@@ -513,7 +517,9 @@
       let r, g, b;
       // Every wall face stands on a floor, whatever its height: a storey up or a sunken room
       // down shades its foot exactly as the ground floor does.
-      if ((hit === 3 || hit === 5 && span > 0.35) && yy < 0.09) { r = 0.42; g = 0.33; b = 0.18; }
+      if ((hit === 3 || hit === 5 && span > 0.35) && yy < SKIRT_H[f]) {
+        r = SKIRT_RGB[3*f]; g = SKIRT_RGB[3*f+1]; b = SKIRT_RGB[3*f+2];
+      }
       else {
         const i = idx * 3;
         r = tex.mean[0] + (tex.tex[i] - tex.mean[0]) * k;

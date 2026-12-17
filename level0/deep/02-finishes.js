@@ -1,7 +1,6 @@
 /* level0/deep/02-finishes.js — the deep level, layer 2: the finish.
- * Owns finishOf: Level 0 has one finish, the yellow office (striped wallpaper, carpet, acoustic
- * tiles under fluorescent troffers). The haze gets a little denser-looking at depth 6.
- * Needs: Arch (ZONE).
+ * Owns the depth tint and the territory's floor, wall and ceiling finish codes.
+ * Needs: Arch (ZONE, BIOMES); 01-contract (CS, NC, winnerAt).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
 'use strict';
@@ -14,7 +13,32 @@
       return { tint: depth >= 6 ? 1 : 2, mood, pitch, dead };
     }
 
-    Object.assign(S, { finishOf });
+    const { CS, NC, winnerAt } = S;
+    const { physCx, storeyOf, depthAt } = S.Arch.level0;
+    const NO_FINISH = Object.freeze({ finF: new Uint8Array(NC), finW: 0, finC: 0 });
+    const code = (index, axis) => index | (S.Arch.BIOMES[index].floorAxis && axis === 'z' ? 0x80 : 0);
+
+    function finishPlanes(cx, cz, seed, territory) {
+      if (depthAt(cx, cz) < 3) return NO_FINISH;
+      const finW = territory && territory.level >= 2 ? territory.index : 0;
+      const finC = territory && territory.level === 3 ? territory.index : 0;
+      const finF = new Uint8Array(NC);
+      if (territory && territory.edge === 'hard') {
+        finF.fill(code(territory.index, territory.axis));
+      } else {
+        // Slow fringes can reach into rooms whose centres are still classic.
+        const x = physCx(cx), thinning = 0.13 * Math.abs(storeyOf(cx));
+        for (let z0 = 0; z0 < CS; z0 += 4) for (let x0 = 0; x0 < CS; x0 += 4) {
+          const w = winnerAt(x + (x0 + 2) / CS, cz + (z0 + 2) / CS, seed);
+          if (!w || w.t.edge !== 'slow' || 1.55 * w.score <= thinning) continue;
+          const f = code(w.t.index, w.t.alongX ? 'x' : 'z');
+          for (let i = z0 * CS + x0, end = i + 4 * CS; i < end; i += CS) finF.fill(f, i, i + 4);
+        }
+      }
+      return { finF, finW, finC };
+    }
+
+    Object.assign(S, { finishOf, finishPlanes, NO_FINISH });
     return function link() {};
   }
   if (typeof module === 'object' && module.exports) module.exports = install;

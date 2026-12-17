@@ -341,12 +341,11 @@
             const fl = nb.fl[k] + 0.5 * (nb.flGx[k] + nb.flGz[k]), h = by - fl;
             if (nb.solid[k] || (nb.open[k] & OPEN_DN) || h <= 0.035 ||
                 bakeSegBlocks(tile.faces, k, lx, z, 0, 0, fl + 0.015, h - 0.035, 0, 1, false)) continue;
-            const q = nb.quantum, u = lx - tile.gx0, v = z - tile.gz0;
+            const f = nb.finF[k] & 127;
             let bounce = 0.42;
-            if (q?.patches?.some(([a,b,c,d]) => u >= a && u < c && v >= b && v < d)) {
-              const finish = q.biome === 'cleared-office' ? 1 : q.biome === 'offset-bays' ? 2 : 3;
-              const sum = ({mean}) => mean[0] + mean[1] + mean[2];
-              bounce *= sum(S.WING_CARPET[finish]) / sum(S.CARPET);
+            if (f) {
+              const sum = mean => mean[0] + mean[1] + mean[2];
+              bounce *= sum(S.FLOORS[f].mean) / sum(S.CARPET.mean);
             }
             lamps.push(x, z, y + fl + 0.015, w * bounce * trofferFalloff(0, h));
           }

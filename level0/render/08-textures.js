@@ -82,17 +82,35 @@
     // single fleck of the original carpet or any of the light-map stains.
     const grain = rng(0x6a319a34);
     const fleck = rng(0x17ba9e);
-    const WING_WALL = [WALL,
-      makeTexture(64, [0.95, 0.92, 0.83], (x, y) => {
+    const textures = {
+      wallpaper: WALL, carpet: CARPET, tile: CEILING,
+      'ivory-cloth': makeTexture(64, [0.95, 0.92, 0.83], (x, y) => {
         // Ivory cloth: paired pinstripes, a broad satin band and cross threads.
         const u = x & 31;
         return (u === 0 || u === 3 ? 0.83 : u < 12 ? 0.94 : 1) + 0.038 * grain() - 0.025 * (y & 1);
       }),
-      makeTexture(64, [1, 0.54, 0.39], (x, y) =>
+      'peach-plaster': makeTexture(64, [1, 0.54, 0.39], (x, y) =>
         0.83 + 0.15 * stain[y * 64 + x] + 0.14 * grain() - (grain() < 0.08 ? 0.16 : 0)),
-      makeTexture(64, [.94,.87,.69], (x,y) =>
-        .92 + .06 * stain[y*64+x] + .06 * fleck() - (x % 32 === 0 ? .035 : 0))
-    ];
+      'cream-sheet': makeTexture(64, [.94,.87,.69], (x,y) =>
+        .92 + .06 * stain[y*64+x] + .06 * fleck() - (x % 32 === 0 ? .035 : 0)),
+
+      'plum-tile': carpet([0.49, 0.235, 0.41], (x, y) => {
+        // Half-metre tiles, quarter-turned so adjacent ribs catch light differently.
+        const across = (x ^ y) & 8, u = (across ? x : y) & 7;
+        return (across ? 1.03 : 0.89) + 0.08 * grain() - (u === 0 ? 0.17 : (u & 1) * 0.09);
+      }, (x, y) => 0.18 * (grain() - 0.5) + (((((x ^ y) & 32) ? x : y) & 3) < 2 ? 0.105 : -0.105)),
+      'teal-twill': carpet([0.225, 0.465, 0.43], (x, y) => {
+        // Broken lozenges woven over alternating runs of diagonal twill.
+        const a = (x + y) & 15, b = (x - y) & 15;
+        return 0.93 + 0.1 * grain() + (a === 0 || b === 0 ? -0.21 : a === 2 || b === 2 ? 0.13 : 0);
+      }, (x, y) => 0.21 * (grain() - 0.5) + (((x + (x & 8 ? y : -y)) & 3) === 0 ? -0.135 : 0.045)),
+      // Grey-green sheet with restrained weld seams and embedded pale chips.
+      'greygreen-sheet': carpet([.43,.51,.445], (x,y) => .9 + .12*fleck() - (x === 0 ? .11 : 0)
+        + .06*stain[y*128+x*2], () => {
+          const p = fleck();
+          return p < .045 ? .32 : p > .94 ? -.24 : (p-.5)*.055;
+        }),
+    };
 
     // Separate the two-metre pattern from the close pile, so fine threads
     // fade out before the nap changes and woven bands at walking distance.
@@ -102,24 +120,21 @@
       for (let i = 0; i < rug.thread.length; i++) rug.thread[i] = thread(i & 127, i >> 7);
       return rug;
     }
-    const WING_CARPET = [CARPET,
-      carpet([0.49, 0.235, 0.41], (x, y) => {
-        // Half-metre tiles, quarter-turned so adjacent ribs catch light differently.
-        const across = (x ^ y) & 8, u = (across ? x : y) & 7;
-        return (across ? 1.03 : 0.89) + 0.08 * grain() - (u === 0 ? 0.17 : (u & 1) * 0.09);
-      }, (x, y) => 0.18 * (grain() - 0.5) + (((((x ^ y) & 32) ? x : y) & 3) < 2 ? 0.105 : -0.105)),
-      carpet([0.225, 0.465, 0.43], (x, y) => {
-        // Broken lozenges woven over alternating runs of diagonal twill.
-        const a = (x + y) & 15, b = (x - y) & 15;
-        return 0.93 + 0.1 * grain() + (a === 0 || b === 0 ? -0.21 : a === 2 || b === 2 ? 0.13 : 0);
-      }, (x, y) => 0.21 * (grain() - 0.5) + (((x + (x & 8 ? y : -y)) & 3) === 0 ? -0.135 : 0.045)),
-      // Grey-green sheet with restrained weld seams and embedded pale chips.
-      carpet([.43,.51,.445], (x,y) => .9 + .12*fleck() - (x === 0 ? .11 : 0)
-        + .06*stain[y*128+x*2], () => {
-          const p = fleck();
-          return p < .045 ? .32 : p > .94 ? -.24 : (p-.5)*.055;
-        })
-    ];
+
+    const { BIOMES } = S.Arch;
+    function texture(name) {
+      if (!Object.hasOwn(textures, name)) throw Error('biome texture missing: ' + name);
+      return textures[name];
+    }
+    const WALLS = BIOMES.map(b => texture(b.wall)), FLOORS = BIOMES.map(b => texture(b.floor));
+    const DADOS = BIOMES.map(b => b.dado && texture(b.dado.tex)), CEILS = BIOMES.map(b => texture(b.ceiling));
+    // Preserve the v18 double literals: rounding the skirt to float32 changes tour pixels.
+    const SKIRT_H = Float64Array.from(BIOMES, b => b.skirt.h);
+    const SKIRT_RGB = Float64Array.from(BIOMES.flatMap(b => b.skirt.rgb));
+    const DADO_H = Float32Array.from(BIOMES, b => b.dado ? b.dado.h : 0);
+    const GLOSS = Float32Array.from(BIOMES, b => b.gloss);
+    const FIXTURE = Uint8Array.from(BIOMES, b => ['troffer', 'downlight', 'strip'].indexOf(b.fixture));
+    const CEIL_KIND = Uint8Array.from(BIOMES, b => ['tile', 'plaster', 'soffit', 'open-roof'].indexOf(b.ceiling));
 
     function sampleMap(map, x, z) {
       let gx = x * LR - 0.5, gz = z * LR - 0.5;
@@ -130,7 +145,8 @@
       return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
     }
 
-    Object.assign(S, { WALL, CARPET, WING_WALL, WING_CARPET, CEILING, STAIN_N, stain, sampleMap });
+    Object.assign(S, { WALL, CARPET, CEILING, STAIN_N, stain, sampleMap,
+      WALLS, FLOORS, DADOS, CEILS, SKIRT_H, SKIRT_RGB, DADO_H, GLOSS, FIXTURE, CEIL_KIND });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['08-textures'] = install;
 })(window);

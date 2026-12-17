@@ -84,7 +84,7 @@
       const solid = new Uint8Array(CS * CS);
       const lamp = new Uint8Array(CS * CS);
       const vari = new Uint8Array(CS * CS);
-      const tint = new Uint8Array(CS * CS);
+      const tint = new Uint8Array(CS * CS), finF = new Uint8Array(CS * CS);
       const ce = new Float64Array(CS * CS).fill(CEIL);
       const fl = new Float64Array(CS * CS);
       // Linear floor and ceiling planes per cell: height = base + gx*(x - cellX) + gz*(z - cellZ),
@@ -99,7 +99,7 @@
       const seg = new Float32Array(CS * CS * SEG_STRIDE);
       const segLean = new Float32Array(CS * CS * SEG_STRIDE).fill(-1);
       const open = new Uint8Array(CS * CS);
-      const ch = { cx, cz, solid, lamp, vari, tint, ce, fl, flGx, flGz, ceGx, ceGz, open, hasOpen: false,
+      const ch = { cx, cz, solid, lamp, vari, tint, finF, finW: 0, finC: 0, ce, fl, flGx, flGz, ceGx, ceGz, open, hasOpen: false,
         segN, seg, segLean, mood: 1, light: null, floor: null, baked: false, core: isCore(cx, cz), use: 0,
         props: null, propCells: null };
       if (ch.core) {

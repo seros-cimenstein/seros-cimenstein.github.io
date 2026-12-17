@@ -503,15 +503,15 @@ const FONT = {
   0: 'ehjlphe', 1: '4c4444e', 2: 'eh1248v', 3: 'u11e11u', 4: '26aiv22', 5: 'vggu11u',
   6: 'eggu hhe'.replace(' ', ''), 7: 'v124888', 8: 'ehhehhe', 9: 'ehhf11e',
 };
-function caption(img, x, text) {
-  for (let z = H; z < img.height; z++) for (let u = x; u < x + W; u++) paint(img, u, z, 21, 21, 21);
+function caption(img, x, text, y = H, width = W) {
+  for (let z = y; z < img.height; z++) for (let u = x; u < x + width; u++) paint(img, u, z, 21, 21, 21);
   let left = x + 8;
   for (const c of text.toUpperCase()) {
     const glyph = FONT[c];
     if (glyph) for (let j = 0; j < 7; j++) {
       const row = parseInt(glyph[j], 32);
       for (let i = 0; i < 5; i++) if (row & (16 >> i)) {
-        for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) paint(img, left + i * 2 + dx, H + 4 + j * 2 + dz, 240, 240, 240);
+        for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) paint(img, left + i * 2 + dx, y + 4 + j * 2 + dz, 240, 240, 240);
       }
     }
     left += 12;
@@ -1132,10 +1132,49 @@ function upperReturnSheet(seed, out) {
     below, above, returned, turn, targets, slot, entry, up, down, exit, sight: proof, files }, null, 2));
 }
 
+function territorySheet(seed, out, grid) {
+  const scale = 28, size = 27 * scale, img = new ImageData(size, size + 54);
+  const palette = [[73,70,55], [227,123,188], [67,207,193], [98,152,255]];
+  const counts = Object.fromEntries(Arch.BIOMES.slice(1).map(row => [row.id, 0])), nearest = {};
+  for (let cz = -13; cz <= 13; cz++) for (let cx = -13; cx <= 13; cx++) {
+    const t = grid.get(idOf(cx, cz));
+    const x = (cx + .5) * CS, z = (cz + .5) * CS;
+    if (t) {
+      const { family } = t, prior = nearest[family];
+      counts[family]++;
+      if (t.level === 3 && (!prior || Math.hypot(x,z) < Math.hypot(prior.x,prior.z))) {
+        nearest[family] = { family, cx, cz, x, z };
+      }
+    }
+    const base = t ? palette[t.index] : Arch.level0.depthAt(cx,cz) < 3 ? [127,115,69] : palette[0];
+    const colour = base.map(v => v * (t ? .25 + .25 * t.level : 1));
+    const boundary = (dx,dz) => t && t.site !== grid.get(idOf(cx+dx,cz+dz))?.site;
+    const left = boundary(-1,0), right = boundary(1,0), top = boundary(0,-1), bottom = boundary(0,1);
+    const dash = n => t.edge === 'hard' || n % 14 < 8;
+    for (let j = 0; j < scale; j++) for (let i = 0; i < scale; i++) {
+      // Inset both outlines so adjacent sites never share a single stroke.
+      const dx = left && i < 4 ? i : right && i >= scale-4 ? scale-1-i : 4;
+      const dz = top && j < 4 ? j : bottom && j >= scale-4 ? scale-1-j : 4;
+      const gap = dx < 2 || dz < 2, border = dx < 4 && dash(j) || dz < 4 && dash(i);
+      const rgb = gap ? [20,19,17] : border ? [253,249,230] : i && j ? colour : [40,38,30];
+      paint(img, (cx+13)*scale+i, (cz+13)*scale+j, ...rgb);
+    }
+  }
+  caption(img, 0, `SEED ${seed}    SOLID HARD    DASHED SLOW    LEVELS 1-3`, size, size);
+  Arch.BIOMES.slice(1).forEach((row,i) => {
+    const x = i * 252;
+    caption(img,x+24,`${row.id} ${counts[row.id]}`,size+25,228);
+    for (let j = 0; j < 14; j++) for (let k = 0; k < 14; k++) paint(img,x+8+k,size+29+j,...palette[i+1]);
+  });
+  fs.writeFileSync(path.join(out, 'territory.png'), png(img.width, img.height, img.data));
+  fs.writeFileSync(path.join(out, 'territory.json'), JSON.stringify({ seed, counts, nearest: Object.values(nearest) }, null, 2) + '\n');
+  console.log(`TERRITORY ${seed}: ${JSON.stringify(counts)} in ${out}`);
+}
+
 function biomeSheet(seed, out) {
   const { L, sys } = makeScene(seed);
   const { connectorAt, STOREY_SPAN, STOREY_H } = Arch.level0;
-  const counts = {}, routes = [], misses = [];
+  const counts = {}, routes = [], misses = [], grid = new Map();
   fs.mkdirSync(out, { recursive: true });
   function survey(x, z, storey) {
     const cx = x + storey * STOREY_SPAN, id = idOf(cx, z);
@@ -1144,10 +1183,11 @@ function biomeSheet(seed, out) {
     const plan = region && sys.layout(id), wing = plan?.biome;
     const family = wing?.family || region?.biome?.family || 'ordinary';
     const row = counts[`${storey}:${family}`] ??= { potential: 0, complete: 0, ordinary: 0, rejected: 0 };
-    if (region?.biome) row.potential++;
+    if (!storey && region?.biome) grid.set(id, region.biome);
+    if (plan?.wanted) row.potential++;
     if (!wing) {
       row.ordinary++;
-      if (region?.biome) {
+      if (plan?.wanted) {
         row.rejected++;
         misses.push({ id, storey, family, reason: region.wingRejection ||
           (plan.wallRepairs ? 'repair' : plan.pockets ? 'pocket' : 'no completed wing') });
@@ -1184,6 +1224,7 @@ function biomeSheet(seed, out) {
       if (c && connectorAt(x + s * STOREY_SPAN, z, seed)?.lower === c.lower) survey(x, z, s);
     }
   }
+  territorySheet(seed, out, grid);
   fs.writeFileSync(path.join(out, 'routes.json'), JSON.stringify({ seed, counts, routes, misses }));
   console.log(seed, counts);
   const shown = new Set();

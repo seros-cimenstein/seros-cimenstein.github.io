@@ -8,7 +8,7 @@
 'use strict';
 (function (root) {
   function install(S) {
-    const VERSION = 5;
+    const VERSION = 6;
     const CS = 16;                    // chunk size in cells (metres)
     const NC = CS * CS;
     const CEIL = 2.6;                 // bay ceiling base (render.js's CEIL)
@@ -150,55 +150,101 @@
         : (p < 55 ? lean : 'open-floor');
     }
 
+    // Territories compete independently of the nearest cluster and its room grammar.
+    const SITE_P = 0.14, HALL_P = 0.33;
+    const siteCache = new Map();
+    const { BIOMES } = S.Arch;
+    const totalWeight = BIOMES.reduce((n, row) => n + row.weight, 0);
+    const hall = BIOMES.findIndex(row => row.id === 'approach-hall');
+    function familyIndex(roll) {
+      const target = roll * totalWeight;
+      let sum = 0;
+      return BIOMES.findIndex(row => row.weight > 0 && (sum += row.weight) > target);
+    }
+    function territorySite(gx, gz, seed) {
+      const key = gx + ',' + gz + ',' + seed;
+      const cached = siteCache.get(key);
+      if (cached !== undefined) return cached;
+      const rand = rng(hash(gx, gz, 0xb108, seed));
+      let t = null;
+      if (rand() < SITE_P) {
+        const roll = rand(), edge = rand() < 0.5 ? 'slow' : 'hard';
+        const shiftU = rand() - 0.5, shiftV = rand() < 0.5 ? -1 : 1;
+        const length = 1.9 + 1.2 * rand(), width = 1.1 + 0.8 * rand();
+        const off = [(rand() - 0.5) * 2.5, (rand() - 0.5) * 2.5];
+        const site = S.Arch.siteAt(gx, gz, seed);
+        t = { site, roll, index: null, edge, shiftU, shiftV, length, width, off,
+          alongX: S.Arch.spineOf(site, seed).alongX };
+      }
+      if (siteCache.size > 4096) siteCache.clear();
+      siteCache.set(key, t);
+      return t;
+    }
+    function territoryScore(t, px, pz) {
+      const dx = px - t.site.sx, dz = pz - t.site.sz;
+      const u = (t.alongX ? dx : dz) + t.shiftU, v = (t.alongX ? dz : dx) + t.shiftV;
+      let d = Math.hypot(u / t.length, v / t.width);
+      for (let i = 0; i < 2; i++) {
+        const a = (i ? 1 : -1) * u / t.length;
+        d = Math.min(d, Math.hypot((a - 0.58) / 0.7,
+          (v - t.off[i] * a) / (t.width * Math.max(0.25, 0.85 - 0.48 * a))));
+      }
+      return 1 - d;
+    }
+    // A tall hall dresses its whole site, not individual neighbours of a stair.
+    // Only the chunks at a qualifying opening can fit the actual return walk.
+    function siteFamily(t, seed) {
+      const index = familyIndex(t.roll), id = BIOMES[index].id;
+      const { gx, gz, sx, sz } = t.site;
+      if ((id !== 'cleared-office' && id !== 'offset-bays') || hash(gx, gz, 0xb10b, seed) / 4294967296 >= HALL_P) return index;
+      const x0 = Math.floor(sx), z0 = Math.floor(sz);
+      for (let z = z0 - 3; z <= z0 + 3; z++) for (let x = x0 - 3; x <= x0 + 3; x++) {
+        if (territoryScore(t, x + 0.5, z + 0.5) <= 0) continue;
+        for (const [dx, dz] of NB_CHUNK) {
+          const c = S.Arch.level0.connectorAt(x + dx, z + dz, seed);
+          if (c?.level === 0 && (c.kind === 'atrium' || c.kind === 'mezzanine') && c.stories > 1) return hall;
+        }
+      }
+      return index;
+    }
+
+    // The centre and all 16 carpet samples share a 5 x 5 search neighbourhood.
+    // Keep only its occupied sites; don't repeat 400 string-key lookups per region.
+    const nearby = [];
+    let lastGx, lastGz, lastSeed;
+    function winnerAt(px, pz, seed) {
+      const gx = Math.floor(px / 3), gz = Math.floor(pz / 3);
+      if (gx !== lastGx || gz !== lastGz || seed !== lastSeed) {
+        lastGx = gx; lastGz = gz; lastSeed = seed;
+        nearby.length = 0;
+        for (let z = gz - 2; z <= gz + 2; z++) for (let x = gx - 2; x <= gx + 2; x++) {
+          const t = territorySite(x, z, seed);
+          if (t) nearby.push(t);
+        }
+      }
+      let w = null;
+      for (const t of nearby) {
+        const score = territoryScore(t, px, pz);
+        if (score > 0 && (!w || score > w.score || (score === w.score && t.site.id < w.t.site.id))) w = { t, score };
+      }
+      if (w && w.t.index === null) w.t.index = siteFamily(w.t, seed);
+      return w;
+    }
+
     // Physical footprint first, vertical thinning second. A higher floor
     // can lose a fringe, but cannot inherit a different competing building.
-    function territoryOf(cx, cz, seed, cluster, macro) {
-      const { physCx, storeyOf, depthAt, connectorAt } = S.Arch.level0;
+    function territoryOf(cx, cz, seed) {
+      const { physCx, storeyOf, depthAt } = S.Arch.level0;
       const x = physCx(cx);
       if (depthAt(x, cz) < 3) return null;
-      let winner = null;
-      const sites = new Set();
-      function consider(site, spine) {
-        if (sites.has(site.id)) return;
-        sites.add(site.id);
-        const rand = rng(hash(site.gx,site.gz,0xb107,seed));
-        if (rand() >= .48) return;
-        const family = rand() < .7 ? 'cleared-office' : 'offset-bays';
-        const dx = x + .5 - site.sx, dz = cz + .5 - site.sz;
-        const u = (spine.alongX ? dx : dz) + rand() - .5;
-        const v = (spine.alongX ? dz : dx) + (rand() < .5 ? -1 : 1);
-        const length = 1.9 + 1.2*rand(), width = 1.1 + .8*rand();
-        let distance = Math.hypot(u/length,v/width);
-        for (const sign of [-1,1]) {
-          const along = sign*u/length;
-          const offset = (rand() - .5)*2.5;
-          distance = Math.min(distance, Math.hypot((along-.58)/.7,
-            (v - offset*along)/(width * Math.max(.25,.85-.48*along))));
-        }
-        const score = 1 - distance - (site === cluster ? 0 : .27);
-        if (score <= 0 || (winner && (score < winner.score || score === winner.score && site.id >= winner.id))) return;
-        winner = { id: site.id, family, score, axis: spine.alongX ? 'x' : 'z' };
-      }
-      consider(cluster, macro.spine);
-      for (const [dx,dz] of NB_CHUNK) {
-        const site = S.Arch.clusterOf(x+dx,cz+dz,seed);
-        if (!sites.has(site.id)) consider(site,S.Arch.spineOf(site,seed));
-      }
-      if (!winner) return null;
-      const t = Math.min(1,1.55*winner.score - .13*Math.abs(storeyOf(cx)));
+      const w = winnerAt(x + 0.5, cz + 0.5, seed);
+      if (!w) return null;
+      const t = Math.min(1, 1.55 * w.score - 0.13 * Math.abs(storeyOf(cx)));
       if (t <= 0) return null;
-      const { id, axis } = winner;
-      let family = winner.family;
-      // A tall approach belongs to the footprint of an actual ground-floor
-      // hall, even on floors where its route cannot be built.
-      for (const [dx,dz] of NB_CHUNK) {
-        const c = connectorAt(x+dx,cz+dz,seed);
-        if (c?.level === 0 && (c.kind === 'atrium' || c.kind === 'mezzanine') && c.stories > 1) {
-          family = 'approach-hall';
-          break;
-        }
-      }
-      return { id: id + ':' + family, family, strength: t*t*(3-2*t), core: t >= .7, axis };
+      const { edge, index, site: { id: site } } = w.t, family = BIOMES[index].id;
+      const level = edge === 'hard' || t >= 0.6 ? 3 : t >= 0.4 ? 2 : 1;
+      return { id: site + ':' + family, site, family, index, strength: t*t*(3-2*t), core: t >= 0.7,
+        axis: w.t.alongX ? 'x' : 'z', edge, level };
     }
 
     function recallOrder(cx, cz, seed) {
@@ -211,7 +257,7 @@
     }
 
     Object.assign(S, { VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
-      edgeOpenings, SIN, basisFor, SIDES, NB_CHUNK, snap, grammarOf, territoryOf,
+      edgeOpenings, SIN, basisFor, SIDES, NB_CHUNK, snap, grammarOf, territoryOf, winnerAt, SITE_P,
       recallOrder });
     return function link() {};
   }

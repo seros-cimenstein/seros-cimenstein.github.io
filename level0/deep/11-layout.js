@@ -38,7 +38,8 @@
           z: (mustOpen.z === undefined ? mustOpen.lz + 0.5 : mustOpen.z - r.cz * CS), r: 0.45 }
         : null;
       let G = buildWalls(r, k, seam, bodyPoint, amp);
-      if (r.biome) {
+      const wanted = G.wanted;
+      if (wanted) {
         r.wingRejection = G.rejection || (G.biome ? null : G.connector ? 'connector' : 'reserved relief');
         if (G.rejection) {
           // A rolled-back batch may still have counted guard hits. Recreate
@@ -54,6 +55,7 @@
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
         fl: G.fl, flGx: G.flGx, flGz: G.flGz, open: G.open, relief: G.relief, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, props: G.props, connector: G.connector,
+        wanted, finF: G.finF, finW: G.finW, finC: G.finC,
         skeleton: r.skeleton, macro: r.macro, biome: G.biome, recallTier: G.recallTier, recallLoss: r.recallLoss,
         segs: G.segs, planSegs: G.planSegs,
         rooms: G.rooms, openCount: NC,
@@ -93,14 +95,9 @@
       for (const b of L.props) {
         plane(b.x0); plane(b.z0); plane(b.x1); plane(b.z1); plane(b.y0); plane(b.h); plane(b.gx); plane(b.gz); mix(b.m);
       }
-      if (L.biome) {
-        label(L.biome.family);
-        mix(L.biome.patches.length);
-        for (const rect of L.biome.patches) for (const value of rect) plane(value);
-        for (const t of L.biome.thresholds) {
-          label(t.side); plane(t.lo); plane(t.hi); mix(t.patch);
-        }
-      }
+      if (L.biome) label(L.biome.family);
+      for (let i = 0; i < NC; i++) mix(L.finF[i]);
+      mix(L.finW); mix(L.finC);
       mix(L.k);
       mix(L.mode.m);
       mix(L.mode.n);

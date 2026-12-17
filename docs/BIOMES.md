@@ -1,6 +1,6 @@
 # Level 0: procedural biomes and time
 
-**Generator 5 · 15 December 2026.** The runtime rules below distinguish implemented features from the design notes that follow.
+**Generator 6 · 17 December 2026.** Earlier roam checkpoints are incompatible. The runtime rules below distinguish implemented features from the design notes that follow.
 
 At first, the player should think the building is impossibly large. Only later should they wonder whether they have been here before, on another floor or at another time.
 
@@ -8,15 +8,17 @@ A **biome** is a family of places that share building rules, light, sound and hi
 
 ## What runs now
 
-A building's seed determines a central lobe and two narrowing branches. Neighbouring sites compete for ground coordinates before the upper or lower storey thins the footprint. Potential territory is not a completed room. Only open-floor wings outside the tour and depth 0–2 can build. Bearing structure, ramps and existing connector footprints take priority. Rejected attempts use the ordinary planner with the original seed and body guard.
+A building's seed determines a central lobe and two narrowing branches. Neighbouring sites compete for ground coordinates before the upper or lower storey thins the footprint. About one deep chunk in five belongs to a territory. Depth 0–2 stays classic. Hard edges switch at a chunk seam. Slow edges start with 4 m blocks of carpet, then change whole rooms of wallpaper, then lighting and layout. All three families currently use the same acoustic ceiling tile and troffers. The facing room supplies the paper on each side of a shared wall.
+
+Finishes persist across room layouts. Only full-member open-floor wings can build the special plans below. Bearing structure, ramps and existing connector footprints take priority. Rejected attempts keep the territory finishes and light bias but use ordinary geometry with the original seed and body guard.
 
 Generator ranges, not measurements of the source photographs:
 
 - **Cleared office.** A blind lane between unequal runs turns back into a wider bay. Ivory cloth and plum half-metre ribbed carpet tiles. The inner partition screens the broad floor until the last step; sometimes a side opening offers a second route.
-- **Offset bays.** Two to four peach screens drift or fold, with no common straight aperture. The muted teal diamond weave follows the returns between each pair. Both families use a 2.25–3 m lane roll plus up to 1.25 m at the fringe, before wall thickness or additional aperture variation.
-- **Approach hall.** Two bends in cream paint and grey-green speckled sheet lead through an existing shared opening at least two cells wide. Only a real atrium or mezzanine with a supported two-way flight and a view back to its foot qualifies. The ordinary 2.6 m ceiling ends before the climb. Neither the stamp nor its upper floor is moved.
+- **Offset bays.** Two to four peach screens drift or fold above muted teal diamond weave, with no common straight aperture. Both families use a 2.25–3 m lane roll plus up to 1.25 m at the fringe, before wall thickness or additional aperture variation.
+- **Approach hall.** About a third of sites adjoining a multi-storey atrium or mezzanine become cream and grey-green throughout. Where a supported two-way flight has a view back to its foot, two bends can lead through an existing opening at least two cells wide. The ordinary 2.6 m ceiling ends before the climb. Neither the stamp nor its upper floor is moved.
 
-The intended feeling of scale and materials' acoustic qualities are design hypotheses. Run `node tools/level0/map-sheet.js --biomes --seed 20261109 --out DIR` for actual paths and misses. `prepare` indicates eligibility; only `layout` after measurement reports construction.
+Run `node tools/level0/map-sheet.js --biomes --seed 20261109 --out DIR` for the territory map, counts, nearest full-member centres, paths and misses. `prepare` reports the territory; `layout` after measurement reports whether a special plan was wanted and whether it was built.
 
 **Controls.** Under HUD → Settings, Plain rooms is on by default: a region already measured keeps the plan it first showed. Turning it off brings back the full observation model, in which unseen regions may change.
 
@@ -89,7 +91,7 @@ Generate the route as well as the destination. Vary the outline, branches, neste
 
 ## Phase 3 — Environmental identity
 
-The first two families now have original finishes in `render/08-textures.js`. Keep other spaces in ordinary yellow materials until a new finish has a reason to be there, such as a resurfaced wing where the old carpet survives on the stairs. Next, vary fixture circuits, reflected light and failed housings coherently. Avoid uniform darkening, sudden palette swaps and a separate audio loop for every chunk.
+All three families have original finishes in `render/08-textures.js`, selected by `BIOMES` in `shared/arch.js`. Keep other spaces in ordinary yellow materials until a new finish has a reason to be there, such as a resurfaced wing where the old carpet survives on the stairs. Next, vary fixture circuits, reflected light and failed housings coherently. Avoid uniform darkening, sudden palette swaps and a separate audio loop for every chunk.
 
 Use `deep/02-finishes.js`, `07-faces-lights.js` and `render/07-lighting.js` for finishes, circuits and occlusion. Build on `app/09-roam.js` and `feel/audio.js` for hum, footsteps and reverb. A shaft should carry distant sound; a solid slab should muffle it. Test in clean and VHS views, with sound off as well as on. A transition should still read without an effect or interface cue.
 

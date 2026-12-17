@@ -383,7 +383,7 @@
   const ready = () => active && !muted && ctx && ctx.state === 'running' && noiseBuf && masterGain;
 
   // far > 0: someone else's footfall, that loud (0..1) and darkened through a lowpass at lp Hz.
-  function footstep(vari, ceilH, fast, isEcho, pan, far = 0, lp = 650, finish = 0) {
+  function footstep(vari, ceilH, fast, isEcho, pan, far = 0, lp = 650, stepHz = 220) {
     try {
       if (!ready()) return false;
       const now = ctx.currentTime + (isEcho ? 0.36 : 0);
@@ -408,15 +408,15 @@
         if (muffled) return true;
         tone(out, now, 150, 150, 0, 0.14 * mul, 0.042 * dm);
       } else {
-        playNoiseBurst(now, 'lowpass', [220,145,182,310][finish] * fm, 0.7, 0.070 * dm, 0.18 * mul, lowpassHz, out);
+        playNoiseBurst(now, 'lowpass', stepHz * fm, 0.7, 0.070 * dm, 0.18 * mul, lowpassHz, out);
       }
       return true;
     } catch (e) { return false; }
   }
 
   // side: -1 left foot, +1 right foot.
-  function step(vari, ceilH, fast, side, finish = 0) {
-    footstep(vari, ceilH, fast, false, (side || 0) * 0.22, 0, 650, finish);
+  function step(vari, ceilH, fast, side, stepHz = 220) {
+    footstep(vari, ceilH, fast, false, (side || 0) * 0.22, 0, 650, stepHz);
   }
 
   function echo(vari, ceilH, pan = 0) {

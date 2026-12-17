@@ -40,12 +40,13 @@
       for (let k = 0; k < K; k++) rhoRe[k * K + k] = 1 / K;
       const depth = depthAt(cx, cz), cluster = clusterOf(cx, cz, seed);
       const macro = macroOf(cx, cz, seed, cluster);
-      const skeleton = grammarOf({ cx, cz, seed, cluster, macro });
+      const biome = sys.opts.biomes ? territoryOf(cx, cz, seed) : null;
+      const row = biome && biome.level === 3 ? S.Arch.BIOMES[biome.index] : null;
+      const skeleton = row && row.grammar && macro.role === 'wing' ? row.grammar : grammarOf({ cx, cz, seed, cluster, macro });
       const r = {
         id: cx + ',' + cz, cx, cz, K, seed, modes, H, eig, tau, temp,
-        depth, cluster, skeleton, macro,
-        biome: sys.opts.biomes && macro.role === 'wing' && skeleton === 'open-floor'
-          ? territoryOf(cx, cz, seed, cluster, macro) : null,
+        depth, cluster, skeleton, macro, biome,
+        fin: sys.opts.biomes ? S.finishPlanes(cx, cz, seed, biome) : S.NO_FINISH,
         recallOrder: recallOrder(cx, cz, seed),
         recallLoss: 0, lastThawedAt: -Infinity,
         edge: {

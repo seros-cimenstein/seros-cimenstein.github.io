@@ -11,6 +11,8 @@
     const { STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, STAIR, CHUTE, STAIR_RISE,
       storeyOf, physCx, storeyFromY } = S.Arch.level0;
     const tread = (P) => STAIR_RISE * Math.floor(P / STAIR_RISE + 1e-6);
+    const { BIOMES } = S.Arch;
+    const damping = BIOMES.map(row => row.sound.damping);
 
     // The plan data behind window cell (i, j) on storey s, for physics: the window layer where it
     // holds that chunk (the centre storey always does), else the chunk cache. A stacked layer
@@ -254,11 +256,10 @@
       const sup = ey !== undefined ? supportAt(x, z, ey - 1.6) : null;
       const layer = layerForStorey(sup?.storey ?? s);
       const sample = (dx,dz) => {
-        const f = layer?.loaded ? S.floorFinishAt(layer,lx+dx,lz+dz) : 0;
-        return f ? (f-1)%3+1 : 0;
+        const i = ix + dx, j = iz + dz;
+        return layer?.loaded && i >= 0 && i < WW && j >= 0 && j < WW ? layer.finF[j * WW + i] & 127 : 0;
       };
       const finish = sample(0,0);
-      const damping = [0,1,.6,.2];
       const finishMix = (2*damping[finish] + damping[sample(1,0)] + damping[sample(-1,0)]
         + damping[sample(0,1)] + damping[sample(0,-1)]) / 6;
       const ceilH = sup ? Math.max(1.8, sup.ceilY - sup.floorY) : (cell < 0 ? CEIL : L0.ce[cell]);
@@ -268,6 +269,7 @@
         mood: cell < 0 ? 1 : L0.mood[cell], depth, ceilH,
         openVolume: sampleCells ? openCells / sampleCells : 0,
         crossOpen, crossMuffled, finish, finishMix,
+        area: BIOMES[cell < 0 || !L0.loaded ? 0 : L0.finC[cell]].sound.area, stepHz: BIOMES[finish].sound.stepHz,
         vari: cell < 0 ? 0 : L0.vari[cell],
         tint: cell < 0 || !hasWindowTint() ? 0 : L0.tint[cell],
         fixtureHash,

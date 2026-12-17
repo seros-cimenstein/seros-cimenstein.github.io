@@ -114,9 +114,9 @@
     }
 
     function generateQuantum(ch, prepared) {
-      const { cx, cz, solid, lamp, ce, fl, flGx, flGz, tint, open, segN, seg, segLean, ceGx, ceGz } = ch;
+      const { cx, cz, solid, lamp, ce, fl, flGx, flGz, tint, finF, open, segN, seg, segLean, ceGx, ceGz } = ch;
       ch.kind = 'quantum';
-      solid.fill(1); lamp.fill(0); tint.fill(0);
+      solid.fill(1); lamp.fill(0); tint.fill(0); finF.fill(0); ch.finW = ch.finC = 0;
       fl.fill(0); ce.fill(CEIL); open.fill(0); ch.hasOpen = false; segN.fill(0);
       segLean.fill(-1);
       ch.mood = 1; ch.vari.fill(0); ch.conn = null; ch.props = null; ch.propCells = null;
@@ -135,6 +135,7 @@
           for (let i = 0; i < CS * CS; i++) if (open[i]) { ch.hasOpen = true; break; }
         }
         if (plan.tint) tint.set(plan.tint);
+        if (plan.finF) { finF.set(plan.finF); ch.finW = plan.finW | 0; ch.finC = plan.finC | 0; }
         // Texture variants (a stair's treads, a sunken room's steps) and the connector cells the
         // light bake keeps apart from the storey around them.
         if (plan.vari) ch.vari.set(plan.vari);
@@ -182,7 +183,6 @@
         const planBiome = plan.biome;
         ch.quantum = { k: plan.k, mode: plan.mode, rooms: (plan.rooms || []).length, hash: plan.hash, segs: segs.length,
           biome: planBiome?.family || null,
-          patches: planBiome?.patches || null, thresholds: planBiome?.thresholds || null,
           wallT: plan.wallT || 0, seam: plan.seam || null, skeleton: plan.skeleton || null,
           recallTier: plan.recallTier || null, recallLoss: plan.recallLoss || 0 };
         return;
