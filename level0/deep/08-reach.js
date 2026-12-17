@@ -224,8 +224,7 @@
       return top;
     };
 
-    Object.assign(S, { extractRooms, WALK_STEP, WALK_RADIUS, WALK_SIDE, floodWalkable,
-      repairReachability });
+    Object.assign(S, { extractRooms, WALK_STEP, WALK_RADIUS, WALK_SIDE, repairReachability });
     return function link() {
       ({ NB } = S);
     };

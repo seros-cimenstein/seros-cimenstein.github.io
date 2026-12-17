@@ -695,7 +695,7 @@
       return R;
     }
 
-    Object.assign(S, { reliefOf, eventfulnessOf, RELIEF_KINDS, HEADROOM });
+    Object.assign(S, { reliefOf, RELIEF_KINDS });
     return function link() {};
   }
   if (typeof module === 'object' && module.exports) module.exports = install;

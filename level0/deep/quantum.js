@@ -2,7 +2,7 @@
  * depth >= 3, and its state spans K = 6 architectural eigenlayouts with Dirichlet-box
  * mode energies. Observation collapses a definite plan; phase evolution and pure
  * dephasing move the state. The renderer sees only the plans it is about to show.
- * No DOM, timers, or network. Deterministic from (seed, observation log); see REFOCUS.md.
+ * No DOM, timers, or network. Deterministic from (seed, observation log).
  * Units: real seconds (hbar = 1); energies are omega0 * (m^2 + n^2) rad/s.
  *
  * The entry. The code lives in this folder's layer parts (01-contract.js .. 13-system.js).

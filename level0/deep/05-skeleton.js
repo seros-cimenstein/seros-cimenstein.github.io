@@ -233,30 +233,6 @@
       stampStatement(g, placed, rr, roll < 0.5 ? 'crouch' : roll < 0.8 ? 'pony' : 'eye');
     }
 
-    // A sealed square U-closet / decoy doorway alcove protruding from wall line `fixed` toward
-    // `dir` (-1 or +1). Interior clear width >= 1.25 m, depth 1.25-1.50 m so the body can walk
-    // straight into the fake doorway and hit a blank wall with zero traps.
-    function emitDecoyAlcove(g, alongU, fixed, center, dir, width, depth, placed) {
-      const hw = width / 2;
-      const far = fixed + dir * depth;
-      const box = alongU
-        ? { u0: center - hw - T, v0: Math.min(fixed, far) - T, u1: center + hw + T, v1: Math.max(fixed, far) + T }
-        : { u0: Math.min(fixed, far) - T, v0: center - hw - T, u1: Math.max(fixed, far) + T, v1: center + hw + T };
-      if (!boxFits(box, g, placed, 0.95)) return false;
-      placed.push(box);
-      const lo = Math.min(fixed, far), hi = Math.max(fixed, far);
-      if (alongU) {
-        g.v(lo - T, hi + T, center - hw);
-        g.v(lo - T, hi + T, center + hw);
-        g.h(center - hw - T, center + hw + T, far);
-      } else {
-        g.h(lo - T, hi + T, center - hw);
-        g.h(lo - T, hi + T, center + hw);
-        g.v(center - hw - T, center + hw + T, far);
-      }
-      return true;
-    }
-
     // The two halves of an entangled pair stamp the same distinctive architectural signature
     // (from a shared seed) whenever they collapse to the same mode, creating unmistakable deja vu.
     function stampTwinMotif(g, placed) {
@@ -302,7 +278,7 @@
     // (stampShiftFlip) is stamped here too, so every builder carries both.
     function stampRecallChange(g, placed) {
       stampShiftFlip(g, placed);
-      const { recallLoss, r, k, pillar, stub, h, v, windowWall } = g;
+      const { recallLoss, r, k, pillar, stub, h, v } = g;
       if (!(recallLoss >= 1)) return;
       const rr = rng(hash(r.cx, r.cz, 0x9ec1 + recallLoss * 37 + k * 11, r.seed));
       stampStatement(g, placed, rr, (recallLoss + (hash(r.cx, r.cz, 0x9ec2, r.seed) & 1)) % 2 ? 'crouch' : 'eye');
@@ -612,97 +588,6 @@
       stampRecallChange(g, placed);
     }
 
-    // Plan in metres out from the spine (u) and across its wing (v).
-    // Flip the whole assembly, never individual joints. Neither eligibility
-    // nor a failed placement consumes a draw from the ordinary floor stream.
-    function buildWingV4(g) {
-      const { r, k, turn, biome, batch, mass } = g;
-      const { family, strength } = biome;
-      const pcx = S.Arch.level0.physCx(r.cx);
-      const rand = rng(hash(pcx, r.cz, 0xb109 + k * 137, r.seed));
-      const outward = (turn ? r.cz : pcx) > r.macro.spine.row;
-      const left = rand() < 0.5;
-      const u = (d) => outward ? d : CS - d, v = (w) => left ? w : CS - w;
-      const path = [];
-      const step = (d, w) => path.push(turn ? [v(w), u(d)] : [u(d), v(w)]);
-      // Cut the new floor at the partition lines, not the module boundary.
-      // Keep these four local coordinates only when the entire batch survives.
-      let carpet;
-      const fit = (a, b, c, e) => {
-        const lo = Math.min(u(a), u(c)), hi = Math.max(u(a), u(c));
-        const near = Math.min(v(b), v(e)), far = Math.max(v(b), v(e));
-        carpet = turn ? [near, lo, far, hi] : [lo, near, hi, far];
-      };
-      const wall = (a, b, c, e) => mass(u(outward ? a : c), v(left ? b : e),
-        u(outward ? c : a), v(left ? e : b));
-      const rail = (a, b, w) => wall(a, w - T, b, w + T);
-      const screen = (d, a, b) => wall(d - T, a, d + T, b);
-      const roll = (lo, hi) => quarter(lo + rand() * (hi - lo));
-
-      // At the fringe the approach widens and the bay rhythm thins out.
-      // The ceiling stays at its ordinary low height; only the clear span changes.
-      const width = roll(2.25, 3.0) + quarter(1.25 * (1 - strength));
-      const built = batch(() => {
-        if (family === 'cleared-office') {
-          // Two unequal runs hide a broad, unbroken carpet behind the inside
-          // corner. A cross wall catches the eye straight on. Its length decides
-          // how far round the turn one must walk to see the neighbouring wing.
-          const outer = roll(1.75, 2.5), inner = outer + width;
-          const end = roll(7, 9) + quarter(1.75 * strength);
-          const gap = roll(2.25, 3.5), stop = end + gap, bend = end + gap / 2;
-          const start = roll(1.5, 2.75), side = roll(1.5, 2.5);
-          const axis = outer + width / 2;
-          const lip = rand() < 0.55;
-          if (!rail(lip ? start - T : start, end, inner) || !screen(stop, 1.5, inner + roll(1.5, 6))) return false;
-          // Sometimes the outside opens into a second way in. A return at
-          // the far end of the carpet can partition a shallow parallel bay.
-          if (end > 8 && rand() < 0.45) {
-            const cut = roll(4, end - 4);
-            if (!rail(side, cut, outer) || !rail(cut + roll(1.5, 2.25), end, outer)) return false;
-          } else if (!rail(side, end + roll(-1, 0.5), outer)) return false;
-          const back = lip ? roll(10, 14) : 13.5;
-          if (lip && !screen(start, inner + T, back)) return false;
-          // Where an enclosing wall exists across the broad bay, run up
-          // to it. On an open side keep the through traffic on old carpet.
-          const far = turn ? (left ? 'E' : 'W') : (left ? 'S' : 'N');
-          fit(lip ? start : Math.max(side, start), outer, stop, g.seam[far].every(Boolean) ? back : CS);
-          step(3, axis); step(bend, axis); step(bend, 11.5); step(4.5, 11.5);
-        } else {
-          // Open pairs of wall ends frame the next bay without a lintel.
-          // Offset their apertures in a drift or a fold; occasionally a bay
-          // continues sideways instead of meeting a second partition.
-          const count = 2 + Math.round(strength + rand());
-          const first = roll(2.75, 4), last = roll(12, 13.25);
-          const mid = roll(7.25, 8.75), skew = roll(0.75, 1.5);
-          const fold = rand() < 0.5;
-          let near = 0, far = CS;
-          for (let i = 0; i < count; i++) {
-            const t = i / (count - 1);
-            const d = quarter(first + t * (last - first)) + (i && i < count - 1 ? roll(-0.5, 0.5) : 0);
-            const axis = mid + quarter(skew * (fold ? i % 2 : 2 * t - 1));
-            const half = (width + roll(0, 1)) / 2;
-            const a = roll(1.5, 2.25);
-            if (!screen(d, a, axis - half)) return false;
-            near = Math.max(near, a);
-            if (!i || i === count - 1 || rand() > 0.35) {
-              const b = roll(13.75, 14.5);
-              if (!screen(d, axis + half, b)) return false;
-              far = Math.min(far, b);
-            }
-            if (!i) step(1, axis);
-            step(d, axis);
-            if (i === count - 1) step(15, axis);
-          }
-          fit(first, near, last, far);
-        }
-        return true;
-      });
-      return built ? { family, strength, path, carpet } : null;
-    }
-
-    // v5 fitted wings: the same two families, but every accepted plan is fitted to real
-    // wall endpoints/rails and returns immutable local patches plus thresholds for neighbour
-    // matching. The v4 branch above stays byte-for-byte identical for generatorRevision < 5.
     // A hall is an approach to an existing flight, never a second stair
     // generator. Invert the stamp's orthonormal basis (including mirrors).
     function hallRoute(stamp, upper, mouth) {
@@ -789,12 +674,12 @@
       return null;
     }
 
-    function buildWingV5(g) {
+    // Fit patches to real wall ends and rails; thresholds line up with neighbouring wings.
+    function buildWing(g) {
       const { r, k, turn, biome, batch, mass } = g;
       const { family, strength } = biome;
       const pcx = S.Arch.level0.physCx(r.cx);
-      const rand = rng(hash(pcx, r.cz, 0xb109 + (r.historyMode ?? k) * 137, r.seed));
-      const shiftedReturn = r.historyStage === 2 ? .5 : r.historyStage === 3 ? -.25 : 0;
+      const rand = rng(hash(pcx, r.cz, 0xb109 + k * 137, r.seed));
       if (family === 'approach-hall') return buildApproachHall(g,rand);
       const outward = (turn ? r.cz : pcx) > r.macro.spine.row;
       const left = (hash(pcx,r.cz,0xb10a,r.seed) & 1) === 0;
@@ -876,7 +761,7 @@
           // Close the long edge across the visitor's gaze. An occasional
           // secondary exit is around the corner, never straight down the lane.
           if (!rail(start + T, stop - T, farBound)) return false;
-          if (!screen(start, inner + T, lip ? farBound + T : farBound - 2.5 + shiftedReturn)) return false;
+          if (!screen(start, inner + T, lip ? farBound + T : farBound - 2.5)) return false;
           if (!lip && !screen(start, farBound - .65, farBound + T)) return false;
           mergeStrip(strips, start, end, inner, farBound);
           const corrStart = Math.max(side, innerStart);
@@ -889,8 +774,7 @@
           const reveal = end + .425;
           step(3, axis); step(reveal, axis); step(reveal, farBound - 1); step(start + 1.5, farBound - 1);
         } else {
-          // Open pairs of wall ends frame offset bays without a lintel. v5 keeps both
-          // wall ends real and offsets their apertures so no depth-aligned tunnel exists.
+          // Pairs of wall ends frame offset bays without a lintel or a straight tunnel.
           const count = 2 + Math.round(strength + rand());
           const first = roll(2.75, 4), last = roll(12, 13.25);
           const fold = rand() < 0.5;
@@ -959,9 +843,8 @@
             for (const edge of [near, far]) {
               const lo = s0.d + T, hi = s1.d - T;
               if (hi - lo > 2.9 && rand() < .65) {
-                const opening = roll(lo + .55, hi - 2.35);
-                const shifted = Math.max(lo + .55, Math.min(hi - 2.35, opening + shiftedReturn));
-                if (!rail(lo, shifted, edge) || !rail(shifted + 1.8, hi, edge)) return false;
+                const opening = clamp(roll(lo + .55, hi - 2.35), lo + .55, hi - 2.35);
+                if (!rail(lo, opening, edge) || !rail(opening + 1.8, hi, edge)) return false;
               } else if (!rail(lo, hi, edge)) return false;
             }
             mergeStrip(strips, s0.d, s1.d, near, far);
@@ -1017,11 +900,6 @@
       return { family, strength, path: result.path, patches: Object.freeze(patches), thresholds };
     }
 
-    function buildWing(g) {
-      const rev = (g.r && g.r.sys && g.r.sys.generatorRevision) || 0;
-      return rev >= 5 ? buildWingV5(g) : buildWingV4(g);
-    }
-
     // One side of a rectangular ring at `fixed` from a to b, with an opening [g0, g1] or a viewing slit.
     function ringSide(g, alongU, fixed, a, b, opening, slitMode) {
       const emit = (p0, p1) => {
@@ -1048,7 +926,7 @@
     //   1: Colliding Double-Box (two adjoining rooms separated by an eye-slot / chest-high screen)
     //   2: Spiral Snail (asymmetric C-inside-C spiral with clerestory partition & dead-end pocket)
     function buildNestedChambers(g) {
-      const { r, rand, storeyRand, h, v, pillar, stub, lane, free, margin } = g;
+      const { r, rand, storeyRand, pillar, stub, lane, free, margin } = g;
       const placed = [];
       const uLo = Math.max(margin.u0 + T, 1.75), uHi = Math.min(CS - margin.u1 - T, 14.25);
       const vLo = Math.max(margin.v0 + T, 1.75), vHi = Math.min(CS - margin.v1 - T, 14.25);
@@ -1446,7 +1324,7 @@
     //   1: Claustrophobic Colonnade Collision (tight 1.20 m pillar corridor slamming into a floor-slot blank wall)
     //   2: Perimeter Forest + Fenced Core (columns jamming edges around a surreal chest-high fenced column)
     function buildColumnThicket(g) {
-      const { r, rand, h, v, pillar, stub, margin } = g;
+      const { r, rand, pillar, stub, margin } = g;
       const placed = [];
       const variant = hash(S.Arch.level0.physCx(r.cx), r.cz, 0x5c40, r.seed) % 3;
 
@@ -1621,7 +1499,7 @@
       return BUILDERS[grammar](g);
     }
 
-    Object.assign(S, { buildSkeleton, densityOf, REVEAL });
+    Object.assign(S, { buildSkeleton });
     return function link() {};
   }
   if (typeof module === 'object' && module.exports) module.exports = install;

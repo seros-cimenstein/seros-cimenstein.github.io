@@ -130,24 +130,6 @@
       return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
     }
 
-    // Keep the weave under a traffic lane, mismatched replacement tiles or damp wear.
-    const wear = rng(0x497aa);
-    for (let stage=1; stage<=3; stage++) for (let f=1; f<=3; f++) {
-      for (const bank of [WING_WALL,WING_CARPET]) {
-        const base = bank[f], n = base.size, tex = base.tex.slice(), mean = [0,0,0];
-        for (let j=0;j<n*n;j++) {
-          const x=j%n, y=j/n|0, patch = stain[(y*64/n|0)*64+(x*64/n|0)];
-          const scale = stage===1 ? .99-.08*patch : stage===2 ?
-            ((x<n/2 && y<n/2) ? 1.09 : .97) : .9-.25*patch+.05*wear();
-          for (let c=0;c<3;c++) {
-            const i=3*j+c;
-            tex[i] *= scale;
-            mean[c] += tex[i]/(n*n);
-          }
-        }
-        bank.push({...base,tex,mean});
-      }
-    }
     Object.assign(S, { WALL, CARPET, WING_WALL, WING_CARPET, CEILING, STAIN_N, stain, sampleMap });
   }
   (root.Level0Parts || (root.Level0Parts = {}))['08-textures'] = install;

@@ -38,7 +38,7 @@
           z: (mustOpen.z === undefined ? mustOpen.lz + 0.5 : mustOpen.z - r.cz * CS), r: 0.45 }
         : null;
       let G = buildWalls(r, k, seam, bodyPoint, amp);
-      if (r.sys.generatorRevision >= 5 && r.biome) {
+      if (r.biome) {
         r.wingRejection = G.rejection || (G.biome ? null : G.connector ? 'connector' : 'reserved relief');
         if (G.rejection) {
           // A rolled-back batch may still have counted guard hits. Recreate
@@ -51,8 +51,6 @@
       const layout = {
         // The cached mode may predate the latest body position. Replay its actual carve.
         builtWithCell: mustOpen || null,
-        generatorRevision: r.sys.generatorRevision,
-        historyRevision: G.biome ? r.historyRevision : 0, historyStage: G.biome ? r.historyStage : 0,
         region: r.id, k, mode: { m: mode.A.m, n: mode.A.n, E: mode.E }, solid, amp, ceil: G.ceil, ceilGx: G.ceilGx, ceilGz: G.ceilGz,
         fl: G.fl, flGx: G.flGx, flGz: G.flGz, open: G.open, relief: G.relief, wallT: SEAM_T,
         tint: G.tint, lamp: G.lamp, mood: G.mood, vari: G.vari, conn: G.conn, voidCells: G.voidCells, props: G.props, connector: G.connector,
@@ -95,9 +93,8 @@
       for (const b of L.props) {
         plane(b.x0); plane(b.z0); plane(b.x1); plane(b.z1); plane(b.y0); plane(b.h); plane(b.gx); plane(b.gz); mix(b.m);
       }
-      if (L.generatorRevision >= 5 && L.biome) {
+      if (L.biome) {
         label(L.biome.family);
-        if (L.historyRevision) { word(L.historyRevision); mix(L.historyStage); }
         mix(L.biome.patches.length);
         for (const rect of L.biome.patches) for (const value of rect) plane(value);
         for (const t of L.biome.thresholds) {

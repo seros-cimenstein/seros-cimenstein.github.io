@@ -114,7 +114,7 @@
     function planLights(o) {
       const { lamp, segN, ceil, fl, open, turn, r, finish, tier, rooms, amp } = o;
       const { cx, cz, seed, depth, macro, cluster, recallLoss } = r;
-      const { pitch } = finish, shifted = tier === 'shifted-light' || (o.wing && r.historyStage === 2);
+      const { pitch } = finish, shifted = tier === 'shifted-light';
       const { OPEN_UP } = Arch.level0;
       const eligible = (i) => !segN[i] && !(open && (open[i] & OPEN_UP)) && ceil[i] - fl[i] >= 1.95;
       const salt = 0x1a3, phase = shifted ? 1 : 2;
@@ -132,9 +132,8 @@
       if (o.wing) {
         const { family, strength } = o.wing;
         const [a,b] = family === 'cleared-office' ? [5,8] : family === 'offset-bays' ? [2,10] : [-4,-4];
-        const stage = r.historyStage;
-        dead = Math.min(100, Math.max(0, dead + strength * (a + (stage === 2 ? -5 : stage === 3 ? 10 : 0))));
-        dim = Math.min(100, Math.max(dead, dim + strength * (b + (stage === 2 ? -5 : stage === 3 ? 12 : 0))));
+        dead = Math.min(100, Math.max(0, dead + strength * a));
+        dim = Math.min(100, Math.max(dead, dim + strength * b));
       }
       // Lamps hang on circuits two bays across on the building's world-aligned bay grid so dark
       // dead wings stay genuinely shadowed (never washed out by lamps 3 m away):

@@ -7,26 +7,16 @@ const Body = require('../../level0/feel/body.js');
 const { checkReachability, index } = require('./reachability.js');
 const Arch = requireArch(), Q = requireQuantum(), { CS } = Q;
 const { STAND_EYE } = Body;
-// Fixed witnesses exercise the historical generator even after the default
-// changes. A new save upgrades the container, not its building rules.
 const current = Q.create({ seed: 20261109 }).serialize();
 assert.equal(current.v, 5);
 assert.equal(current.generatorRevision, 5);
-for (const revision of [null, undefined, 2, '3', 6]) {
+for (const revision of [null, undefined, 2, 3, 4, '5', 6]) {
   assert.throws(() => Q.restore({ ...current, generatorRevision: revision }), /unsupported snapshot/);
 }
-for (const v of [1, 2, 6]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
-for (const [v, biomes, expected] of [[3, true, 3], [4, false, 3], [4, true, 4]]) {
-  const old = { ...current, v, opts: { ...current.opts, biomes } };
-  delete old.generatorRevision;
-  const upgraded = Q.restore(old).serialize();
-  assert.equal(upgraded.v, 5);
-  assert.equal(upgraded.generatorRevision, expected);
-  assert.equal(Q.restore(upgraded).generatorRevision, expected);
-}
+for (const v of [1, 2, 3, 4, 6]) assert.throws(() => Q.restore({ ...current, v }), /unsupported snapshot/);
 const counts = { 'cleared-office': 0, 'offset-bays': 0 };
 const widths = [], rows = new Set();
-let modes = 0, adjacent = 0, unchanged = 0;
+let adjacent = 0, unchanged = 0;
 
 function walk(world, points, id) {
   const p = world.place({}, ...points[0], 0);
@@ -42,16 +32,9 @@ function walk(world, points, id) {
   }
 }
 
-function inspect(L, world, plan, cx, cz) {
-  const { family, path } = plan.biome;
-  const points = path.map(([x, z]) => [cx * CS + x, cz * CS + z]);
+function inspect(L, plan, points) {
+  const { family } = plan.biome;
   const [a, b, c] = points;
-  L.invalidate(cx, cz);
-  L.focus(...a, STAND_EYE);
-  L.refresh();
-  assert.equal(L.chunkInfo(cx, cz).quantum.hash, plan.hash);
-  walk(world, points, plan.region);
-  walk(world, points.slice().reverse(), plan.region);
 
   // A coordinate in a diagnostic path proves nothing: look through the
   // emitted faces at standing height. Offset axis rays off the cell lines.
@@ -61,14 +44,18 @@ function inspect(L, world, plan, cx, cz) {
   };
   const dx = Math.sign(b[0] - a[0]), dz = Math.sign(b[1] - a[1]);
   if (family === 'cleared-office') {
-    const sees = ([x, z]) => L.visible3(x, STAND_EYE, z, c[0], STAND_EYE, c[1]);
-    assert(!sees(a) && sees(b), `missing blind turn at ${plan.region}`);
+    const sees = ([x, z]) => {
+      const dist = Math.hypot(c[0] - x, c[1] - z);
+      return L.probeRay(x, STAND_EYE, z, (c[0] - x) / dist, 0, (c[1] - z) / dist).t >= dist;
+    };
+    assert(!sees(a) && !sees([b[0] - .75 * dx, b[1] - .75 * dz]) && sees(b), `early or missing reveal at ${plan.region}`);
     const lane = across(a, dz, dx), bay = across(c, dx, dz);
     assert(lane > 1.5 && lane < 4 && bay > 6 && bay > lane * 1.5, `${plan.region}: lane ${lane}, bay ${bay}`);
     widths.push(lane);
   } else {
     // The paired walls leave a real off-axis opening, not a straight tunnel.
-    const gates = points.slice(1, -1);
+    // Each pair of gates has two waypoints between them to clear the jambs.
+    const gates = points.slice(1, -1).filter((_, i) => i % 3 === 0);
     rows.add(gates.length);
     assert(gates.some(([x, z]) => x * dz + z * dx !== a[0] * dz + a[1] * dx));
     for (const gate of [gates[0], gates.at(-1)]) {
@@ -82,23 +69,17 @@ function inspect(L, world, plan, cx, cz) {
 for (const seed of [20261109, 42, 1]) {
   const win = { Arch };
   loadRenderer(ROOT, ['window', 'performance'], [win, performance]);
-  const L = win.Level0, world = Body.world(L, Arch.level0);
+  const L = win.Level0;
   L.setSeed(seed, true);
-  const sys = Q.create({ seed, generatorRevision: 4, edgeOf: (x, z, side) => L.edgeFor(x, z, side) });
-  L.setPlanSource((x, z) => sys.layout(`${x},${z}`));
-  const old = JSON.parse(JSON.stringify(sys.serialize()));
-  old.v = 3;
-  delete old.opts.biomes;
-  const legacy = Q.restore(old, { edgeOf: sys.edgeOf });
-  const guarded = Q.create({ seed, generatorRevision: 4, edgeOf: sys.edgeOf });
-  const ordinary = Q.restore(old, { edgeOf: sys.edgeOf });
+  const sys = Q.create({ seed, edgeOf: L.edgeFor });
+  const control = Q.create({ seed, edgeOf: L.edgeFor, biomes: false });
   const built = new Map();
   for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) {
     const r = sys.prepare(x, z, 0);
     if (!r) continue;
-    const prior = legacy.prepare(x, z, 0);
-    assert.equal(sys.measure(r, 0), legacy.measure(prior, 0));
-    const plan = sys.layout(r), baseline = legacy.layout(prior);
+    const prior = control.prepare(x, z, 0);
+    assert.equal(sys.measure(r, 0), control.measure(prior, 0));
+    const plan = sys.layout(r), baseline = control.layout(prior);
     if (!plan.biome) {
       assert.equal(plan.hash, baseline.hash, `changed ordinary ${r.id}`);
       unchanged++;
@@ -109,42 +90,20 @@ for (const seed of [20261109, 42, 1]) {
     assert.equal(r.macro.role, 'wing');
     assert.equal(r.skeleton, 'open-floor');
     assert.deepEqual(plan.seam, baseline.seam);
-    assert.deepEqual(sys.prepare(x + Arch.level0.STOREY_SPAN, z, 0).biome, r.biome);
+    const upper = sys.prepare(x + Arch.level0.STOREY_SPAN, z, 0).biome;
+    if (upper) {
+      assert.equal(upper.id, r.biome.id);
+      assert(upper.strength <= r.biome.strength);
+    }
     for (const key of [`${x - 1},${z}`, `${x},${z - 1}`]) if (built.get(key) === r.biome.family) adjacent++;
     built.set(r.id, r.biome.family);
-    inspect(L, world, plan, x, z);
-
-    // Occupy the last wall with a player. Earlier parts must roll back as a
-    // group; this is now an ordinary floor, not a candidate for a survey walk.
-    const wall = plan.planSegs.findLast(s => !s.seam && s.len > 0.5);
-    const blocked = guarded.prepare(x, z, 0);
-    blocked.lastK = r.lastK;
-    blocked.bodyCell = { x: x * CS + (wall.ax + wall.bx) / 2, z: z * CS + (wall.az + wall.bz) / 2 };
-    const fallback = guarded.layout(blocked);
-    assert(fallback.bodyCarve && !fallback.biome, r.id);
-    const control = ordinary.prepare(x, z, 0);
-    control.lastK = blocked.lastK;
-    control.bodyCell = blocked.bodyCell;
-    assert.deepEqual(fallback.segs, ordinary.layout(control).segs, `partial assembly in ${r.id}`);
-
-    const first = r.lastK;
-    for (let k = 0; k < r.K; k++) {
-      r.lastK = k;
-      const p = sys.layout(r), reach = checkReachability(p);
-      assert.equal(p.biome.family, r.biome.family);
-      assert(!p.connector && !p.wallRepairs && !p.pockets && !reach.traps && !reach.noStart && !reach.returnBad);
-      for (const [u, v] of p.biome.path) assert(reach.seen[index(u, v)], `${r.id} unreachable ${u},${v}`);
-      modes++;
-    }
-    r.lastK = first;
   }
-  for (const s of [sys, legacy]) {
-    const replay = Q.restore(JSON.parse(JSON.stringify(s.serialize())));
-    for (const id of built.keys()) assert.equal(replay.layout(id).hash, s.layout(id).hash);
+  for (const s of [sys, control]) {
+    const replay = Q.restore(JSON.parse(JSON.stringify(s.serialize())), { edgeOf: L.edgeFor });
+    for (const id of built.keys()) assert.equal(replay.layout(id).hash, s.layout(id).hash, `${seed}:${id}`);
   }
 }
-assert(adjacent && unchanged && Math.max(...widths) - Math.min(...widths) > 0.5 && rows.size > 1);
-console.log(`BIOMES ok: ${JSON.stringify(counts)} walked both ways, ${adjacent} matching edges, ${modes} mode floods, ${unchanged} unchanged regions`);
+assert(adjacent && unchanged);
 
 const { returnSupport } = require('./map-sheet.js');
 let returns = 0;
@@ -183,7 +142,7 @@ function checkHall(L, sys, world, wing, x, z, k, label) {
   returns++;
 }
 
-const seeds = [20261109, 603821, 42, 381947, 917263, 71599, 371113, 311709, 846724, 912583];
+const seeds = [20261109, 603821, 42, 1, 381947, 917263, 71599, 371113, 311709, 846724, 912583];
 const accepted = new Map();
 let rejected = 0, blocked = 0;
 for (const seed of seeds) {
@@ -235,28 +194,22 @@ for (const seed of seeds) {
       assert.equal(L.chunkInfo(x,z).quantum.hash,p.hash,label);
       walk(world,points,label);
       walk(world,points.slice().reverse(),label);
-      if (w.family === 'cleared-office') {
-        const [start, turn, far] = points;
-        const seen = d => {
-          const x = turn[0] + Math.sign(start[0]-turn[0])*d;
-          const z = turn[1] + Math.sign(start[1]-turn[1])*d;
-          const dist = Math.hypot(far[0]-x,far[1]-z);
-          return L.probeRay(x,STAND_EYE,z,(far[0]-x)/dist,0,(far[1]-z)/dist).t >= dist;
-        };
-        assert(!seen(.75) && seen(0), `early or missing reveal ${label}`);
-      }
+      if (!w.upperRoute) inspect(L, p, points);
       const wall = p.planSegs.findLast(s => !s.seam && s.len > .5);
       const guard = guarded.prepare(x,z,0), plain = guardedControl.prepare(x,z,0);
       guard.lastK = plain.lastK = k;
       guard.bodyCell = plain.bodyCell = { x: x*CS+(wall.ax+wall.bx)/2, z: z*CS+(wall.az+wall.bz)/2 };
       const fallback = guarded.layout(guard);
       assert(!fallback.biome, label);
+      assert.equal(guard.wingRejection, 'body guard', label);
       assert.equal(fallback.hash, guardedControl.layout(plain).hash, `guard fallback ${label}`);
       blocked++;
     }
     r.lastK = first;
   }
 }
+assert(Math.max(...widths) - Math.min(...widths) > 0.5 && rows.size > 1);
+console.log(`BIOMES ok: ${JSON.stringify(counts)} walked both ways, ${adjacent} matching edges, ${unchanged} unchanged regions`);
 assert(accepted.get('cleared-office') && accepted.get('offset-bays') && rejected && blocked);
 assert(returns > 0);
 console.log('FITTED', Object.fromEntries(accepted), { rejected, blocked, returns, seeds });

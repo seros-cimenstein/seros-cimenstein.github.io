@@ -6,18 +6,19 @@ const { ROOT, requireArch, requireQuantum, loadRenderer } = require('../lib/engi
 const Q = requireQuantum(), { CS } = Q;
 class ImageData { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } }
 
-function fixture(seed, generatorRevision = 4) {
+function fixture(seed) {
   const win = { Arch: requireArch() };
   loadRenderer(ROOT, ['window', 'ImageData', 'performance'], [win, ImageData, performance]);
   const L = win.Level0;
   L.setSeed(seed, true);
-  const sys = Q.create({ seed, generatorRevision, edgeOf: (x, z, side) => L.edgeFor(x, z, side) });
+  const sys = Q.create({ seed, edgeOf: L.edgeFor });
   const plans = new Map();
   L.setPlanSource((x, z) => plans.get(`${x},${z}`));
   function build(x, z) {
     const r = sys.prepare(x, z, 0);
     sys.measure(r, 0);
     const plan = sys.layout(r);
+    assert(plan.biome, `missing wing ${seed}:${r.id}`);
     return (enabled) => {
       if (enabled === null) plans.delete(r.id);
       else plans.set(r.id, enabled ? plan : { ...plan, biome: null });
@@ -54,14 +55,14 @@ function sample(t) {
 }
 
 const { L, build, draw } = fixture(20261109);
-for (const [cx, cz, x, z, yaw, floorZ, office] of [
-  [-6, -2, 13, 12.375, 0, 12.375, true], [3, 5, 7.75, 2.75, 90, 4.5, false],
+for (const [cx, cz, x, z, office] of [
+  [6, -12, 3.25, 10, true], [3, 5, 11.25, 5.75, false],
 ]) {
-  const set = build(cx, cz), wx = cx * CS + x, wz = cz * CS;
-  L.focus(wx, wz + z, 1.6);
+  const set = build(cx, cz), wx = cx * CS + x, wz = cz * CS + z;
+  L.focus(wx, wz, 1.6);
   function views(enabled) {
     set(enabled);
-    return [draw(wx, wz + z, yaw, 0), draw(wx, wz + floorZ), draw(wx, wz + z, yaw, 90), draw(wx + CS, wz + z)];
+    return [draw(wx, wz, 90, 0), draw(wx, wz), draw(wx, wz, 90, 90), draw(wx + CS, wz)];
   }
   const plain = views(false), wing = views(true);
   for (let i = 0; i < wing.length; i++) assert.deepEqual(wing[i].depth, plain[i].depth);
@@ -71,28 +72,31 @@ for (const [cx, cz, x, z, yaw, floorZ, office] of [
   assert(office ? r > b && b > g + 8 : g > b && b > r + 16, 'missing plum or teal');
   assert(office ? d > 0.75 * a : a > 1.25 * c && c > d, 'missing ivory or peach');
   assert(grain > 0.07 && relief > 0.015, 'flat finish');
-  L.focus(wx + CS, wz + z, 1.6);
-  assert.deepEqual(draw(wx, wz + floorZ).px, wing[1].px, 'finish moved with window');
+  L.focus(wx + CS, wz, 1.6);
+  assert.deepEqual(draw(wx, wz).px, wing[1].px, 'finish moved with window');
 }
 
 // Two actual office wings share a border. The formerly plain outer lane
 // changes on BOTH sides, then returns after the adjacent plan is replaced.
-L.focus(-88, -18, 1.6);
-const next = build(-6, -1);
+const pair = fixture(603821);
+pair.L.focus(197.75, -226, 1.6);
+const first = pair.build(12, -15), next = pair.build(12, -14);
+first(true);
+const border = () => pair.draw(197.75, -224);
 // Use the same refresh path on both sides of the comparison (focus can
 // retain a previously baked chunk, whereas invalidate drops its light).
 next(null);
-const absent = draw(-88, -16);
+const absent = border();
 // An unmeasured neighbour and a measured ordinary neighbour have different
 // walls and lighting. Compare each removal against its own complete image.
 next(false);
-const before = draw(-88, -16);
+const before = border();
 next(true);
-const joined = draw(-88, -16);
+const joined = border();
 assert(sample(before)[1] > sample(before)[2] && sample(joined)[1] < sample(joined)[2]);
 next(false);
 function checkBorder(expected, label) {
-  const pixels = draw(-88, -16).px;
+  const pixels = border().px;
   assert.equal(pixels.length, expected.px.length);
   const first = pixels.findIndex((v, i) => v !== expected.px[i]);
   assert.equal(first, -1, `${label}: first different pixel ${first}`);
@@ -103,15 +107,12 @@ checkBorder(joined, 'rejoined');
 next(null);
 checkBorder(absent, 'unloaded neighbour');
 
-// Walk north from z=192. Both central patches (±0.26 m) lie INSIDE
-// the wing, on opposite sides of the actual lane threshold at z=189.5.
-const entry = fixture(603821), toggle = entry.build(10, 11);
-entry.L.focus(163.5, 191, 1.6);
-toggle(false);
-const old = sample(entry.draw(163.5, 191));
-toggle(true);
-assert.deepEqual(sample(entry.draw(163.5, 191)), old, 'carpet begins in the open');
-const lane = sample(entry.draw(163.5, 188.5));
+// Without its neighbour, the south entrance stops at local z=13.75.
+first(false);
+const old = sample(pair.draw(197.75, -225));
+first(true);
+assert.deepEqual(sample(pair.draw(197.75, -225)), old, 'carpet begins in the open');
+const lane = sample(pair.draw(197.75, -227.75));
 assert(lane[2] > lane[1], 'carpet missing inside the lane');
 console.log('BIOME MATERIALS ok: office, bays, column/volume, depth, ceiling, neighbour, shift, join and entry threshold');
 
@@ -119,7 +120,7 @@ console.log('BIOME MATERIALS ok: office, bays, column/volume, depth, ceiling, ne
 // Probe the production lookup, not a reimplementation of the clipping rules.
 {
   const win = { Arch: requireArch() };
-  loadRenderer(ROOT, ['window', 'ImageData', 'performance'], [win, ImageData, performance], null,
+  loadRenderer(ROOT, ['window', 'ImageData', 'performance'], [win, ImageData, performance],
     (src, file) => file.endsWith('/render.js') ? src.replace('for (const link of links)', 'window.parts = S; for (const link of links)') : src);
   const R = win.Level0, S = win.parts;
   R.setSeed(20261109, true);

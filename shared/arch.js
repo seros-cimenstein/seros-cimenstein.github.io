@@ -1,11 +1,6 @@
-/* arch.js — one architectural language for the two buildings: Level 0's deep map (quantum.js,
- * render.js) and the lab (lab/gen.js). Zones, circulation tiers, depth pacing and the site plan
- * are written here once; each generator realises them within its renderer's limits.
- * Pure: no DOM, timers or network. Load it before quantum.js, render.js and lab/gen.js.
- *
- * The site plan works in module-index space: (cx, cz) is a Level 0 chunk or a lab cell. Modules
- * group into clusters (one building each, around a jittered site point); a cluster has one
- * corridor spine row, a core module on it, and wings off it.
+/* arch.js — Level 0's site plan, shared by quantum.js and render.js.
+ * Chunks group into clusters around jittered site points. Each cluster has
+ * one corridor spine, a core on it and wings off it.
  */
 'use strict';
 
@@ -31,55 +26,14 @@
     };
   }
 
-  /* ---------- zones ---------- */
-  // Order matters: hashes index this list.
-  const ZONES = ['common', 'white', 'clinical', 'domestic', 'hotel', 'pool', 'service', 'dark'];
-  // from: unlock depth. light: { mood, pitch (lamp grid, m), dead (per-lamp dead %) }.
-  // deadAdd/dimAdd: added to the pace thresholds for room light conditions. airy: wide openings
-  // between same-building modules. finish: lab surface families, lamp = lab TINTS index, hue = lab
-  // HUES index. wings: weights over suite | cellular | open | maze. datum: split-level offsets (m)
-  // a wing may take. bay: cellular bay width (m), 0 = the default.
-  const zone = (from, mood, pitch, dead, deadAdd, dimAdd, airy, finish, wings, datum, bay) =>
-    ({ from, light: { mood, pitch, dead }, deadAdd, dimAdd, airy, finish, wings, datum, bay });
-  const fin = (wall, wallAlt, floor, corridorFloor, ceiling, lamp, hue, wainscot = null) =>
-    ({ wall, wallAlt, floor, corridorFloor, ceiling, lamp, hue, wainscot });
-  const BOTH = [0.54, -0.54];
-  const ZONE = {
-    common: zone(3, 1.0, 3, 4, 0, 0, true, fin('stripe', 'paint', 'carpet', 'carpet', 'acoustic', 0, 0), [5, 2, 2, 0], BOTH, 0),
-    white: zone(3, 1.0, 3, 2, 0, 0, true, fin('paint', 'panel', 'terrazzo', 'lino', 'plaster', 1, 8), [3, 3, 3, 0], BOTH, 0),
-    clinical: zone(4, 0.96, 3, 6, 0, 0, false, fin('paint', 'tile', 'lino', 'lino', 'acoustic', 2, 3, 'tile'), [2, 6, 1, 0], BOTH, 3.3),
-    domestic: zone(4, 0.92, 4, 10, 0, 8, false, fin('floral', 'damask', 'carpetPat', 'parquet', 'plaster', 1, 2), [5, 3, 1, 0], [0.54], 0),
-    hotel: zone(4, 0.84, 4, 12, 0, 8, false, fin('damask', 'pinstripe', 'carpetPat', 'carpetPat', 'plaster', 4, 1), [1, 7, 1, 0], [0.54], 3.9),
-    pool: zone(6, 0.98, 4, 4, 0, 0, true, fin('tile', 'tile', 'tile', 'tile', 'plaster', 2, 7), [1, 1, 6, 0], [-0.9], 0),
-    service: zone(3, 0.78, 4, 22, 10, 0, false, fin('block', 'brick', 'concrete', 'concrete', 'concrete', 3, 9), [3, 2, 1, 3], BOTH, 0),
-    dark: zone(4, 0.25, 4, 100, 0, 0, true, fin('paint', 'block', 'carpet', 'concrete', 'acoustic', 0, 1), [3, 1, 2, 3], [-0.9], 0),
-  };
-
-  /* ---------- circulation tiers: spine, finger, room, party wall, building boundary ---------- */
-  const CIRCULATION = {
-    spine: { width: [2.4, 3.0], maxH: 2.5, lamps: 'row' },
-    finger: { width: [1.8, 2.2], maxH: 2.5, lamps: 'row' },
-    room: { extra: 0.2 },
-    party: { doors: 1, airyWide: 0.5 },
-    boundary: { doors: 1 },
-  };
-
-  /* ---------- pacing: one band table keyed by depth ---------- */
-  // rate: share of modules with odd furniture; tier: the furniture pool; dead/dim: room light
-  // thresholds (% of rooms); soft: per-room soft anomaly chance; classes: anomaly classes allowed.
-  const PACE = [
-    { depths: [3, 3], rate: 0.16, tier: 'entry', dead: 6, dim: 18, soft: 0.12, classes: [] },
-    { depths: [4, 5], rate: 0.26, tier: 'mid', dead: 14, dim: 32, soft: 0, classes: ['section'] },
-    { depths: [6, 6], rate: 0.38, tier: 'deep', dead: 24, dim: 44, soft: 0, classes: ['bay'] },
-    { depths: [7, Infinity], rate: 0.38, tier: 'last', dead: 24, dim: 44, soft: 0, classes: ['bay', 'surreal'] },
-  ];
-  const pace = (depth) => PACE[depth <= 3 ? 0 : depth <= 5 ? 1 : depth === 6 ? 2 : 3];
-  // Chance that a module carries one structural anomaly; recall (Level 0) or epoch (lab) adds.
-  const structuralChance = (depth, recall) => depth < 4 ? 0 : Math.min(0.5, (depth - 3) * 0.1 + recall * 0.05);
+  // Lamp grid pitch (m), individual failures (%) and room lighting thresholds (%).
+  const ZONE = { common: { light: { mood: 1, pitch: 3, dead: 4 } } };
+  const PACE = [{ dead: 6, dim: 18 }, { dead: 14, dim: 32 }, { dead: 24, dim: 44 }];
+  const pace = (depth) => PACE[depth <= 3 ? 0 : depth <= 5 ? 1 : 2];
 
   /* ---------- the site plan, in module-index space ---------- */
   // Normalise Level 0's storey-packed cx back to physical module x so stacked storeys share one
-  // building footprint, bay grid and structural column lattice; lab cells (|cx| < 2048) stay exact.
+  // building footprint, bay grid and structural column lattice.
   const STOREY_SPAN = 4096, STOREY_H = 3.5;
   const storeyOf = (cx) => Math.round(cx / STOREY_SPAN);
   const physCx = (cx) => cx - storeyOf(cx) * STOREY_SPAN;
@@ -106,70 +60,16 @@
   }
   function onSpine(cx, cz, spine) { return (spine.alongX ? cz : physCx(cx)) === spine.row; }
 
-  // A cluster builds as one building: its spine row is corridor, its core a hall, and its wings
-  // share one room grammar (one wing in five takes the cluster hall). Fingers branch off the
-  // spine through the wings.
+  // A cluster builds as one building: a corridor spine, a core hall and wings.
   function macroOf(cx, cz, seed, cluster) {
     const pcx = physCx(cx);
     const spine = spineOf(cluster, seed), on = onSpine(pcx, cz, spine);
     const core = on && Math.floor(cluster.sx) === pcx && Math.floor(cluster.sz) === cz;
-    return { role: core ? 'core' : on ? 'spine' : 'wing', spine, finger: fingerOf(cluster, seed) };
+    return { role: core ? 'core' : on ? 'spine' : 'wing', spine };
   }
 
-  function sectionOf(h, area, depth) {
-    const p = (h >>> 4) & 31, t = (h & 15) / 15;
-    const profile = (kind, lo, hi) => ({ kind, baseCeil: lo + (hi - lo) * t });
-    const tall = () => profile('tall', 4.2, 4.8);
-    switch (area) {
-      case 'pool': return p < 16 ? tall() : profile('split', 3.4, 3.8);
-      case 'white': return p < 13 ? profile('tall', 4.2, 5) :
-        p < 24 ? profile('normal', 2.7, 2.9) : profile('split', 3.2, 3.6);
-      case 'dark': return p < 11 ? profile('tall', 3.8, 4.6) :
-        p < 26 ? profile('normal', 2.6, 3) : profile('low', 2.1, 2.2);
-      case 'service': return p < 10 ? profile('low', 2.1, 2.25) :
-        p < 23 ? profile('normal', 2.6, 3.1) : profile('tall', 4, 4.6);
-      default: return p < 16 || p >= 28 && depth < 4 ? profile('normal', 2.6, 2.8) :
-        p < 23 ? tall() : p < 28 ? profile('split', 3.2, 3.7) : profile('low', 2.08, 2.22);
-    }
-  }
-
-  // A finger: the corridor branch that runs through a cluster's wings, perpendicular to the
-  // spine, at a fixed lane (module-local units, like spine.lane).
-  function fingerOf(cluster, seed) {
-    const s = hash(cluster.gx, cluster.gz, 0xf19e, seed);
-    return { lane: 5 + (s % 5), width: 2 };
-  }
   // One building in four (from depth 4) is quiet: calmer light, no inherited anomalies.
   const quietOf = (cluster, depth, seed) => depth >= 4 && hash(cluster.gx, cluster.gz, 0x9a1e, seed) / 4294967296 < 0.25;
-  // One building in five (from depth 5) is a set piece: its core takes the court, its spine a stretch.
-  const setPieceOf = (cluster, depth, seed) => depth >= 5 && hash(cluster.gx, cluster.gz, 0x5e7, seed) % 5 === 0;
-
-  /* ---------- themes: neighbourhoods of clusters that share a programme ---------- */
-  // weight: share of neighbourhoods; zones: weights over the zones a theme's buildings take.
-  const THEMES = {
-    office: { weight: 35, zones: { common: 6, white: 3, clinical: 1, service: 1 } },
-    institution: { weight: 20, zones: { clinical: 5, white: 3, common: 2, service: 1 } },
-    residence: { weight: 20, zones: { domestic: 5, hotel: 4, common: 1, service: 1 } },
-    wet: { weight: 10, zones: { pool: 5, white: 3, service: 2, clinical: 1 } },
-    back: { weight: 15, zones: { service: 5, dark: 3, common: 2 } },
-  };
-  const THEME_NAMES = Object.keys(THEMES);
-  const THEME_TOTAL = THEME_NAMES.reduce((t, k) => t + THEMES[k].weight, 0);
-  // A neighbourhood is 3 x 3 cluster grid cells.
-  function themeOf(cluster, seed) {
-    let pick = THEME_TOTAL * (hash(Math.floor(cluster.gx / 3), Math.floor(cluster.gz / 3), 0x7e3, seed) / 4294967296);
-    for (const name of THEME_NAMES) if ((pick -= THEMES[name].weight) < 0) return name;
-    return THEME_NAMES[THEME_NAMES.length - 1];
-  }
-  // The zone a building takes: its theme's weights over the zones unlocked at this depth.
-  function zoneOf(cluster, depth, seed) {
-    const weights = THEMES[themeOf(cluster, seed)].zones;
-    const open = Object.keys(weights).filter((z) => ZONE[z].from <= depth);
-    if (!open.length) return 'common';
-    let pick = open.reduce((t, z) => t + weights[z], 0) * (cluster.h / 4294967296);
-    for (const z of open) if ((pick -= weights[z]) < 0) return z;
-    return open[open.length - 1];
-  }
 
   /* ---------- Level 0: 16 m chunks around the tour core, and the deep seam contract ---------- */
   const CS = 16;
@@ -190,13 +90,20 @@
     return s ? Math.max(3, coreDepth(cx - s * STOREY_SPAN, cz)) : coreDepth(cx, cz);
   }
 
-  // Bays: a building's room grid, world-aligned per building (one pitch for the whole cluster,
-  // whatever its zone at each depth) so a partition on one side of a seam continues on the other.
-  // Wings take their bays along the finger, the spine row along the spine; the other axis gives
-  // the lines a wing's suites split on and a spine room's walls run on into the wing.
+  // A building's grid has one pitch across seams and storeys. Each 3 x 3
+  // neighbourhood sets the share of clusters with narrower 3.3 or 3.9 m bays.
   function bayOf(cluster, seed) {
     const s = hash(cluster.gx, cluster.gz, 0xba7, seed);
-    const pitch = ZONE[zoneOf(cluster, Infinity, seed)].bay || 4.2 + 0.6 * (s % 4);
+    const area = 100 * hash(Math.floor(cluster.gx / 3), Math.floor(cluster.gz / 3), 0x7e3, seed) / 4294967296;
+    const slot = 11 * cluster.h / 4294967296;
+    let pitch = 4.2 + 0.6 * (s % 4);
+    if (area < 35) {
+      if (slot >= 9 && slot < 10) pitch = 3.3;
+    } else if (area < 55) {
+      if (slot < 5) pitch = 3.3;
+    } else if (area < 75) {
+      if (slot >= 5 && slot < 9) pitch = 3.9;
+    } else if (area < 85 && slot >= 10) pitch = 3.3;
     return { pitch, offset: pitch * ((s >>> 8) % 1000) / 1000 };
   }
   // The bay lines of module index i along a bay axis, in module-local metres, on the quarter-metre
@@ -213,7 +120,7 @@
     return lines;
   }
   // The deep seam contract: 1 = open, 0 = wall, identical from both modules. A building (one
-  // cluster, across a zone change too) is one open floor: a seam inside it stands nothing, so the
+  // cluster) is one open floor: a seam inside it stands nothing, so the
   // 16 m module grid never reads as a lattice of rooms. Between buildings, bearing boundary walls
   // align vertically across stacked storeys by hashing physical (pcx, cz).
   function deepEdgeOpenings(cx, cz, side, seed, m) {
@@ -234,8 +141,8 @@
       m.fill(1, at, at + w);
     }
     for (const [x, z, c, s] of [[cx, cz, a, spineA], [bx, bz, b, spineB]]) {
-      if (across(s) ? onSpine(x, z, s) : macroOf(x, z, seed, c).role === 'wing') {
-        const lo = across(s) ? s.lane : fingerOf(c, seed).lane;
+      if (across(s) === onSpine(x, z, s)) {
+        const lo = across(s) ? s.lane : 5 + hash(c.gx, c.gz, 0xf19e, seed) % 5;
         m.fill(1, lo, lo + (across(s) ? s.width : 2));
       }
     }
@@ -1391,9 +1298,7 @@
 
   return {
     hash, rng,
-    ZONES, ZONE, CIRCULATION, PACE, pace, structuralChance,
-    clusterOf, spineOf, onSpine, macroOf, sectionOf,
-    fingerOf, quietOf, setPieceOf, THEMES, themeOf, zoneOf,
+    ZONE, pace, clusterOf, spineOf, macroOf, quietOf,
     level0: {
       CS, depthAt, deepEdgeOpenings, bayOf, bayLines, structuralColumns,
       STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM,

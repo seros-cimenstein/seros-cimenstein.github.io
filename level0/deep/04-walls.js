@@ -188,11 +188,10 @@
         if (seam.S[i]) doorCells.add(NC - CS + i);
       }
       const rooms = extractRooms(mesh.segN, doorCells);
-      const attempted = candidate && r.sys.generatorRevision >= 5;
-      const rejection = attempted ? guardCut ? 'body guard' : !biome ? 'placement' :
+      const rejection = candidate ? guardCut ? 'body guard' : !biome ? 'placement' :
         walk.repairs ? 'repair' : walk.pockets ? 'pocket' : validateWing(mesh, biome, walk, seam, R) : null;
       planLights({ lamp, segN: mesh.segN, ceil, fl, open, turn, r, finish, tier: recallTier, rooms, amp,
-        wing: attempted && !rejection ? biome : null });
+        wing: candidate && !rejection ? biome : null });
       // A connector fixes its own lamps, the same in both storeys and every layout; a two-cell
       // fixture of the layout's that it cuts in half goes as a whole.
       const step = turn ? CS : 1;

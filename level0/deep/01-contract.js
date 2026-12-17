@@ -1,7 +1,7 @@
 /* level0/deep/01-contract.js — the deep level, layer 1: the contract.
  * Owns the shared constants (VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG,
  * MODE_MAX, DEFAULTS), unit hashing, the chunk-edge contract (edgeOpenings), the Dirichlet-box
- * modes (basisFor), the grammar tables and grammarOf, the recall order and snap.
+ * modes (basisFor), grammarOf, territoryOf, the recall order and snap.
  * Needs: Arch (hash, rng, level0.deepEdgeOpenings).
  * Installed by quantum.js (the entry) in a fixed order; see parts.json.
  */
@@ -23,7 +23,7 @@
       seed: 20261109,
       K: 6,
       depth: 3,
-      biomes: true,         // v3 snapshots retain the original open-floor generator
+      biomes: true,
       omega0: 0.08,        // rad/s at E = 1: the slowest oscillation is ~40-75 s
       coupling: 1.2,       // off-diagonal H, as a fraction of omega0 (times temperature)
       // Heat dial, dimensionless, T = 1 is the old (cold) model exactly:
@@ -117,7 +117,6 @@
       return out.slice(0, K);
     }
 
-    const GRAMMARS = ['open-floor', 'pillar-nave', 'nested-chambers', 'baffle-pinch', 'twin-lanes', 'column-thicket'];
     // Six eigenlayouts, two per tier: a plain copy, one whose walls moved, one whose lights moved.
     const RECALL_TIERS = ['clear', 'clear', 'shifted-plan', 'shifted-plan', 'shifted-light', 'shifted-light'];
     const SIDES = ['W', 'E', 'N', 'S'];
@@ -202,26 +201,6 @@
       return { id: id + ':' + family, family, strength: t*t*(3-2*t), core: t >= .7, axis };
     }
 
-    // A pocket grows from one side of the building spine, not one roll per room.
-    // The jittered cluster clips its edge. Physical coordinates keep the same
-    // pocket on every floor; local relief still takes precedence over it.
-    function biomeOf(cx, cz, seed, cluster, macro, skeleton) {
-      if (macro.role !== 'wing' || skeleton !== 'open-floor') return null;
-      const pcx = S.Arch.level0.physCx(cx);
-      if (S.Arch.level0.depthAt(pcx, cz) < 3) return null;
-      const site = rng(hash(cluster.gx, cluster.gz, 0xb107, seed));
-      if (site() >= 0.48) return null;
-      const family = site() < 0.7 ? 'cleared-office' : 'offset-bays';
-      const dx = pcx + 0.5 - cluster.sx, dz = cz + 0.5 - cluster.sz;
-      const along = macro.spine.alongX ? dx : dz, across = macro.spine.alongX ? dz : dx;
-      const u = (along + site() - 0.5) / (1.6 + 1.6 * site());
-      const v = (across + (site() < 0.5 ? -1 : 1)) / (1.5 + 1.7 * site());
-      const edge = 1 - Math.hypot(u, v) + 0.3 * (unit(hash(pcx, cz, 0xb108, seed)) - 0.5);
-      if (edge <= 0) return null;
-      const t = Math.min(1, edge * 1.5);
-      return { family, strength: t * t * (3 - 2 * t) };
-    }
-
     function recallOrder(cx, cz, seed) {
       const perm = RECALL_TIERS.slice(), rand = rng(hash(cx, cz, 0x6a01, seed));
       for (let i = perm.length - 1; i > 0; i--) {
@@ -232,7 +211,7 @@
     }
 
     Object.assign(S, { VERSION, CS, NC, CEIL, WALL_T, SEAM_T, FACE_SLOTS, DEG, DEFAULTS, unit,
-      edgeOpenings, SIN, basisFor, GRAMMARS, SIDES, NB_CHUNK, snap, grammarOf, biomeOf, territoryOf,
+      edgeOpenings, SIN, basisFor, SIDES, NB_CHUNK, snap, grammarOf, territoryOf,
       recallOrder });
     return function link() {};
   }

@@ -27,7 +27,7 @@
  * compares every depth ≤ 1 chunk's solid, lamp and vari against tools/level0/golden/v18-protected.json
  * and every depth 2 chunk against that file's guard group, and requires a ceiling height field
  * of 2.6 m and no dark cells in both (the ring's 3 x 3 bakes read the guard band).
- * `deep` (v20-deep.json; pass --golden tools/level0/golden/v19-deep.json for the old grammar):
+ * `deep` (v20-deep.json):
  * the 8 deep poses at both still sizes,
  * each with its own seed, the geometry hash of the 11×11 chunks around its chunk and the light
  * maps of the chunks baked at it, plus a per-pixel image pitched −30°. Poses are copied from
@@ -177,10 +177,8 @@ function loadRenderer(dir) {
     constructor(it) { super(it); maps.push(this); }
     set(k, v) { lastSet = v; return super.set(k, v); }
   }
-  const window = {};
-  const arch = requireArch(dir);   // a historical renderer predates Arch
-  if (arch) window.Arch = arch;
-  compileRenderer(dir, ['window', 'ImageData', 'performance', 'Map'], [window, ImageData, performance, TrackedMap], undefined, (src, part) => {
+  const window = { Arch: requireArch(dir) };
+  compileRenderer(dir, ['window', 'ImageData', 'performance', 'Map'], [window, ImageData, performance, TrackedMap], (src, part) => {
     file ??= part;
     digest.update(src);
     return src;

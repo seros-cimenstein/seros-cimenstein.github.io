@@ -11,13 +11,6 @@
     const STORE_CAP = 256;  // multi-storey 5x5 stack (up to 5 storeys = 125) + prewarm ring + core
     let useClock = 0;
     const key = (cx, cz) => cx + ',' + cz;
-    /* ---------- Walkability over a height field ---------- */
-    // A cell is walkable when its non-solid, non-segment floor has 1.7 m of headroom at its
-    // LOWEST corner (a sloped ceiling may pinch a doorway even when its centre is high), and
-    // two neighbouring cells are connected when the floor height at their shared edge differs
-    // by at most 0.35 m (a step) or 0.6 m/m (a ramp, 31 degrees). Continuous planes are
-    // evaluated at the edge midpoint, so a ramp reads as a ramp, not as a chain of steps.
-    const BODY_H = 1.7, WALK_RISE = 0.35, WALK_GRADE = 0.6;
     function chunk(cx, cz) {
       const k = key(cx, cz);
       let ch = store.get(k);

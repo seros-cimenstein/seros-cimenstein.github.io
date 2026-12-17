@@ -15,8 +15,8 @@
     state.observedNow = new Set();
     const deferredBakes = new Set();
     const pendingPlanChunks = new Set();   // plans that changed but are not yet copied into the window
-    // Heat dial: ?temp= overrides the model default for bench runs and tests (read-only in the
-    // survey). Clamped to [0.5, 8]; an absent or bad value keeps the default.
+    // Heat dial: ?temp= overrides the model default for bench runs and tests.
+    // Clamped to [0.5, 8]; an absent or bad value keeps the default.
     function temperatureOpt() {
       try {
         const raw = new URLSearchParams(window.location.search).get('temp');
@@ -27,11 +27,7 @@
     }
     const TEMPERATURE = temperatureOpt();
     function applyWorldSettings() {
-      if (state.Q) {
-        state.Q.keep = !!state.plain;
-        state.Q.age = !!state.age && !state.plain;
-      }
-      if (state.plain || !state.echoes) S.clearEncounters?.('disabled');
+      if (state.Q) state.Q.keep = !!state.plain;
     }
     S.applyWorldSettings = applyWorldSettings;
     function wireQuantum() {
@@ -41,7 +37,6 @@
       state.restoring = false;
       clearTimeout(saveTimer);
       queued = null;
-      S.clearEncounters?.('seed');
       const opts = {
         seed: L.seed(),
         edgeOf: (cx, cz, side) => L.edgeFor(cx, cz, side),
@@ -69,7 +64,7 @@
       return dbPromise;
     }
     function signature() {
-      return JSON.stringify([!!state.plain,!!state.age,state.Q.opts.temperature,state.Q.opts.K]);
+      return JSON.stringify([!!state.plain,state.Q.opts.temperature,state.Q.opts.K]);
     }
     function report(message) {
       state.checkpoint = message;
@@ -122,7 +117,7 @@
       if (typeof data !== 'string' || new TextEncoder().encode(data).length > MAX_SAVE) throw Error();
       const value = JSON.parse(data), {snapshot:q,pose:p,anchor} = value;
       if (value.format!==1 || value.seed!==seed || q.seed!==seed || value.settings!==signature() ||
-          q.v!==5 || q.generatorRevision!==value.generatorRevision || ![3,4,5].includes(q.generatorRevision) ||
+          q.generatorRevision!==value.generatorRevision ||
           q.K!==state.Q.opts.K || !Number.isFinite(anchor) || anchor<0 ||
           ![p.x,p.z,p.y,p.yaw,p.pitch,p.storey].every(Number.isFinite) || !Number.isInteger(p.storey) ||
           Math.abs(p.pitch)>60 || Math.abs(p.x)>1e6 || Math.abs(p.z)>1e6 || Math.abs(p.y)>1e5) throw Error();
@@ -137,8 +132,7 @@
         if (r.rhoRe && (![r.rhoRe,r.rhoIm].every(a=>Array.isArray(a) && a.every(Number.isFinite)))) throw Error();
       };
       for (const [id,r] of [...Object.entries(q.regions),...q.notes]) {
-        if (!/^-?\d+,-?\d+$/.test(id) || !Number.isInteger(r.lastK) || r.lastK < -1 || r.lastK>=q.K ||
-            ![0,1,2,3].includes(r.historyStage ?? 0) || ![0,1,2,3].includes(r.historyRevision ?? 0)) throw Error();
+        if (!/^-?\d+,-?\d+$/.test(id) || !Number.isInteger(r.lastK) || r.lastK < -1 || r.lastK>=q.K) throw Error();
         rebase(r);
       }
       for (const r of [...q.pairs,...q.pairNotes.map(entry=>entry[1])]) rebase(r);
@@ -146,21 +140,12 @@
         [p.x,p.z].every(n=>n===undefined || Number.isFinite(n)));
       for (const r of [...Object.values(q.regions),...q.notes.map(entry=>entry[1])]) {
         if (!validCell(r.bodyCell) || !validCell(r.replayCell) ||
-            !Number.isInteger(r.recallLoss) || r.recallLoss<0 || r.recallLoss>4 ||
-            (r.historyMode!=null && (!Number.isInteger(r.historyMode) || r.historyMode<0 || r.historyMode>=q.K))) throw Error();
+            !Number.isInteger(r.recallLoss) || r.recallLoss<0 || r.recallLoss>4) throw Error();
       }
       for (const r of Object.values(q.regions)) {
         if (r.rhoRe?.length!==q.K*q.K || r.rhoIm?.length!==q.K*q.K || r.measured!==(r.lastK>=0)) throw Error();
       }
       const restored = window.Quantum.restore(q);
-      for (const key of [q.history?.current,...(q.history?.pending||[]),...(q.history?.departed||[])]) {
-        if (key!=null && !restored.history.has(key)) throw Error();
-      }
-      for (const g of restored.history.values()) {
-        if (!Array.isArray(g.ids) || !g.ids.length || g.ids.length>4 || ![0,1,2,3].includes(g.revision) ||
-            !Number.isSafeInteger(g.visit) || g.visit<0 ||
-            JSON.stringify(g.stages)!==JSON.stringify(restored.historyOf(g.key))) throw Error();
-      }
       state.Q = restored;
       applyWorldSettings();
       L.setPlanSource((cx,cz)=>restored.layout(`${cx},${cz}`));
@@ -204,7 +189,6 @@
       const builds0 = state.Q.planBuilds();
       const res = state.Q.view({
         x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch,
-        visit: !!state.roam && !state.noclip && !state.roam.intro && !state.roam.air,
         // The frustum grows by the lens shift both ways, so it contains the off-centre lens.
         roll: cam.roll, w: state.view.w, h: state.view.h + 2 * Math.abs(shot.lens), f: state.view.f,
       }, performance.now());
@@ -232,15 +216,11 @@
         // re-bake a chunk that is visible in this frame: that would shift a visible surface.
         for (let dz = -1; dz <= 1; dz++) {
           for (let dx = -1; dx <= 1; dx++) {
-            const reach = c.history ? 2 : 0;
-            for (let ds=-reach; ds<=reach; ds++) {
-              const x = cx+dx+ds*window.Arch.level0.STOREY_SPAN;
-              const nid = x+','+(cz+dz);
-              if (bakes.has(nid)) continue;
-              bakes.add(nid);
-              if (state.observedNow.has(nid)) deferredBakes.add(nid);
-              else L.invalidateBake(x,cz+dz);
-            }
+            const nid = (cx + dx) + ',' + (cz + dz);
+            if (bakes.has(nid)) continue;
+            bakes.add(nid);
+            if (state.observedNow.has(nid)) deferredBakes.add(nid);
+            else L.invalidateBake(cx + dx, cz + dz);
           }
         }
       }

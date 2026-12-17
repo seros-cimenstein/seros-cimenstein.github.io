@@ -4,7 +4,7 @@
 // Copies completed bakes into the window.
 (function (root) {
   function install(S) {
-    const { CEIL, CS, SEG_STRIDE, LR, CL, STACK_N, CENTER_LI, wLayers, store, key, chunk, windowState, inWindow, copyLight,
+    const { CEIL, CS, SEG_STRIDE, LR, CL, CENTER_LI, wLayers, store, key, chunk, windowState, inWindow, copyLight,
       DIM_LAMP, DEEP_DIM_LAMP, boundedTime } = S;
     const { STOREY_SPAN, STOREY_H, OPEN_UP, OPEN_DN, storeyOf, physCx, storeyFromY } = S.Arch.level0;
 
@@ -346,7 +346,7 @@
             if (q?.patches?.some(([a,b,c,d]) => u >= a && u < c && v >= b && v < d)) {
               const finish = q.biome === 'cleared-office' ? 1 : q.biome === 'offset-bays' ? 2 : 3;
               const sum = ({mean}) => mean[0] + mean[1] + mean[2];
-              bounce *= sum(S.WING_CARPET[finish + 3*q.historyStage]) / sum(S.CARPET);
+              bounce *= sum(S.WING_CARPET[finish]) / sum(S.CARPET);
             }
             lamps.push(x, z, y + fl + 0.015, w * bounce * trofferFalloff(0, h));
           }
