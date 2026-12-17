@@ -31,8 +31,6 @@
         vari: new Uint8Array(WW * WW),
         tint: new Uint8Array(WW * WW),
         finish: new Uint8Array(WW * WW),
-        carpet: new Array(WC * WC).fill(null),
-        cut: new Float32Array(WC * WC * 4),
         // v5 fitted finish transport: original immutable local patches, their boundary
         // thresholds, the copied seam opening bits, and the derived seam clips.
         patchN: new Uint8Array(WC * WC),
@@ -55,11 +53,6 @@
         mood: new Float32Array(WW * WW).fill(1),
         prop: new Array(WW * WW).fill(null),
         light: new Float32Array(WL * WL),
-        crumb: new Int16Array(WW * WW).fill(-1),
-        crumbU: new Float32Array(WW * WW),
-        crumbV: new Float32Array(WW * WW),
-        crumbA: new Float32Array(WW * WW),
-        crumbB: new Float32Array(WW * WW),
         floor: new Float32Array(WL * WL),
       };
     }
@@ -109,15 +102,13 @@
     function clearChunkInLayer(cxOff, czOff, L) {
       const bx = cxOff * CS, bz = czOff * CS;
       const ci = czOff * WC + cxOff;
-      L.carpet[ci] = null;
       L.patchN[ci] = 0;
       L.fitted[ci] = 0;
       L.thr[ci] = null;
       L.seamBits[ci] = null;
       L.clip[ci] = null;
-      const po = ci * PATCH_STRIDE, co = ci * 4;
+      const po = ci * PATCH_STRIDE;
       L.patch.fill(0, po, po + PATCH_STRIDE);
-      L.cut[co] = 0; L.cut[co + 1] = 0; L.cut[co + 2] = 0; L.cut[co + 3] = 0;
       for (let z = 0; z < CS; z++) {
         const o = (bz + z) * WW + bx;
         L.solid.fill(0, o, o + CS);
@@ -155,12 +146,8 @@
       for (let i = 0; i < CS * CS; i++) if (ch.flGx[i] || ch.flGz[i] || ch.ceGx[i] || ch.ceGz[i]) { anyGrad = true; break; }
       const bx = (physCx(ch.cx) - windowState.wcx + 2) * CS, bz = (ch.cz - windowState.wcz + 2) * CS;
       const family = ch.quantum?.biome;
-      const base = family === 'cleared-office' ? 1 : family === 'offset-bays' ? 2 : family === 'approach-hall' ? 3 : 0;
-      const finish = base ? base + 3 * ch.quantum.historyStage : 0;
+      const finish = family === 'cleared-office' ? 1 : family === 'offset-bays' ? 2 : family === 'approach-hall' ? 3 : 0;
       const ci = (bz / CS) * WC + bx / CS;
-      L.carpet[ci] = ch.quantum?.carpet || null;
-      const co = ci * 4;
-      L.cut[co] = 0; L.cut[co + 1] = 0; L.cut[co + 2] = 0; L.cut[co + 3] = 0;
       const srcPatches = ch.quantum?.patches;
       const fitted = Array.isArray(srcPatches) ? 1 : 0;
       L.fitted[ci] = fitted;
@@ -263,7 +250,6 @@
       ];
       for (const a of grids) shiftBlock(a, WW, dx, dz, 1);
       const cdx = dx / CS, cdz = dz / CS;
-      shiftBlock(L.carpet, WC, cdx, cdz, 1);
       shiftBlock(L.patchN, WC, cdx, cdz, 1);
       shiftBlock(L.fitted, WC, cdx, cdz, 1);
       shiftBlock(L.patch, WC, cdx, cdz, PATCH_STRIDE);
@@ -389,23 +375,6 @@
     }
 
     function scanLayerFlags(L) {
-      // Rejoin matching wings on both sides after a shift or a new collapse.
-      // Work from the original cuts: a wing reverting to yellow restores the
-      // neighbouring thresholds as well, without rebuilding either plan.
-      for (let i = 0; i < WC * WC; i++) {
-        const cut = L.carpet[i];
-        const o = i * 4;
-        if (!cut || !L.chunkLoaded[i]) {
-          L.cut[o] = 0; L.cut[o + 1] = 0; L.cut[o + 2] = 0; L.cut[o + 3] = 0;
-          continue;
-        }
-        const x = i % WC * CS, z = (i / WC | 0) * CS, k = z * WW + x;
-        const f = L.finish[k];
-        L.cut[o] = x + (x && L.finish[k - 1] === f ? 0 : cut[0]);
-        L.cut[o + 1] = z + (z && L.finish[k - WW] === f ? 0 : cut[1]);
-        L.cut[o + 2] = x + (x + CS < WW && L.finish[k + CS] === f ? CS : cut[2]);
-        L.cut[o + 3] = z + (z + CS < WW && L.finish[k + CS * WW] === f ? CS : cut[3]);
-      }
       resolveFinishJoints(L);
       let hasSlope = false, hasSeg = false, hasLean = false, hasProp = false, hasOpen = false;
       for (let i = 0; i < WW * WW; i++) {
@@ -643,86 +612,35 @@
       if (!quiet) { pendingCentre = null; focus(cx * CS + 1, cz * CS + 1, s * STOREY_H + 1.6); }
     }
 
-    /* ---------- Breadcrumbs dropped on the carpet ---------- */
-    // Kept by world cell and storey, one little heap a cell, and copied into each layer's crumb
-    // arrays (a heap shape 0..CRUMB_SHAPES-1 or -1 for none, the heap's centre in the cell, and
-    // its turn and size as a scaled cos/sin) only when the crumbs, the window or its storey
-    // change. Every drop rolls a fresh shape, turn, size and offset, so no two trails repeat.
-    // The raycaster draws them into the floor, so walls hide them and the room's light and haze
-    // fall on them.
-    const CRUMB_SHAPES = 512;
-    const CRUMB_EDGE = 0.22;        // a heap's centre stays this far inside its cell's middle
-    const crumbHeaps = new Map();   // 'x,z,s' -> { x, z, s, k, u, v, a, b }
-    let crumbsShown = true, crumbVer = 0, crumbKey = '';
-    const crumbCell = (x, z, s) => Math.floor(x) + ',' + Math.floor(z) + ',' + s;
-    // Returns false when the cell already has a heap.
-    function crumbMark(x, z, y) {
-      const s = storeyFromY(y), key = crumbCell(x, z, s);
-      if (crumbHeaps.has(key)) return false;
-      const ix = Math.floor(x), iz = Math.floor(z);
-      const clampC = (a) => Math.max(-CRUMB_EDGE, Math.min(CRUMB_EDGE, a));
-      const k = Math.floor(Math.random() * CRUMB_SHAPES);
-      // A turn, a size from 0.75x to 1.3x, and up to 18 cm off the walked line.
-      const turn = Math.random() * 2 * Math.PI, inv = 1 / (0.75 + Math.random() * 0.55);
-      const off = Math.random() * 0.18, oa = Math.random() * 2 * Math.PI;
-      crumbHeaps.set(key, { x: ix, z: iz, s, k, u: clampC(x - ix - 0.5 + Math.cos(oa) * off),
-        v: clampC(z - iz - 0.5 + Math.sin(oa) * off), a: Math.cos(turn) * inv, b: Math.sin(turn) * inv });
-      crumbVer++;
-      return true;
-    }
-    function crumbErase(x, z, y) { if (crumbHeaps.delete(crumbCell(x, z, storeyFromY(y)))) crumbVer++; }
-    function crumbClear() { if (crumbHeaps.size) { crumbHeaps.clear(); crumbVer++; } }
-    function showCrumbs(on) { if (crumbsShown !== !!on) { crumbsShown = !!on; crumbVer++; } }
-    function syncCrumbs() {
-      const key = crumbVer + ',' + windowState.wVersion + ',' + windowState.ws + ',' + windowState.wox + ',' + windowState.woz;
-      if (key === crumbKey) return;
-      crumbKey = key;
-      for (const L of wLayers) L.crumb.fill(-1);
-      if (!crumbsShown) return;
-      for (const m of crumbHeaps.values()) {
-        const L = layerForStorey(m.s);
-        const lx = m.x - windowState.wox, lz = m.z - windowState.woz;
-        if (!L || lx < 0 || lz < 0 || lx >= WW || lz >= WW) continue;
-        const c = lz * WW + lx;
-        L.crumb[c] = m.k; L.crumbU[c] = m.u; L.crumbV[c] = m.v; L.crumbA[c] = m.a; L.crumbB[c] = m.b;
-      }
-    }
-
-    // Finish under a window-local point, in window-local metres. Half-open patches and
-    // seam clips; an ordinary (v4/v3) chunk uses the resolved whole-side cut rectangle.
+    // Finish under a window-local point, in window-local metres: half-open patches and
+    // seam clips of a fitted chunk; any other chunk has none.
     function floorFinishAt(L, x, z) {
       if (!L || x < 0 || z < 0 || x >= WW || z >= WW) return 0;
       const ix = Math.floor(x), iz = Math.floor(z);
       const f = L.finish[iz * WW + ix];
       if (!f) return 0;
       const cx = (ix / CS) | 0, cz = (iz / CS) | 0, ci = cz * WC + cx;
-      if (!L.chunkLoaded[ci]) return 0;
-      if (L.fitted[ci]) {
-        const lx = x - cx * CS, lz = z - cz * CS;
-        const P = L.patch, po = ci * PATCH_STRIDE, n = L.patchN[ci];
-        for (let p = 0; p < n; p++) {
-          const o = po + p * 4;
-          if (lx >= P[o] && lx < P[o + 2] && lz >= P[o + 1] && lz < P[o + 3]) return f;
-        }
-        const clips = L.clip ? L.clip[ci] : null;
-        if (clips) {
-          for (let i = 0; i < clips.length; i += 4) {
-            if (lx >= clips[i] && lx < clips[i + 2] && lz >= clips[i + 1] && lz < clips[i + 3]) return f;
-          }
-        }
-        return 0;
+      if (!L.chunkLoaded[ci] || !L.fitted[ci]) return 0;
+      const lx = x - cx * CS, lz = z - cz * CS;
+      const P = L.patch, po = ci * PATCH_STRIDE, n = L.patchN[ci];
+      for (let p = 0; p < n; p++) {
+        const o = po + p * 4;
+        if (lx >= P[o] && lx < P[o + 2] && lz >= P[o + 1] && lz < P[o + 3]) return f;
       }
-      const cut = L.cut, o = ci * 4;
-      if (x < cut[o] || z < cut[o + 1] || x >= cut[o + 2] || z >= cut[o + 3]) return 0;
-      return f;
+      const clips = L.clip ? L.clip[ci] : null;
+      if (clips) {
+        for (let i = 0; i < clips.length; i += 4) {
+          if (lx >= clips[i] && lx < clips[i + 2] && lz >= clips[i + 1] && lz < clips[i + 3]) return f;
+        }
+      }
+      return 0;
     }
 
     Object.assign(S, { WW, WL, STACK_N, CENTER_LI, wLayers, layerForStorey,
       wSolid, wLamp, wVar, wTint, wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen,
       wSegN, wSeg, wSegLean, wBounded, wProp, wMood, wLight, wFloor, windowState, inWindow, copyLight,
       winStats, focus, invalidate, invalidateBake, refreshChunk, refresh, bumpPlanVersion,
-      getPlanVersion, resetWindow, CRUMB_SHAPES, crumbMark, crumbErase, crumbClear, showCrumbs, syncCrumbs,
-      resolveFinishJoints, floorFinishAt });
+      getPlanVersion, resetWindow, resolveFinishJoints, floorFinishAt });
     return function link() { ({ windowFlags, provisional, planBakes } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['04-window'] = install;

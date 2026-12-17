@@ -1,13 +1,12 @@
-/* Free-roam settings in the lab HUD (H): render quality, view distance, look speed and
-   direction, tilt to look, vibration, plain rooms, VHS, animations, breadcrumbs, the map trail, the sketch
-   map, people in the halls, the Sleeper on the map and noclip. Each choice except noclip and tilt is
-   remembered per browser. */
+/* Free-roam settings in the HUD (H): render quality, view distance, look speed and direction,
+   plain rooms, VHS, animations, the map trail, the sketch map, people in the halls, the Sleeper
+   on the map and noclip. Each choice except noclip is remembered per browser. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
     const { root, L, $, canvas, aim } = S;
-    let setRenderQuality, setVhs, setNoclip, syncMotion, setCrumbs, setSketch, clearTrail, scheduleStill, requestFrame;
+    let setRenderQuality, setVhs, setNoclip, syncMotion, setSketch, scheduleStill, requestFrame;
 
     // px multiplies the still's pixel cap, fast is the largest moving frame (a fraction of the
     // still), budget multiplies the moving frame's time budget (more ms is fewer frames).
@@ -34,36 +33,25 @@
     root.classList.toggle('lively', motion === 'on');
     aim.speed = Math.min(2.5, Math.max(0.4, +get('look') || 1));
     aim.invert = get('invert') === 'on';
-    aim.haptics = get('haptics') !== 'off';
     // Plain rooms (on unless turned off): a room once seen keeps its plan (13-system.js keep).
     state.plain = get('plain') !== 'off';
-    state.age = get('age') === 'on';
-    state.echoes = get('echoes') === 'on';
     const showLook = () => { f.lookval.value = aim.speed.toFixed(1) + '×'; };
 
-    // The form shows the live state: VHS and noclip also change by key (V, N), crumbs (B) and
-    // the sketch (P) too.
+    // The form shows the live state: VHS, noclip and the sketch also change by key (V, N, P).
     function syncSettings() {
       f.quality.value = pick.quality;
       f.distance.value = String(pick.distance);
       f.vhs.checked = !!state.vhs;
       f.motion.checked = !S.reducedMotion();
-      f.crumbs.checked = !!S.crumbsOn();
       f.trail.checked = !!S.trailOn();
       f.sketch.checked = !!S.sketchOn();
       f.people.checked = !!S.peopleOn();
       f.sleepermap.checked = !!S.sleeperMapOn();
-      f.wholemap.checked = !!S.wholeMapOn();
       f.noclip.checked = !!state.noclip;
       f.look.value = String(aim.speed);
       showLook();
       f.invert.checked = aim.invert;
-      f.tilt.checked = S.tiltOn();
-      f.haptics.checked = aim.haptics;
       f.plain.checked = !!state.plain;
-      f.age.checked = state.age;
-      f.echoes.checked = state.echoes;
-      f.age.disabled = f.echoes.disabled = state.plain;
     }
 
     function applyView() {
@@ -79,7 +67,6 @@
     f.look.addEventListener('input', () => { aim.speed = +f.look.value; showLook(); });
     form.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.name === 'tilt') { S.setTilt(t.checked); return; }   // async: iOS may ask first
       if (t.name === 'quality' && QUALITY[t.value]) { pick.quality = t.value; put('quality', t.value); applyView(); }
       else if (t.name === 'distance') { pick.distance = +t.value; put('distance', t.value); applyView(); }
       else if (t.name === 'vhs') setVhs(t.checked);
@@ -90,27 +77,20 @@
         root.classList.toggle('lively', want === 'on');
         syncMotion('settings');
         requestFrame();
-      } else if (t.name === 'crumbs') setCrumbs(t.checked);
-      else if (t.name === 'trail') S.setTrail(t.checked);
+      } else if (t.name === 'trail') S.setTrail(t.checked);
       else if (t.name === 'people') S.setPeople(t.checked);
       else if (t.name === 'sleepermap') S.setSleeperMap(t.checked);
       else if (t.name === 'sketch') setSketch(t.checked);
-      else if (t.name === 'wholemap') S.setWholeMap(t.checked);
       else if (t.name === 'noclip') setNoclip(t.checked);
       else if (t.name === 'look') put('look', String(aim.speed));
       else if (t.name === 'invert') { aim.invert = t.checked; put('invert', t.checked ? 'on' : 'off'); }
-      else if (t.name === 'haptics') {
-        aim.haptics = t.checked;
-        put('haptics', t.checked ? 'on' : 'off');
-        S.buzz(15);
-      } else if (['plain','age','echoes'].includes(t.name)) {
-        state[t.name] = t.checked;
-        put(t.name, t.checked ? 'on' : 'off');
+      else if (t.name === 'plain') {
+        state.plain = t.checked;
+        put('plain', t.checked ? 'on' : 'off');
         S.applyWorldSettings();
       }
       syncSettings();
     });
-    f.sweep.addEventListener('click', () => { clearTrail(); canvas.focus({ preventScroll: true }); });
     // Take me to the Sleeper: there and facing him, with the HUD out of the way.
     f.meet.addEventListener('click', () => {
       if (S.meetSleeper()) { $('hud-settings').open = false; S.setRoamHud(false); }
@@ -122,11 +102,8 @@
 
     S.syncSettings = syncSettings;
     return function link() {
-      ({ setRenderQuality, setVhs, setNoclip, syncMotion, setCrumbs, setSketch, clearTrail, scheduleStill, requestFrame } = S);
+      ({ setRenderQuality, setVhs, setNoclip, syncMotion, setSketch, scheduleStill, requestFrame } = S);
       L.setDrawDistance(pick.distance);
-      // Controls the device can't use stay out of the sheet (15-phone.js knows about tilt).
-      f.tilt.closest('label').hidden = !S.canTilt;
-      f.haptics.closest('label').hidden = !(S.coarse && navigator.vibrate);
       S.applyWorldSettings();
       setRenderQuality(QUALITY[pick.quality]);
       syncSettings();

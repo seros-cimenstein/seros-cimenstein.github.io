@@ -428,7 +428,6 @@
       // The storey the eye is in: the one the renderer draws and the sight rays trace, so a
       // look from the top of a stair never inks the floor below (and vice versa).
       const r = state.roam, s = A.storeyFromY(r.ey);
-      if (whole) sheetsInReach(r, s);
       const near = new Map();
       const mark = (x, z) => {
         const pcx = Math.floor(x / CS), cz = Math.floor(z / CS), key = pcx + ':' + cz;
@@ -452,18 +451,8 @@
       }
     }
 
-    // Whole map: every chunk the sheet reaches whose plan is settled.
-    function sheetsInReach(r, s) {
-      const m = SIZE / 2 / scale();
-      for (let cz = Math.floor((r.z - m) / CS); cz <= Math.floor((r.z + m) / CS); cz++) {
-        for (let pcx = Math.floor((r.x - m) / CS); pcx <= Math.floor((r.x + m) / CS); pcx++) {
-          if (settled(s, pcx, cz)) sheetAt(s, pcx, cz);
-        }
-      }
-    }
-
-    // The chunk as inked so far: its plan cut to the cells seen (all of it with Whole map), on
-    // a faint wash of clean paper where you have actually looked.
+    // The chunk as inked so far: its plan cut to the cells seen, on a faint wash of clean
+    // paper where you have actually looked.
     function shownImg(sh) {
       if (!sh.dirty) return sh.shown;
       const n = sh.img.width, u = n / (CS + 2 * PAD), o = PAD * u;
@@ -475,13 +464,11 @@
       if (sh.ghost) { g.globalAlpha = 0.22; g.drawImage(sh.ghost, 0, 0, n, n); }
       g.globalAlpha = 1;
       g.drawImage(sh.img, 0, 0);
-      if (!whole) {
-        // Each seen cell keeps a quarter metre around it, so a wall on its edge is drawn whole.
-        g.beginPath();
-        for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect(o + (k % CS - 0.25) * u, o + (((k / CS) | 0) - 0.25) * u, 1.5 * u, 1.5 * u);
-        g.globalCompositeOperation = 'destination-in';
-        g.fill();
-      }
+      // Each seen cell keeps a quarter metre around it, so a wall on its edge is drawn whole.
+      g.beginPath();
+      for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect(o + (k % CS - 0.25) * u, o + (((k / CS) | 0) - 0.25) * u, 1.5 * u, 1.5 * u);
+      g.globalCompositeOperation = 'destination-in';
+      g.fill();
       // The wash covers the seen cells exactly, so neighbouring sheets never double it.
       g.beginPath();
       for (let k = 0; k < CS * CS; k++) if (sh.mask[k]) g.rect(o + (k % CS) * u, o + ((k / CS) | 0) * u, u, u);
@@ -682,16 +669,6 @@
 
     function resetSketch() { sheets.clear(); lastKey = ''; if (state.roam && on) syncSketch(true); }
 
-    // Whole map (Settings): draw every settled chunk in reach, not only the cells you have seen.
-    let whole = false;
-    try { whole = localStorage.getItem('level0-wholemap') === 'on'; } catch (e) { /* private mode */ }
-    function setWholeMap(want) {
-      whole = !!want;
-      try { localStorage.setItem('level0-wholemap', whole ? 'on' : 'off'); } catch (e) { /* private mode */ }
-      for (const sh of sheets.values()) sh.dirty = true;
-      if (state.roam && on) syncSketch(true);
-    }
-
     // Sleeper on the map (Settings): show where he is. Turning it on also unfolds the map if
     // it was put away, since there is nowhere else to show him.
     function setSleeperMap(want) {
@@ -712,7 +689,7 @@
     }
 
     Object.assign(S, { sketchOn: () => on, setSketch, toggleSketch, syncSketch, showSketch, resetSketch,
-      wholeMapOn: () => whole, setWholeMap, sleeperMapOn: () => track, setSleeperMap });
+      sleeperMapOn: () => track, setSleeperMap });
   }
   (win.WorldParts || (win.WorldParts = {}))['14-sketch'] = install;
 })(window);

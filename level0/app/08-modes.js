@@ -6,7 +6,7 @@
     const {
       root, L, $, wireQuantum, stopPrewarm, spacer, modeBtn, reducedMotion, clamp, layout, measureView, segmentAt,
       stopScroll, computeCamera, shown, activateDecals, clearPanels, currentStop, syncHud, drawFast,
-      drawStill, canRun, pumpBake, scheduleStill, requestFrame, setAuto,
+      drawStill, canRun, pumpBake, scheduleStill, requestFrame,
     } = S;
     let observe, projectPanels, exitRoam, resetTrail;
 
@@ -71,7 +71,6 @@
       root.classList.toggle('still', next === 'still');
       syncModeBtn();
       if (remember) { try { sessionStorage.setItem('level0-mode', next); } catch (e) { /* private mode */ } }
-      if (state.auto) setAuto(false);
       if (next === 'still') {
         spacer.style.height = '0px';
         clearPanels();
@@ -136,7 +135,7 @@
     const seedBtn = $('seed-new');
     function syncSeed() {
       seedOut.textContent = String(L.seed());
-      // A new building: the trail, the crumbs, the sketch and whoever was walking in it belonged to the old one.
+      // A new building: the trail, the sketch and whoever was walking in it belonged to the old one.
       resetTrail();
       S.clearPeople();
     }

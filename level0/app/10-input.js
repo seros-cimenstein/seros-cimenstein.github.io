@@ -4,17 +4,14 @@
   function install(S) {
     const state = S.st;
     const {
-      root, canvas, $, modeBtn, autoBtn, resetBtn, sliders, panels, camGrain, motionQuery, reducedMotion, touchPad,
+      root, canvas, modeBtn, resetBtn, sliders, panels, camGrain, motionQuery, reducedMotion, touchPad,
       clamp, segmentAt, stopScroll, look, roamFx, resizeTarget, pumpBake, scheduleStill, requestFrame, setMode,
-      relayout, syncFlicker, stopFlicker, roamMoving, keyStep, turn, buildGrain, exitRoam, setAuto,
+      relayout, syncFlicker, stopFlicker, roamMoving, keyStep, turn, buildGrain, exitRoam,
       scheduleStillScan,
     } = S;
 
     /* ---------- Input ---------- */
-    function lookInput() {
-      if (state.auto) setAuto(false);
-      requestFrame();
-    }
+    const lookInput = requestFrame;
 
     window.addEventListener('scroll', () => {
       if (state.mode === 'still') {
@@ -22,7 +19,6 @@
         return;
       }
       if (state.mode !== 'world') return;
-      if (state.auto) setAuto(false);
       // Scrolling during free roam means "take me back to the tour". With the touch pad up no
       // finger can scroll (it covers the screen, touch-action: none), so a scroll then is the
       // browser's toolbar or a relayout, not the player: stay in roam.
@@ -34,7 +30,6 @@
       sliders[k].addEventListener('input', () => { look[k] = +sliders[k].value; lookInput(); });
     }
     resetBtn.addEventListener('click', () => { look.yaw = look.pitch = look.roll = 0; lookInput(); });
-    autoBtn.addEventListener('click', () => setAuto(!state.auto));
     modeBtn.addEventListener('click', () => setMode(state.mode === 'world' ? 'still' : 'world', true));
 
     // Drag the room to look around. Vertical touch swipes keep scrolling (walking).
@@ -120,7 +115,6 @@
     document.addEventListener('visibilitychange', () => {
       state.visible = !document.hidden;
       if (!state.visible) {
-        S.clearEncounters('hide');
         if (state.raf) cancelAnimationFrame(state.raf);
         state.raf = 0;
         state.stillJob++;
@@ -147,11 +141,7 @@
     }
     // e: the media query's change event, or 'settings' when the HUD's Animations setting
     // changed (that one never switches modes: the visitor is roaming and chose it there).
-    const note = $('motion-note');
     function syncMotion(e) {
-      autoBtn.disabled = reducedMotion();
-      if (note) note.hidden = !reducedMotion();
-      if (reducedMotion() && state.auto) setAuto(false);
       // Reduced motion drops the moving grain and the visual flicker; the hum keeps its stutter.
       if (e && state.roam) {
         syncFlicker(state.lastField, true);

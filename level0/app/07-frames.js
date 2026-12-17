@@ -4,7 +4,7 @@
   function install(S) {
     const state = S.st;
     const {
-      root, L, canvas, ctx, status, perfOut, autoBtn, reducedMotion, saveData, coarse, clamp, wrap, look, cam,
+      root, L, canvas, ctx, status, perfOut, reducedMotion, saveData, coarse, clamp, cam,
       shot, roamFx, shotCss, computeCamera, setText, syncHud,
     } = S;
     let projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam, stepPeople, peopleBusy;
@@ -134,7 +134,6 @@
     state.stillJob = 0;
     let slowFrames = 0;
     let drawn = -1;         // the stillJob of the last still that was finished
-    state.auto = false;
 
     function resizeTarget() {
       const w0 = canvas.clientWidth, h0 = canvas.clientHeight;
@@ -322,7 +321,7 @@
 
     function scheduleStill(delay) {
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => { idleTimer = 0; if (canRun() && !state.auto) drawStill(); }, delay);
+      idleTimer = setTimeout(() => { idleTimer = 0; if (canRun()) drawStill(); }, delay);
     }
 
     function requestFrame() {
@@ -335,18 +334,10 @@
       if (!state.raf) state.raf = requestAnimationFrame(loop);
     }
 
-    function setAuto(on) {
-      state.auto = on && !reducedMotion();
-      autoBtn.setAttribute('aria-pressed', String(state.auto));
-      autoBtn.textContent = state.auto ? 'Pause' : 'Auto-rotate';
-      lastTick = 0;
-      if (state.auto) requestFrame(); else scheduleStill(60);
-    }
-
-    // Continuous frames only while something is animating on purpose: auto-rotate, a held
-    // movement key (or easing to a stop), the blend back to the tour, or someone walking in
-    // view (16-people.js). Capped at ~30 fps.
-    const animating = () => state.auto || !!state.blend || roamMoving() || peopleBusy() || S.encounterBusy();
+    // Continuous frames only while something is animating on purpose: a held movement key
+    // (or easing to a stop), the blend back to the tour, or someone walking in view
+    // (16-people.js). Capped at ~30 fps.
+    const animating = () => !!state.blend || roamMoving() || peopleBusy();
     function loop(now) {
       state.raf = 0;
       if (!canRun()) return;
@@ -357,7 +348,6 @@
         if (lastTick && now - lastTick < 32) { state.raf = requestAnimationFrame(loop); return; }
         const dt = lastTick ? Math.min(now - lastTick, 100) : 33;
         lastTick = now;
-        if (state.auto) look.yaw = wrap(look.yaw + dt * 0.008);
         if (state.roam) stepRoam(dt / 1000);
       }
       if (state.roam) stepPeople(now);
@@ -393,7 +383,7 @@
 
     Object.assign(S, {
       resizeTarget, drawFast, drawStill, canRun, pumpBake, scheduleStill, requestFrame, dismissNotice, notice,
-      setAuto, resetShotCss, framesSettled, setRenderQuality,
+      resetShotCss, framesSettled, setRenderQuality,
     });
     return function link() {
       ({ projectPanels, setMode, walkClock, vhsParams, tapeFrame, roamStopped, roamMoving, stepRoam, stepPeople, peopleBusy } = S);

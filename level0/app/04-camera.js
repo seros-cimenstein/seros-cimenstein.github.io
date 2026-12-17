@@ -93,7 +93,7 @@
         state.dwellStop = null;
       } else if (state.mode === 'world') {
         const y = window.scrollY;
-        if (state.lastScrollY >= 0 && y !== state.lastScrollY && (look.yaw || look.pitch || look.roll) && !state.auto) {
+        if (state.lastScrollY >= 0 && y !== state.lastScrollY && (look.yaw || look.pitch || look.roll)) {
           // Walking eases the look offset back to the path. Pitch and roll snap to zero
           // sooner, because only a level camera can use the fast column renderer.
           look.yaw *= 0.82; look.pitch *= 0.7; look.roll *= 0.7;
@@ -128,11 +128,6 @@
       // Plans that changed while their chunk sat outside the window are copied now (the
       // focus may have just brought one in). This is per changed chunk, not a 25-chunk copy.
       syncPending();
-      if (state.roam && state.echoes && !state.plain) {
-        const now=performance.now();
-        S.considerEncounter(now,state.observation);
-        S.advanceEncounter?.(now);
-      }
       if (state.mode === 'world') {
         if (state.roam) {
           syncTrail();

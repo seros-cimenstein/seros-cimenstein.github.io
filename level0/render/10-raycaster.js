@@ -7,7 +7,7 @@
     const { CEIL, MAX_DIST, SEG_STRIDE, WW, STACK_N, CENTER_LI, wLayers, wSolid, wLamp, wVar, wTint,
       wCe, wFl, wFlGx, wFlGz, wCeGx, wCeGz, wOpen, wSegN, wSeg, wSegLean, wBounded, wProp, wMood,
       wLight, wFloor, windowState, WALL, CARPET, WING_WALL, WING_CARPET, CEILING, STAIN_N, stain, sampleMap, TONE, FOG,
-      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS, CRUMB_SHAPES, syncCrumbs,
+      LAMP_TINT, TINT_LUT, FOG_RES, FOG_N, FOG_LUT, VAR_CARPET, VAR_CEIL, CS,
       FIG, drawFigures, figureFloor, floorFinishAt } = S;
     const { STOREY_H, OPEN_UP, OPEN_DN, OPEN_PLENUM, STAIR, STAIR_RISE } = S.Arch.level0;
     let activeLayer = wLayers[CENTER_LI];
@@ -117,91 +117,6 @@
       };
     }
 
-    // Breadcrumbs: each heap is 3 to 9 torn bits of bread, 1 to 9 cm across, scattered tight or
-    // loose, round or strung out along a line. A bit is a lumpy disc (sine lobes of its own
-    // strength on its radius), pale crumb inside a golden crust rim, lit from one side like a
-    // little dome, with a soft contact shadow on the carpet away from the light. Each drop rolls
-    // its shape, turn and size (04-window.js), so no two heaps on a trail match. aa is the
-    // pixel's footprint on the floor: far bits fade to their mean instead of aliasing, and close
-    // up the crumb shows its airy holes.
-    // Shapes per heap: [du, dv, r, phase1, phase2, crust, lobe3, lobe2] x CRUMB_BITS, -1 r for no bit.
-    const CRUMB_BITS = 9, CB = 8;
-    const crumbShape = new Float32Array(CRUMB_SHAPES * CRUMB_BITS * CB);
-    {
-      let s = 0x2f6b1c3d;
-      const rnd = () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d); s = Math.imul(s ^ (s >>> 12), 0x297a2d39); return ((s ^ (s >>> 15)) >>> 0) / 4294967296; };
-      for (let k = 0; k < CRUMB_SHAPES; k++) {
-        const n = 3 + Math.floor(rnd() * 7);
-        const spread = 0.04 + rnd() * 0.05, stretch = rnd() < 0.35 ? 1.4 + rnd() * 0.6 : 1;
-        const big = rnd() < 0.25 ? 2 : 1, crusty = 0.15 + rnd() * 0.35, main = 0.02 + rnd() * 0.024;
-        for (let i = 0; i < CRUMB_BITS; i++) {
-          const o = (k * CRUMB_BITS + i) * CB;
-          if (i >= n) { crumbShape[o + 2] = -1; continue; }
-          const a = rnd() * 2 * Math.PI, d = i === 0 ? 0 : spread * (0.35 + 0.65 * rnd());
-          crumbShape[o] = Math.cos(a) * d * stretch; crumbShape[o + 1] = Math.sin(a) * d / Math.sqrt(stretch);
-          crumbShape[o + 2] = i < big ? main * (0.8 + 0.3 * rnd()) : rnd() < 0.5 ? 0.01 + rnd() * 0.012 : 0.005 + rnd() * 0.006;
-          crumbShape[o + 3] = rnd() * 6.283; crumbShape[o + 4] = rnd() * 6.283;
-          crumbShape[o + 5] = rnd() < crusty ? 0.75 + 0.2 * rnd() : 0.12 * rnd();
-          crumbShape[o + 6] = 0.08 + rnd() * 0.24; crumbShape[o + 7] = rnd() * 0.18;
-        }
-      }
-    }
-    // Toward the light, in floor (u, v): bits are brighter on this side, shadows fall the other way.
-    const LIGHT_U = -0.6, LIGHT_V = -0.8;
-    // Results of crumbAt: cover (0..1), colour, and the shadow multiplier for the carpet.
-    let crK = 0, crR = 0, crG = 0, crB = 0, crS = 1;
-    // (u, v): the pixel from the heap's centre in floor metres; (ca, sb): the heap's turn as
-    // cos/sin divided by its size, taking floor metres into the shape's own space.
-    function crumbAt(u0, v0, k, ca, sb, wx, wz, aa) {
-      crK = 0; crS = 1;
-      const u = u0 * ca + v0 * sb, v = v0 * ca - u0 * sb, inv = Math.hypot(ca, sb);
-      const lu = (LIGHT_U * ca + LIGHT_V * sb) / inv, lv = (LIGHT_V * ca - LIGHT_U * sb) / inv;
-      aa *= inv;
-      if (aa < 0.0015) aa = 0.0015;
-      for (let i = 0; i < CRUMB_BITS; i++) {
-        const o = (k * CRUMB_BITS + i) * CB, r0 = crumbShape[o + 2];
-        if (r0 < 0) break;
-        const du = u - crumbShape[o], dv = v - crumbShape[o + 1];
-        // Shadow first: the same bit nudged away from the light, a little wider.
-        const su = du + lu * r0 * 0.5, sv = dv + lv * r0 * 0.5;
-        const sd = Math.hypot(su, sv) - r0 * 1.2;
-        if (sd < aa) {
-          const sk = Math.min(1, Math.max(0, 0.5 - sd / (r0 * 0.7 + aa)));
-          const fade = aa > r0 ? r0 / aa : 1;
-          const m = 1 - 0.6 * sk * fade;
-          if (m < crS) crS = m;
-        }
-        const d = Math.hypot(du, dv);
-        if (d > r0 * 1.4 + aa) continue;
-        const th = Math.atan2(dv, du);
-        const r = r0 * (1 + crumbShape[o + 6] * Math.sin(3 * th + crumbShape[o + 3]) + crumbShape[o + 7] * Math.sin(2 * th + crumbShape[o + 4]));
-        let c = (r - d) / aa + 0.5;
-        if (c <= 0) continue;
-        if (c > 1) c = 1;
-        if (aa > 2 * r0) c *= 2 * r0 / aa;
-        // Crumb inside, crust at the rim (and all over the crust-side bits).
-        const t = d / r, crust = Math.max(crumbShape[o + 5], t > 0.62 ? (t - 0.62) / 0.38 : 0);
-        let cr = 0.97 + (0.5 - 0.97) * crust, cg = 0.89 + (0.27 - 0.89) * crust, cb = 0.7 + (0.08 - 0.7) * crust;
-        // A dome lit from above the light side.
-        const lightSide = (du * lu + dv * lv) / r;
-        let sh = 1.12 - 0.4 * t * t + 0.28 * lightSide * t;
-        if (aa < 0.004) {
-          // Airy holes in the crumb, seen only close up.
-          let h = Math.imul((wx * 700) | 0, 73856093) ^ Math.imul((wz * 700) | 0, 19349663);
-          h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
-          const g = ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-          if (g < 0.18 * (1 - crust)) sh *= 0.78;
-        }
-        cr *= sh; cg *= sh; cb *= sh;
-        // The first bit that covers the pixel wins; later bits only fill what it left.
-        const take = c * (1 - crK);
-        crR = (crR * crK + cr * take) / (crK + take); crG = (crG * crK + cg * take) / (crK + take); crB = (crB * crK + cb * take) / (crK + take);
-        crK += take;
-        if (crK > 0.995) break;
-      }
-      return crK;
-    }
-
     // The room facing a shared wall supplies its finish, not the chunk that
     // owns the seam. Offset along the normal only, even for grazing rays.
     function wallTexture(x, z, side, dx, dz) {
@@ -227,7 +142,7 @@
         const foot = dist * invF; // metres covered by one pixel
         const hx = ex + dx * t, hz = ez + dz * t;
         const tn = wHasTint ? tintAt(hx, hz) : null;
-        let tex = null, idx = 0, mean = null, detail = 0, lit, crumb = 0;
+        let tex = null, idx = 0, mean = null, detail = 0, lit;
         if (hit === 3) {
           // The default 0..2.6 wall is the v18 arithmetic, unchanged, so flat windows keep
           // their cost; a floor or ceiling span uses the face-relative branch.
@@ -283,13 +198,6 @@
                 Math.abs(activeLayer.fl[low] - (P - frac * STAIR_RISE)) < 0.01;
               if (frac < 0.16 && !atFoot) lit *= 0.74 + 0.26 * (frac / 0.16);
               else if (frac > 0.84) lit *= 0.80 + 0.20 * ((1 - frac) / 0.16);
-            }
-            const ck = cell >= 0 ? activeLayer.crumb[cell] : -1;
-            if (ck >= 0) {
-              crumb = crumbAt(hx - ix - 0.5 - activeLayer.crumbU[cell], hz - iz - 0.5 - activeLayer.crumbV[cell], ck,
-                activeLayer.crumbA[cell], activeLayer.crumbB[cell], hx + windowState.wox, hz + windowState.woz,
-                foot * (0.5 + 0.5 / Math.max(0.2, -dy / len)));
-              lit *= crS + (1 - crS) * crumb;
             }
             if (FIG.n) lit *= figureFloor(hx, hz);
             // Only fitted cells need the patch and seam lookup. The ordinary
@@ -403,8 +311,6 @@
             b *= 1.12;
           }
         }
-        // Breadcrumbs lie on the carpet: their own colour, then lit and hazed like the carpet.
-        if (crumb > 0) { r += (crR - r) * crumb; g += (crG - g) * crumb; b += (crB - b) * crumb; }
         r *= lit * (tn ? tn[0] : LAMP_TINT[0]); g *= lit * (tn ? tn[1] : LAMP_TINT[1]); b *= lit * (tn ? tn[2] : LAMP_TINT[2]);
         let fi = (dist * FOG_RES) | 0; if (fi > FOG_N - 1) fi = FOG_N - 1;
         const fog = FOG_LUT[fi];
@@ -439,7 +345,6 @@
     // the column cache does not depend on it.
     // Returns true if the column-coherent fast path was used.
     function render(target, eye, M, y0, y1, kf, lens = 0) {
-      syncCrumbs();
       const fast = Math.abs(M[1]) < 1e-12 && Math.abs(M[3]) < 1e-12 && Math.abs(M[5]) < 1e-12 && Math.abs(M[7]) < 1e-12;
       if (!fast) { renderPixels(target, eye, M, y0, y1, kf, lens); return false; }
       zb = target.depth;
@@ -570,7 +475,6 @@
       renderSpanColumns(T, eye, M, y0, y1, kf, lens);
     }
     function renderPixels(T, eye, M, y0, y1, kf, lens = 0) {
-      syncCrumbs();
       zb = T.depth;
       activeLayer = wLayers[CENTER_LI];
       if (!wHasCe && !wHasFl && !wHasSlope && !wHasSeg && !wHasProp && !windowState.hasStack) renderFlatPixels(T, eye, M, y0, y1, kf, lens);
@@ -1504,13 +1408,6 @@
 
       // One ray through the same volume trace the per-pixel renderer uses. Tools compare this
       // exit with an independent ray-march; the camera-transformed renderers only add shading.
-    S.clearVolume = (x,y,z,dx,dy,dz) => {
-      const saved=activeLayer, hit=new Float64Array(11);
-      x-=windowState.wox; z-=windowState.woz;
-      traceVolume(x,y,z,dx,dy,dz,1,hit,eyeLayer(x,y,z));
-      activeLayer=saved;
-      return !hit[0] || hit[1]>=1-1e-5;
-    };
     const probeRay = (ex, ey, ez, dx, dy, dz) => {
       const len = Math.hypot(dx, dy, dz);
       ex -= windowState.wox; ez -= windowState.woz;

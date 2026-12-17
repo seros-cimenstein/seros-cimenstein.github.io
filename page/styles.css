@@ -410,8 +410,6 @@ input[type="range"]:focus-visible { outline-offset: 0; }
 }
 .row-btns .plate:hover { background: var(--clark-box-thin) center / 100% 100% no-repeat, #efe9d3; }
 .row-btns .plate:active { margin-top: 0; }
-#scene-auto[aria-pressed="true"] { background: var(--clark-box-thin) center / 100% 100% no-repeat, #f3d77a; }
-.motion-note { margin: 8px 0 0; font: 16px/1.4 var(--hand-calm); color: var(--plate-soft); }
 
 /* ---------- Rooms ---------- */
 .room { position: relative; isolation: isolate; margin-top: 54px; }
@@ -685,12 +683,10 @@ html.world .signs, html.still .signs { margin-right: 0; }
 html.world .signs a, html.still .signs a { background: transparent; }
 html.world .level-sign, html.still .level-sign { background: transparent; }
 
-/* Live R readout: only on the roam HUD (H). */
+/* Seed and settings chip: only on the roam HUD (H). */
 .rchip { display: none; position: fixed; z-index: 15; left: calc(12px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); }
 html.roaming.roam-hud .rchip { display: block; }
 .rchip-body { padding: 4px 6px 3px; background: #c3c9ad; border: 3px solid #6e6a58; border-radius: 3px; }
-.rchip .mtx { width: auto; }
-.rchip .mtx td { padding: 2px 5px; font-size: 12px; }
 .rchip-meta { margin: 2px 0 0; min-height: 1.3em; font-size: 12px; line-height: 1.3; color: #1d2318; white-space: nowrap; }
 .dock-roam {
   min-height: 54px; padding: 0 4px; border: 0;
@@ -933,8 +929,7 @@ html.roam-hud .roam-bar { top: calc(64px + env(safe-area-inset-top, 0px)); }
   color: inherit; border-color: currentColor; background: transparent;
 }
 #roam-hud-toggle[aria-pressed="true"],
-#roam-mute[aria-pressed="true"],
-#roam-full[aria-pressed="true"] {
+#roam-mute[aria-pressed="true"] {
   color: #1e1e1c; background: rgba(232, 197, 71, 0.92); border-color: #e8c547;
 }
 @media (pointer: coarse), (max-width: 759px) {
@@ -977,7 +972,7 @@ html.roaming .scene-status[data-kind="roam-hint"] {
   font: 700 11px/1 var(--mono); letter-spacing: 0.06em; color: #e8c547; text-shadow: 0 1px 2px #000;
 }
 
-/* Settings sheet inside the lab HUD (H). */
+/* Settings sheet inside the HUD (H). */
 .rchip-body { max-height: calc(100dvh - 40px - var(--safe-b)); overflow: auto; overscroll-behavior: contain; }
 .settings { display: grid; gap: 4px; padding: 2px 0 6px; font-size: 12px; color: #1d2318; }
 .settings label { display: flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }

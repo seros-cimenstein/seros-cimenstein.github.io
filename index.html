@@ -11,7 +11,6 @@
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#2c2a24">
 <meta name="color-scheme" content="light">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="page/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="page/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="page/styles.css">
@@ -21,14 +20,8 @@
 (function (d) {
   try {
     var q = new URLSearchParams(location.search);
-    if (q.has('lab')) { location.replace('lab.html' + location.search + location.hash); return; }
     var c = document.createElement('canvas');
-    if (!(c.getContext && c.getContext('2d'))) {
-      document.addEventListener('DOMContentLoaded', function () {
-        var s = document.createElement('script'); s.src = 'page/app.js'; document.body.appendChild(s);
-      });
-      return;
-    }
+    if (!(c.getContext && c.getContext('2d'))) return;
     var saved = null; try { saved = sessionStorage.getItem('level0-mode'); } catch (e) {}
     var calm = matchMedia('(prefers-reduced-motion: reduce)').matches ||
       !!(navigator.connection && navigator.connection.saveData);
@@ -40,11 +33,6 @@
     setTimeout(function () { waited = true; if (driverSettled) judge(); }, 4000);
     setTimeout(judge, 15000);
     document.addEventListener('DOMContentLoaded', function () {
-      // Only the other model's bench walk still needs the legacy walker.
-      if (q.has('bench')) {
-        var stride = document.createElement('script'); stride.src = 'shared/stride.js'; stride.async = false;
-        document.body.appendChild(stride);
-      }
       // Engine scripts in load order, one line per part folder; must equal `node tools/lib/engine.js --print`.
       [
         'shared/arch.js',
@@ -53,8 +41,7 @@
         'level0/feel/vhs.js', 'level0/feel/audio.js',
         'shared/gait.js', 'shared/figure.js', 'shared/ragdoll.js',
         'level0/feel/body.js',
-        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/12-settings.js', 'level0/app/13-trail.js', 'level0/app/14-sketch.js', 'level0/app/15-phone.js', 'level0/app/16-people.js', 'level0/app/world.js',
-        'page/app.js'
+        'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/12-settings.js', 'level0/app/13-trail.js', 'level0/app/14-sketch.js', 'level0/app/16-people.js', 'level0/app/world.js'
       ].forEach(function (f) {
         var s = document.createElement('script'); s.src = f; s.async = false;
         if (f === 'level0/app/world.js') s.onload = s.onerror = function () { driverSettled = true; if (waited) judge(); };
@@ -81,7 +68,6 @@
   <button type="button" id="roam-hud-toggle" aria-pressed="false" aria-keyshortcuts="H">HUD <kbd class="kb-only" aria-hidden="true">H</kbd></button>
   <button type="button" id="roam-mute" aria-pressed="false" aria-keyshortcuts="M">Audio <kbd class="kb-only" aria-hidden="true">M</kbd></button>
   <button type="button" id="roam-vhs" aria-pressed="true" aria-keyshortcuts="V">VHS <kbd class="kb-only" aria-hidden="true">V</kbd></button>
-  <button type="button" id="roam-full" aria-pressed="false" hidden>Full screen</button>
   <button type="button" data-roam aria-pressed="true" aria-keyshortcuts="R Escape">Tour <kbd class="kb-only" aria-hidden="true">Esc</kbd></button>
 </div>
 <p id="scene-status" class="scene-status" role="status" hidden></p>
@@ -110,24 +96,8 @@
 
 <div class="rchip" id="rchip" hidden>
   <div class="rchip-body">
-    <table class="mtx mono" aria-label="Live camera rotation matrix R">
-      <tbody>
-        <tr><td data-m="0"></td><td data-m="1"></td><td data-m="2"></td></tr>
-        <tr><td data-m="3"></td><td data-m="4"></td><td data-m="5"></td></tr>
-        <tr><td data-m="6"></td><td data-m="7"></td><td data-m="8"></td></tr>
-      </tbody>
-    </table>
-    <p class="rchip-meta mono">det <output class="m-det">1.000</output></p>
-    <p class="rchip-meta mono" id="scene-perf"></p>
+    <p class="rchip-meta mono" id="scene-perf" hidden></p>
     <p class="rchip-meta mono rchip-seed">seed <output id="seed-out">0</output> <button type="button" class="seed-btn" id="seed-new">New seed</button></p>
-    <details class="qsurvey" id="qsurvey" aria-live="off">
-      <summary class="mono">Quantum survey</summary>
-      <p class="rchip-meta mono">region <output id="q-region">—</output></p>
-      <p class="rchip-meta mono">mode <output id="q-mode">—</output> · p <output id="q-p">—</output></p>
-      <p class="rchip-meta mono">coherence <output id="q-coh">—</output> · measured <output id="q-n">0</output></p>
-      <p class="rchip-meta mono">T <output id="q-temp">—</output> · twin <output id="q-partner">—</output></p>
-      <p class="rchip-meta mono">recall <output id="q-recall">—</output></p>
-    </details>
     <details class="qsurvey hud-settings" id="hud-settings">
       <summary class="mono">Settings</summary>
       <form class="settings mono" id="roam-settings" aria-label="Free roam settings">
@@ -151,22 +121,15 @@
           <output name="lookval">1.0×</output>
         </label>
         <label><input type="checkbox" name="invert"> Invert look up and down</label>
-        <label hidden><input type="checkbox" name="tilt"> Tilt phone to look</label>
-        <label hidden><input type="checkbox" name="haptics"> Vibration</label>
         <label><input type="checkbox" name="plain"> Plain rooms: what you've seen stays put</label>
-        <label><input type="checkbox" name="age"> Rooms age</label>
-        <label><input type="checkbox" name="echoes"> Echoes</label>
         <label><input type="checkbox" name="vhs"> VHS camcorder <kbd class="kb-only">V</kbd></label>
         <label><input type="checkbox" name="motion"> Animations</label>
-        <label><input type="checkbox" name="crumbs"> Breadcrumbs on the floor <kbd class="kb-only">B</kbd></label>
         <label><input type="checkbox" name="trail"> Trail on the map</label>
         <label><input type="checkbox" name="sketch"> Sketch map <kbd class="kb-only">P</kbd></label>
         <label><input type="checkbox" name="people"> People in the halls</label>
         <label><input type="checkbox" name="sleepermap"> Sleeper on the map</label>
         <button type="button" name="meet">Take me to the Sleeper</button>
-        <label><input type="checkbox" name="wholemap"> Show the whole map</label>
         <label><input type="checkbox" name="noclip"> Noclip <kbd class="kb-only">N</kbd></label>
-        <button type="button" name="sweep">Sweep up the crumbs</button>
       </form>
     </details>
   </div>
@@ -229,9 +192,7 @@
         </div>
         <div class="row-btns">
           <button type="button" class="plate" id="scene-reset">Reset look</button>
-          <button type="button" class="plate" id="scene-auto" aria-pressed="false" aria-describedby="motion-note">Auto-rotate</button>
         </div>
-        <p id="motion-note" class="motion-note" hidden>Auto-rotate is off because your device asks for reduced motion. Manual controls still work.</p>
         <p id="scene-help" class="help">Scroll to walk. Drag the room, or focus it and use the arrow keys (<kbd>Q</kbd>/<kbd>E</kbd> roll, <kbd>0</kbd> resets), to look around; the look eases back as you walk. On a phone, swipe sideways to look and up or down to walk.</p>
       </div>
     </section>
@@ -278,10 +239,10 @@
           <ul>
             <li>Each region keeps a weighted superposition of authored layouts; observation freezes it, and leaving lets it evolve again.</li>
             <li>A frame scheduler sizes each moving frame to a 22 ms budget under a 30 fps cap; golden-image tests hold 152 frames pixel-identical since v18.</li>
-            <li>Works offline as a PWA; no trackers and no third-party requests.</li>
+            <li>No trackers and no third-party requests.</li>
           </ul>
         </details>
-        <p class="stack mono">JavaScript · Canvas 2D · Service Worker · Playwright</p>
+        <p class="stack mono">JavaScript · Canvas 2D · Playwright</p>
       </article>
 
       <article data-panel="project" class="card">
@@ -408,8 +369,7 @@
   <div class="foot-in" data-panel="footer">
     <p class="again"><a href="#top">Room 0</a> <span>You have been here before.</span></p>
     <p>© 2026 <span lang="tr">Şeref Çimen</span> · <span lang="tr">İzmir, Türkiye</span></p>
-    <p class="mono">Static HTML, CSS and vanilla JS. No trackers, no external requests. <span id="offline-status"></span></p>
-    <p><button class="plate plate-small" id="install" type="button" hidden>Install app</button></p>
+    <p class="mono">Static HTML, CSS and vanilla JS. No trackers, no external requests.</p>
   </div>
 </footer>
 

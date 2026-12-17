@@ -274,63 +274,6 @@
       };
     }
 
-    function loadedCell(x,z,s) {
-      const i=Math.floor(x)-windowState.wox, j=Math.floor(z)-windowState.woz;
-      if (i<0 || j<0 || i>=WW || j>=WW) return null;
-      const layer=layerForStorey(s);
-      if (!layer?.loaded || !layer.chunkLoaded[Math.floor(j/CS)*WC+Math.floor(i/CS)]) return null;
-      return {layer,k:j*WW+i};
-    }
-    function loadedSupport(p) {
-      if (!loadedCell(p.x,p.z,p.storey)) return false;
-      const s = supportAt(p.x,p.z,p.y);
-      return !s.solid && s.storey===p.storey && Math.abs(s.floorY-p.y)<=.05 && s.ceilY-p.y>=1.7;
-    }
-    // Use the renderer's stacked segment/slab traversal, never visible3's centre layer.
-    // The additional loaded-air test prevents seeing through an unpopulated stack slot.
-    function airLeg(a,b) {
-      const dx=b.x-a.x, dy=b.y-a.y, dz=b.z-a.z, d=Math.hypot(dx,dy,dz);
-      if (d<.001) return true;
-      const n=Math.ceil(d*8);
-      let previous;
-      for (let i=0;i<=n;i++) {
-        const t=i/n, x=a.x+dx*t, y=a.y+dy*t, z=a.z+dz*t, s=Math.floor(y/STOREY_H);
-        const cell=loadedCell(x,z,s);
-        if (!cell || cell.layer.solid[cell.k]===1) return false;
-        if (i && previous!==s) {
-          const u=(Math.max(previous,s)*STOREY_H-a.y)/dy;
-          const low=loadedCell(a.x+dx*u,a.z+dz*u,Math.min(previous,s));
-          const high=loadedCell(a.x+dx*u,a.z+dz*u,Math.max(previous,s));
-          if (!(low && high && low.layer.open[low.k]&OPEN_UP && high.layer.open[high.k]&OPEN_DN)) return false;
-        }
-        previous=s;
-      }
-      return S.clearVolume(a.x,a.y,a.z,dx,dy,dz);
-    }
-    function acousticPath(a,b) {
-      if (!loadedSupport(a) || !loadedSupport(b)) return null;
-      const ear={x:a.x,y:a.y+1.5,z:a.z}, foot={x:b.x,y:b.y+.15,z:b.z};
-      const length=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
-      const distance=length(ear,foot);
-      if (distance>24) return null;
-      if (airLeg(ear,foot)) return {distance,panOrigin:foot,transmission:1,lowpass:1100};
-      if (Math.abs(a.storey-b.storey)!==1) return null;
-      const s=Math.min(a.storey,b.storey);
-      let best=null;
-      for (let z=Math.floor(a.z)-8;z<=Math.floor(a.z)+8;z++)
-        for (let x=Math.floor(a.x)-8;x<=Math.floor(a.x)+8;x++) {
-          const p={x:x+.5,z:z+.5,y:(s+1)*STOREY_H};
-          if (Math.hypot(a.x-p.x,a.z-p.z)>8) continue;
-          const lo=loadedCell(x,z,s), hi=loadedCell(x,z,s+1);
-          if (!lo || !hi || !(lo.layer.open[lo.k]&OPEN_UP) || !(hi.layer.open[hi.k]&OPEN_DN)) continue;
-          const d=length(ear,p)+length(p,foot);
-          if (d>24 || (best && d>=best.distance)) continue;
-          if (airLeg(ear,p) && airLeg(p,foot)) best={distance:d,panOrigin:p,transmission:.45,lowpass:420};
-        }
-      return best;
-    }
-    Object.assign(S,{loadedSupport,acousticPath,airLeg});
-
     function segBlocks(ax, ay, az, bx, by, bz) {
       const dx = bx - ax, dy = by - ay, dz = bz - az;
       let mx = Math.floor(ax), mz = Math.floor(az);

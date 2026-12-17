@@ -29,7 +29,7 @@
     mode: undefined, stillStop: undefined, lastScrollY: undefined, dwellStop: undefined,
     roam: undefined, blend: undefined, decals: undefined, matrixShown: undefined,
     noclip: undefined, fast: undefined, fastCanvas: undefined, visible: undefined,
-    baked: undefined, stale: undefined, raf: undefined, stillJob: undefined, auto: undefined,
+    baked: undefined, stale: undefined, raf: undefined, stillJob: undefined,
     stillScan: undefined, lastField: undefined, stepsAtStop: undefined, grainBuilt: undefined,
     resizing: undefined,
   };
@@ -38,7 +38,7 @@
   const links = [];
   for (const name of [
     '01-deep', '02-panels', '03-paths', '04-camera', '05-projection', '06-hud',
-    '07-frames', '08-modes', '09-roam', '10-input', '11-bench', '12-settings', '13-trail', '14-sketch', '15-phone', '16-people',
+    '07-frames', '08-modes', '09-roam', '10-input', '11-bench', '12-settings', '13-trail', '14-sketch', '16-people',
   ]) {
     const install = parts && parts[name];
     if (typeof install !== 'function') throw new Error('world.js: load ' + name + '.js first');

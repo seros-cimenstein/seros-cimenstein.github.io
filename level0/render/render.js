@@ -46,21 +46,17 @@ window.Level0 = (function () {
     floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks, hasSeg, visible3, chunk, renderPixels,
     probeRay, windowState, sampleMap, wFloor, getColFallbacks, windowDigest, windowParts,
     preStats, lightStats, winStats, isCached, isBaked, previewChunk, setRayReach, setFogReach,
-    crumbMark, crumbErase, crumbClear, showCrumbs, figureSet, figureClear, figureSeen } = S;
+    figureSet, figureClear, figureSeen } = S;
 
   return {
     CEIL, EYE, CS, MW: CORE_W, MH: CORE_H, DEG, R, setRotation, makeTarget, render,
     isSolid, supportAt, visible, focus, bakeStep, baked, setSeed, seed, killLamp,
     setPlanSource, edgeFor, invalidate, invalidateBake, refresh, refreshChunk, prefetch, prebakeStep, depthOf, planVersion: () => getPlanVersion(),
-    // Breadcrumbs on the carpet, one heap a cell: drawn by the floor shading, kept by world cell.
-    crumbMark, crumbErase, crumbClear, showCrumbs,
     // People: bodies from shared/figure.js (Figure.place), traced after the world (11-figures.js);
     // figureSeen(id) counts the pixels of one drawn since it was last asked.
     figureSet, figureClear, figureSeen,
-    figureAvailable:S.figureAvailable,
     ceilAt, floorAt, heightAt: (x, z, feetY) => ceilAt(x, z, feetY) - floorAt(x, z, feetY), lampFieldAt, floorSlope, tiltedAt, segPush, overheadBlocked, propPush, segBlocks,
     hasSeg, visible3,
-    acousticPath:S.acousticPath, loadedSupport:S.loadedSupport, airLeg:S.airLeg,
     windowStorey: () => windowState.ws,
     // View distance in metres (8 to MAX_DIST): where rays stop, with the haze matched to it.
     setDrawDistance: (d) => { setRayReach(d); setFogReach(Math.min(MAX_DIST, Math.max(8, d))); },

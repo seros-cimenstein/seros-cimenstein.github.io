@@ -9,10 +9,9 @@
     const where = $('where');
     const modeBtn = $('mode-toggle');
     const perfOut = $('scene-perf');
-    const autoBtn = $('scene-auto');
     const resetBtn = $('scene-reset');
     const rchip = $('rchip');
-    const cells = Array.from(document.querySelectorAll('[data-m]'));
+    const plateCells = Array.from(document.querySelectorAll('[data-m]'));
     const detOuts = Array.from(document.querySelectorAll('.m-det'));
     const sliders = { yaw: $('rot-yaw'), pitch: $('rot-pitch'), roll: $('rot-roll') };
     const outputs = { yaw: $('rot-yaw-out'), pitch: $('rot-pitch-out'), roll: $('rot-roll-out') };
@@ -29,8 +28,6 @@
     const roamHudBtn = $('roam-hud-toggle');
     const roamMuteBtn = $('roam-mute');
     const roamVhsBtn = $('roam-vhs');
-    const plateCells = cells.filter((c) => !c.closest('#rchip'));
-    const chipCells = cells.filter((c) => c.closest('#rchip'));
 
     const motionQuery = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
     // The HUD's Animations setting overrides the system preference: html.calm forces motion
@@ -145,9 +142,9 @@
     DECALS[1].after = 'loop-came-back';
 
     Object.assign(S, {
-      status, spacer, where, modeBtn, perfOut, autoBtn, resetBtn, rchip, detOuts, sliders, outputs, panels,
+      status, spacer, where, modeBtn, perfOut, resetBtn, rchip, detOuts, sliders, outputs, panels,
       roamBtns, touchPad, camOverlay, camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn,
-      roamMuteBtn, roamVhsBtn, plateCells, chipCells, motionQuery, reducedMotion, saveData, coarse, bench, DEG,
+      roamMuteBtn, roamVhsBtn, plateCells, motionQuery, reducedMotion, saveData, coarse, bench, DEG,
       clamp, wrap, smooth, lerp, lerpAngle, FACE, SLOTS, DECAL_SIZE, LAZY, DECALS,
     });
   }
