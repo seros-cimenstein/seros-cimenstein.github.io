@@ -43,6 +43,10 @@
 - "very good only thing left as a problem for me is that back trip and head swiveling rolling looks very scripted" (2026-12-14): Keep the Sleeper’s current walk. His backward saves and the way his head turns and rolls shouldn’t look like rehearsed gestures.
 - "couldn't see any biomes in the videos bro i though you would make textures as well" (2026-12-15): New biomes should be recognizable from their wall and carpet textures, not just their layout. The normal maze stays classic yellow Level 0.
 - (2026-12-17): Biomes fill whole wings of many rooms, about one deep room in five. The rest stays classic yellow. Edges mix slow changes (carpet first, walls later, yellow survives in corners) and clean lines at openings. Each biome has its own ceiling, lights, room shapes and sound. The three older looks stay and grow. "and may other w ecan even make a fusion of threejs and raycasting to get very different feelings"
+- "overall I want a complete redesign of the our generation of such environments. every meaning of it because as of right now the whole system feels mundane" (2026-12-19): the generated building must not feel mundane. Rework how the place is made from the ground up.
+- "builtin" (2026-12-19): parts of the building are allowed in the generated world: doors and frames, windows between rooms, vents, outlets, exit signs, wall lamps, handrails. Never loose objects.
+- "webgl2" (2026-12-19): the generated world is drawn by a new hand-written WebGL2 renderer with no library. The CV tour keeps today's ray-caster.
+- "targeted" (2026-12-19): rooms change behind the player's back only rarely and on purpose, on by default. The old six-plans-per-room model goes.
 
 ## Words
 
