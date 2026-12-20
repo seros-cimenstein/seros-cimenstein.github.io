@@ -14,11 +14,16 @@
   if (node) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function ({ TILE, SNAP, BAND }, Regions, S, { FLOOR, PART }, Lights) {
   const W = TILE * SNAP, H = BAND * SNAP, EPS = 1e-8;
+  // Indexed by WorldFittings.KIND: leaf, pane, guard, wall ladder, jamb,
+  // vent, outlet, exit, sconce, handrail. 21 felt, 22 exposed plenum.
+  const fitting = [0, 12, 14, 20, 9, 13, 15, 16, 17, 18, 19];
   const flat = y => ({ y, dx: 0, dz: 0 });
   const height = (p, x, z) => p.y + x * p.dx + z * p.dz;
   const planeAt = (p, v) => height(p, v[0], v[2]);
   const ascending = (a, b) => a - b;
-  const round = x => Math.round(x * 1e7) / 1e7;
+  // A direct plane sample and the same point obtained by clipping can
+  // straddle a half unit by a few ulps. Break those ties the same way.
+  const round = x => Math.round(x * 1e7 + .0001) / 1e7;
   const same = (a, b) => a.every((v, j) => Math.abs(v - b[j]) < EPS);
 
   // A halo supplies the opposite side of each seam, never an artificial
@@ -36,12 +41,59 @@
     // Splitting a ceiling around a lamp may project the housing's x edges
     // all the way to a z seam. Reserve those cuts on both sides, even if
     // the other tile has no fragment of the lens itself.
-    const marks = [], marked = new Set();
+    const marks = [], marked = new Set(), projections = [[[], []], [[], []]];
+    // A greedy deck cut around a post can reach the next wall. The wall
+    // across the height seam needs the same projected cut if the post
+    // stops at the deck and isn't present in that band's tile.
+    function project(rows, lo, hi, u) {
+      if (u % SNAP === 0 || u <= 0 || u >= W) return;
+      for (let i = Math.max(0, Math.floor(lo / pitch)); i * pitch < Math.min(W, hi); i++) {
+        (rows[i] ??= new Set()).add(u);
+      }
+    }
+    // A small fitting can split a wall that continues across the height
+    // cut (e.g. an outlet above a sunken floor). Mark its footprint for
+    // both bands, even where the box itself was omitted by the cutter.
+    function markParts(a) {
+      for (let k=0; k<a.length; k+=7) {
+        if (lod && ![12,13,14,17,18].includes(fitting[a[k]])) continue;
+        const xa = (a[k+1]-ox*1000)/1000, xb = (a[k+4]-ox*1000)/1000;
+        const za = (a[k+3]-oz*1000)/1000, zb = (a[k+6]-oz*1000)/1000;
+        if (xb <= -pitch || xa >= W+pitch || zb <= -pitch || za >= W+pitch) continue;
+        for (const y of [0,H]) {
+          if (a[k+2] === (oy+y)*1000 || a[k+5] === (oy+y)*1000) {
+            const [xs, zs] = projections[y/H];
+            project(xs, za, zb, xa); project(xs, za, zb, xb);
+            project(zs, xa, xb, za); project(zs, xa, xb, zb);
+          }
+          // A change of row splits *all* wall levels, including risers
+          // under the middle of a rail, not just the four box corners.
+          for (const x of [xa,xb]) if (x >= 0 && x <= W) {
+            for (const z of [za,zb]) if (z >= 0 && z <= W) marks.push([x,y,z]);
+            for (let z = (Math.floor(za/SNAP)+1)*SNAP; z < zb; z += SNAP) {
+              if (z > 0 && z < W) marks.push([x,y,z]);
+            }
+          }
+          for (const z of [za,zb]) if (z >= 0 && z <= W) {
+            for (let x = (Math.floor(xa/SNAP)+1)*SNAP; x < xb; x += SNAP) {
+              if (x > 0 && x < W) marks.push([x,y,z]);
+            }
+          }
+          // The seam lattice below projects any cut within a merge
+          // pitch onto the border. A height seam here needs the same.
+          for (const edge of [0,W]) {
+            if (xa < edge+pitch && xb > edge-pitch) marks.push([edge,y,za], [edge,y,zb]);
+            if (za < edge+pitch && zb > edge-pitch) marks.push([xa,y,edge], [xb,y,edge]);
+          }
+        }
+      }
+    }
     function reserve(r, d) {
       if (!world.lighting) return;
       const rows = Lights.district(world, r, d, band);
       if (marked.has(rows)) return;
       marked.add(rows);
+      markParts(world.district(r,d,band).parts);
       for (const l of rows) {
         const y = (l.y - oy * 1000) / 1000;
         if (y <= 0 || y > H) continue;
@@ -64,29 +116,36 @@
     const xs = new Set(), zs = new Set();
     let stairs = false;
     for (let q = -margin; q <= TILE + margin; q++) { xs.add(q * SNAP); zs.add(q * SNAP); }
-    // A thin strip wholly within one district can read that volume directly.
-    // Cutting its entire neighbour would also plan unrelated districts 32 m
-    // away. Keep the normal cutter for mixed ownership (including part masks).
-    function strip(x0, z0, x1, z1) {
-      if (!world.region || !world.district) return null;
-      const r = world.region(Regions.regionIndex(x0), Regions.regionIndex(z0));
-      const owner = Regions.districtAt(r, x0, z0);
-      for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
-        if (Regions.districtAt(r, x, z) !== owner) return null;
-      }
-      if (z0 >= tz * TILE && z1 <= (tz + 1) * TILE || x0 >= tx * TILE && x1 <= (tx + 1) * TILE) reserve(r, owner);
-      return world.district(r, owner, band);
-    }
+    const qx = tx * TILE, qz = tz * TILE;
     function read(ax, az) {
       const x0 = ax < 0 ? -margin : ax * TILE, x1 = ax ? x0 + margin : TILE;
       const z0 = az < 0 ? -margin : az * TILE, z1 = az ? z0 + margin : TILE;
-      const qx = tx * TILE, qz = tz * TILE;
-      const volume = (ax || az) && strip(qx + x0, qz + z0, qx + x1, qz + z1);
-      const t = volume || world.tile(tx + ax, tz + az, band, rev), stacks = [empty], planes = [];
-      if (!volume && world.lighting && (!ax || !az) && t.zones.length) {
+      // The halo needs only one merge pitch. Intersect it with the same
+      // ownership runs as the cutter, including when a strip has several
+      // owners. Cutting a whole neighbouring tile can need entirely
+      // unrelated districts and evict volumes we're still reading.
+      if ((ax || az) && world.region && world.district) {
+        const r = world.region(Regions.regionIndex(qx + x0), Regions.regionIndex(qz + z0));
+        if (r.edges) {
+          for (const e of r.edges) {
+            const l = Math.max(x0, e.x0 - qx), h = Math.min(x1, e.x1 - qx);
+            const a = Math.max(z0, e.z0 - qz), b = Math.min(z1, e.z1 - qz);
+            if (l >= h || a >= b) continue;
+            if (!ax || !az) reserve(r, e.index);
+            fill(world.district(r, e.index, band), l, a, h, b);
+          }
+          return;
+        }
+      }
+      const t = world.tile(tx + ax, tz + az, band, rev);
+      if (world.lighting && (!ax || !az) && t.zones.length) {
         const r = world.region(t.rx, t.rz);
         for (const d of t.districts) reserve(r, d);
       }
+      fill(t, x0, z0, x1, z1);
+    }
+    function fill(t, x0, z0, x1, z1) {
+      const stacks = [empty], planes = [];
       function plane(id) {
         if (planes[id]) return planes[id];
         const p = t.planes, i = id * 6, d = p[i + 5] * SNAP * 1000;
@@ -98,13 +157,14 @@
         for (let i = t.offsets[k]; i < t.offsets[k + 1]; i++) {
           const f = plane(t.floor[i]), c = plane(t.ceiling[i]);
           if (!f.dx && !f.dz && f.y >= H || !c.dx && !c.dz && c.y <= 0) continue;
-          const stair = S.finish(t, i).floor === FLOOR.STAIR;
+          const finish = S.finish(t, i), stair = finish.floor === FLOOR.STAIR;
           stairs ||= stair;
           const rise = f.y + oy - t.zones[t.zone[i] * 13] / 1000;
           // Jumpable screens and wall stubs are column solids, not fittings.
           const cap = !stair && !f.dx && !f.dz && rise > 0.35 && rise <= 0.6;
           const level = t === table ? layers.indexOf(Lights.level(t, i)) : 0;
-          row.push({ f, c, zone: t.zone[i], level, stair, cap, bottom: 0, top: 0 });
+          row.push({ f, c, zone: t.zone[i], level, stair, cap, bottom: 0, top: 0,
+            floorFace: {}, roofFace: {}, felt: finish.floor === FLOOR.FELT, plenum: finish.ceiling === 1 });
         }
         return stacks[k] = row;
       }
@@ -116,7 +176,7 @@
       }
       for (let i = 0; i < t.parts.length / 7; i++) {
         const p = S.part(t, i);
-        if (lod && Math.min(p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0) < 1) continue;
+        if (lod && ![12, 13, 14, 17, 18].includes(fitting[p.kind])) continue;
         if (p.y1 <= oy || p.y0 >= oy + H) continue;
         const xa = Math.max(x0 * SNAP, round(p.x0 - ox)), xb = Math.min(x1 * SNAP, round(p.x1 - ox));
         const za = Math.max(z0 * SNAP, round(p.z0 - oz)), zb = Math.min(z1 * SNAP, round(p.z1 - oz));
@@ -153,7 +213,7 @@
     }
     if (lod && stairs) ramps(cells, stride, margin);
     const x = [...xs].sort(ascending), z = [...zs].sort(ascending);
-    if (!parts.length) return { x, z, cells, stride, pitch, borders, lamps, marks };
+    if (!parts.length) return { x, z, cells, stride, pitch, borders, lamps, marks, projections };
 
     // Insert exact box edges locally in the column grid. Subtracting a part
     // from air (rather than adding six quads) also cuts its footprint out of
@@ -173,16 +233,19 @@
             const f = height(s.f, x[i], z[j]), c = height(s.c, x[i], z[j]);
             if (c <= p.y0 + EPS || f >= p.y1 - EPS) cut.push(s);
             else {
-              if (f < p.y0 - EPS) cut.push({ ...s, c: lo, top: p.kind });
-              if (c > p.y1 + EPS) cut.push({ ...s, f: hi, bottom: p.kind, stair: false });
+              if (f < p.y0 - EPS) cut.push({ ...s, c: lo, top: p.kind, roofFace: {} });
+              if (c > p.y1 + EPS) cut.push({ ...s, f: hi, bottom: p.kind, stair: false, floorFace: {} });
             }
           }
+          // Full-height leaves and jambs leave no air interval to carry
+          // a material. Keep their cut intervals on the row itself.
+          cut.boxes = row.boxes ? row.boxes.concat(p) : [p];
           memo.set(row, cut);
         }
         data[k] = memo.get(row);
       }
     }
-    return { x, z, cells: data, stride: width, pitch, borders, lamps, marks };
+    return { x, z, cells: data, stride: width, pitch, borders, lamps, marks, projections };
   }
 
   // Replace a run of equal tread heights by the plane from the adjoining
@@ -219,7 +282,7 @@
         let byPlane = variants.get(cells[i]);
         if (!byPlane) variants.set(cells[i], byPlane = new Map());
         if (!byPlane.has(key)) {
-          const next = cells[i].slice(); next[n] = { ...s, f };
+          const next = cells[i].slice(); next[n] = { ...s, f, floorFace: {} };
           byPlane.set(key, next);
         }
         cells[i] = byPlane.get(key);
@@ -260,16 +323,17 @@
       // The cutter omits spans ending on the near side of the cut. A part
       // that starts exactly there, however, can expose its bottom into the
       // adjacent band. Its own tile is the only one that knows about it.
-      if (sign < 0 && poly.every(a => a[1] <= EPS) && material !== 9 ||
-          sign > 0 && poly.every(a => a[1] >= H - EPS) && material !== 7 && material !== 9) return;
-      poly = clip(clip(poly, low, 1), high, -1);
+      if (sign < 0 && poly.every(a => a[1] <= EPS) && !s.top ||
+          sign > 0 && poly.every(a => a[1] >= H - EPS) && !s.bottom) return;
+      if (p.dx || p.dz) poly = clip(clip(poly, low, 1), high, -1);
+      else if (p.y < -EPS || p.y > H + EPS) return;
       add(sign > 0 ? poly : poly.reverse(), [-p.dx * sign, sign, -p.dz * sign], s, material, lamp);
     }
     // A rectangular subtraction, not a second coplanar quad. Clip the
     // housing, its four rails and the glass against each greedy deck. All
     // resulting edges enter the same seam/ear pass as walls and treads.
     function ceiling(s, mat, x0, z0, x1, z1, first = 0) {
-      if (mat !== 9 && !s.c.dx && !s.c.dz) for (let i = first; i < g.lamps.length; i++) {
+      if (!s.top && !s.c.dx && !s.c.dz) for (let i = first; i < g.lamps.length; i++) {
         const l = g.lamps[i];
         if (Math.abs(l.y - s.c.y) > EPS) continue;
         const a = Math.max(x0, l.x0), b = Math.min(x1, l.x1), c = Math.max(z0, l.z0), d = Math.min(z1, l.z1);
@@ -291,50 +355,90 @@
       }
       deck(s.c, -1, s, mat, x0, z0, x1, z1);
     }
-    // Merge identical horizontal runs in successive rows.
-    let previous = new Map();
-    const rects = [];
+    // Merge decks independently. A post interrupts its floor but not the
+    // ceiling, or any of the other storeys sharing this column. The source
+    // face token survives a box cut on the opposite end of an air span.
+    const rects = [], runs = [];
+    function run(face, s, i, end, j, roof) {
+      const last = face.last;
+      if (last && last.j === j && last.end === i && x[i] < stopAt(x[last.i])) last.end = end;
+      else {
+        face.last = { face, s, i, end, j, roof };
+        runs.push(face.last);
+      }
+    }
     for (let j = near; j < far; j++) {
-      const next = new Map();
+      runs.length = 0;
       for (let i = left; i < right;) {
         const row = cells[j * stride + i];
         let end = i + 1;
         const limit = stopAt(x[i]);
         while (end < right && x[end] < limit && row === cells[j * stride + end]) end++;
-        if (row.length) {
-          let rect = previous.get(i);
-          if (!rect || rect.row !== row || rect.end !== end || z[j] >= stopAt(z[rect.j])) {
-            rect = { row, i, end, j }; rects.push(rect);
-          }
-          rect.stop = j + 1; next.set(i, rect);
+        for (let n = 0; n < row.length; n++) {
+          const s = row[n];
+          run(s.floorFace,s,i,end,j,0);
+          run(s.roofFace,s,i,end,j,s.top ? fitting[s.top] : s.plenum ? 22 : n + 1 < row.length ? 8 : 2);
         }
         i = end;
       }
-      previous = next;
+      for (const r of runs) {
+        const slots = r.face.columns ??= new Map();
+        let rect = slots.get(r.i);
+        if (!rect || rect.stop !== j || rect.end !== r.end || z[j] >= stopAt(z[rect.j])) {
+          rect = r; rects.push(rect); slots.set(r.i, rect);
+        }
+        rect.stop = j + 1;
+      }
     }
-    for (const { row, i, end, j, stop } of rects) for (let n = 0; n < row.length; n++) {
-      const s = row[n], cap = s.cap && Math.min(x[end] - x[i], z[stop] - z[j]) <= 1;
-      const mat = s.bottom ? s.bottom === PART.RAIL ? 7 : 9 : cap ? 7 : !lod && s.stair ? 4 : 1;
+    for (const { s, i, end, j, stop, roof } of rects) {
+      if (roof) { ceiling(s, roof, x[i], z[j], x[end], z[stop]); continue; }
+      const cap = s.cap && Math.min(x[end] - x[i], z[stop] - z[j]) <= 1;
+      const mat = s.bottom ? s.bottom === PART.RAIL ? 7 : fitting[s.bottom] : cap ? 7 : !lod && s.stair ? 4 : s.felt ? 21 : 1;
       deck(s.f, 1, s, mat, x[i], z[j], x[end], z[stop]);
-      ceiling(s, s.top ? 9 : n + 1 < row.length ? 8 : 2, x[i], z[j], x[end], z[stop]);
     }
     function wall(a, b, axis, sign, coord, start, end) {
       const point = (u, y) => axis ? [u, y, coord] : [coord, y, u];
       for (const s of a) for (let n = 0; n <= b.length; n++) {
         const under = b[n - 1], over = b[n];
-        let poly = [point(start, 0), point(start, H), point(end, H), point(end, 0)];
-        poly = clip(clip(poly, s.f, 1), s.c, -1);
-        if (under) poly = clip(poly, under.c, 1);
-        if (over) poly = clip(poly, over.f, -1);
-        if (poly.length < 3) continue;
-        const part = under?.top || over?.bottom;
+        // Flat stacks dominate, especially at a shaft. Intersect the
+        // intervals before allocating a polygon for each possible gap.
+        let poly;
+        if (!(s.f.dx || s.f.dz || s.c.dx || s.c.dz || under && (under.c.dx || under.c.dz) ||
+            over && (over.f.dx || over.f.dz))) {
+          const lo = Math.max(0, s.f.y, under ? under.c.y : 0);
+          const hi = Math.min(H, s.c.y, over ? over.f.y : H);
+          if (hi <= lo + EPS) continue;
+          poly = [point(start, lo), point(start, hi), point(end, hi), point(end, lo)];
+        } else {
+          poly = [point(start, 0), point(start, H), point(end, H), point(end, 0)];
+          poly = clip(clip(poly, s.f, 1), s.c, -1);
+          if (under) poly = clip(poly, under.c, 1);
+          if (over) poly = clip(poly, over.f, -1);
+          if (poly.length < 3) continue;
+        }
         let mat = 0;
-        if (part) mat = part === PART.RAIL ? 3 : 9;
-        else if (under && over) mat = 3;
+        if (under && over) mat = 3;
         else if (!lod && over && (over.stair || s.stair) && poly.every(p => p[1] - planeAt(s.f, p) <= 0.35 + EPS)) mat = 5;
         else if (!b.length && end - start <= 1.5) mat = 6;
         if ((axis ? -sign : sign) < 0) poly.reverse();
-        add(poly, axis ? [0, 0, sign] : [sign, 0, 0], s, mat);
+        const normal = axis ? [0, 0, sign] : [sign, 0, 0];
+        if (!b.boxes) { add(poly, normal, s, mat); continue; }
+        // A gap can contain a fitting plus a riser or several touching
+        // boxes. Paint only the actual box height, never the wall behind.
+        let rest = [poly];
+        for (const p of b.boxes) {
+          const next = [], lo = flat(p.y0), hi = flat(p.y1);
+          for (const face of rest) {
+            if (face.every(a => a[1] <= p.y0 + EPS) || face.every(a => a[1] >= p.y1 - EPS)) {
+              next.push(face); continue;
+            }
+            add(clip(clip(face,lo,1),hi,-1), normal, s, fitting[p.kind]);
+            if (face.some(a => a[1] < p.y0 - EPS)) next.push(clip(face,lo,-1));
+            if (face.some(a => a[1] > p.y1 + EPS)) next.push(clip(face,hi,1));
+          }
+          rest = next;
+        }
+        for (const face of rest) add(face, normal, s, mat);
       }
     }
     // Compare runs on either side of each grid line. Skip identical stacks
@@ -406,13 +510,23 @@
     // per pitch, not by the entire row of a many-storey tile.
     const lineKey = (fixed, u) => fixed + (2 * W) * Math.floor(u / g.pitch);
     function mark(v) {
+      // Most corners are shared by four faces; index each breakpoint once.
+      const key = v[0] * 1000000000 + v[2], column = lines[1].get(key);
+      if (column) {
+        for (const p of column) if (p[1] === v[1] && p[0] === v[0] && p[2] === v[2]) return;
+        column.push(v);
+      } else lines[1].set(key, [v]);
       register(0, lineKey(v[2], v[0]), v); register(2, lineKey(v[0], v[2]), v);
-      register(1, v[0] * 1000000000 + v[2], v);
     }
     for (const p of g.marks) mark(p);
     surfaces(g, lod, (poly, normal, s, material, fixture = 0) => {
       if (poly.length < 3) return;
-      const points = poly.map(p => p.map(round)).filter((p, i, a) => !same(p, a[(i + 1) % a.length]));
+      const points = [];
+      for (const p of poly) {
+        const v = [round(p[0]), round(p[1]), round(p[2])];
+        if (!points.length || !same(v, points.at(-1))) points.push(v);
+      }
+      if (points.length > 1 && same(points[0], points.at(-1))) points.pop();
       if (points.length < 3) return;
       const len = Math.hypot(...normal);
       faces.push({ points, normal: normal.map(v => Math.round(v * 127 / len)), id: s.zone, level: s.level, material, fixture });
@@ -463,7 +577,14 @@
       }
       const border = (a[other] === 0 || a[other] === W) && a[other] === b[other];
       if (axis !== 1 && border) for (const u of g.borders[axis + (a[other] === W)]) cut(u);
-      if (axis !== 1 && (border || (a[1] === 0 || a[1] === H) && a[1] === b[1])) {
+      const band = (a[1] === 0 || a[1] === H) && a[1] === b[1];
+      if (axis !== 1 && band && !border && a[other] === b[other]) {
+        const rows = g.projections[a[1] / H][axis / 2], u = a[other] / g.pitch;
+        for (let i = Math.ceil(u) - 1; i <= Math.floor(u); i++) {
+          if (rows[i]) for (const v of rows[i]) cut(v);
+        }
+      }
+      if (axis !== 1 && (border || band)) {
         for (let q = Math.floor(Math.min(from, b[axis]) / SNAP) + 1; q * SNAP < Math.max(from, b[axis]); q++) {
           const u = q * SNAP;
           if (border || a[other] !== b[other] || crosses(axis ? a[0] : u, a[1], axis ? u : a[2])) cut(u);
@@ -477,18 +598,32 @@
     }
     // Co-planar decks share most edge vertices. Keep each vertical riser
     // independent: GL computes the nosing from that face's highest vertex.
-    const shared = new Map(), remap = [];
+    // A millimetre bucket avoids building a coordinate string for every
+    // corner. Compare the actual position and attributes before sharing:
+    // sloped decks and clipped seams have sub-millimetre vertices.
+    const shared = new Map(), previous = [], remap = [];
     for (const { points, normal, id, material, level, fixture } of faces) {
       const loop = [], first = idx.length;
       for (let i = 0; i < points.length; i++) split(points[i], points[(i + 1) % points.length], loop);
       triangles(loop, normal, 0, idx);
-      const group = normal[1] ? `${normal}/${id}/${material}/${level}/${fixture}:` : '';
       for (let i = 0; i < loop.length; i++) {
-        const p = loop[i], key = group && group + p, seen = group ? shared.get(key) : undefined;
-        if (seen !== undefined) { remap[i] = seen; continue; }
+        const p = loop[i];
+        if (normal[1]) {
+          const key = (Math.round(p[0] * 1000) * 32768 + Math.round(p[2] * 1000)) * 32768 + Math.round(p[1] * 1000);
+          const head = shared.get(key);
+          let j = head;
+          for (; j !== undefined; j = previous[j]) {
+            if (mat[j] === material && zone[j] === id && lamp[j] === fixture && nrm[4*j+3] === level &&
+                pos[3*j] === p[0] && pos[3*j+1] === p[1] && pos[3*j+2] === p[2] &&
+                nrm[4*j] === normal[0] && nrm[4*j+1] === normal[1] && nrm[4*j+2] === normal[2]) break;
+          }
+          if (j !== undefined) { remap[i] = j; continue; }
+          if (head !== undefined) previous[mat.length] = head;
+          shared.set(key, mat.length);
+        }
         remap[i] = mat.length;
-        if (group) shared.set(key, remap[i]);
-        pos.push(...p); nrm.push(...normal, level); mat.push(material); zone.push(id); lamp.push(fixture);
+        pos.push(p[0],p[1],p[2]); nrm.push(normal[0],normal[1],normal[2],level);
+        mat.push(material); zone.push(id); lamp.push(fixture);
       }
       for (let i = first; i < idx.length; i++) idx[i] = remap[idx[i]];
     }
@@ -502,5 +637,5 @@
     const g = grid(world, tx, tz, band, rev, lod, origin);
     return { tx, tz, band, rev, lod, origin, ...triangulate(g, lod) };
   }
-  return { build };
+  return { build, fitting };
 });

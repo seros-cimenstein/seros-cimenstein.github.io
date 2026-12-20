@@ -83,6 +83,17 @@ if (require.main === module) {
       }
       check(engineList, /(\[[^\[\]]*\])\s*\.forEach\(function\s*\(f\)/);
       check(world2List, /(\[[^\[\]]*\])\s*\.forEach\(load\)/);
+      // The opt-in scripts run after registration, before app/world.js
+      // consumes the installers. Exercise the browser (not CommonJS) path.
+      const page = vm.createContext({ URLSearchParams, location: { search: '?world=2' } });
+      page.window = page;
+      for (const file of [...engineList().slice(0, -1), ...world2List()]) {
+        const before = { ...page };
+        vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), page, { filename: file });
+        for (const key of Object.keys(before)) {
+          if (page[key] !== before[key]) throw new Error(`${file} overwrites window.${key}`);
+        }
+      }
     } else {
       throw new Error('Usage: node tools/lib/engine.js --check | --print [world2]');
     }

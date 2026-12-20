@@ -26,7 +26,7 @@
   // and minimum one-row fixture texture. IDs stay in JS, not on the GPU.
   function meshGPU(mesh, spans) {
     if (!mesh.idx.length) return 0;
-    const edges = mesh.mat.includes(3) || mesh.mat.includes(4) || mesh.mat.includes(5);
+    const edges = mesh.mat.some(id => id >= 3 && id <= 5 || id === 9 || id >= 12 && id <= 20);
     return size(mesh) + (edges ? 4 * mesh.mat.length : 0) + 32 * Math.max(1, spans.zones.length / 13);
   }
   function lightBytes(light, upload = false) {

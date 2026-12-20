@@ -5,10 +5,12 @@
 
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
-  const api = factory(node ? require('./10-district.js') : root.WorldDistrict);
+  const api = factory(node ? require('./10-district.js') : root.WorldDistrict,
+    node ? require('./40-joins.js') : root.WorldJoins,
+    node ? require('./05-kinds.js') : root.WorldKinds);
   root.WorldPassages = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (D) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, Joins, { FLOOR }) {
   const { frame, overlap, opposite } = D;
 
   const reach = 128; // beyond each mouth, not from the middle of the mass
@@ -64,7 +66,13 @@
     const a = p.zone(t.approach), b = p.zone(t.reveal);
     p.floor(t.approach, a, 0); p.floor(t.squeeze, p.zone(t.squeeze), 0); p.floor(t.reveal, b, 0);
     for (const [i, r] of t.mouths.entries()) p.floor(r, i ? b : a, 0);
-    if (t.low) p.ops.push(b => b.solid(t.low, 1500, Infinity));
+    const axis = t.side[1] === 'x' ? 'z' : 'x';
+    if (!t.low) Joins.record(p, 'dogleg', t.squeeze, axis, 0, 2600, a, b);
+    else {
+      const h = p.fixed(`joins.low.${t.low.x0}.${t.low.z0}`)(12, 15) * 100;
+      p.ops.push(b => b.solid(t.low, h, Infinity));
+      Joins.record(p, 'lowSide', t.low, axis, 0, h, a, b);
+    }
     const [near, far] = t.sights;
     if (t.kind !== 'gate') protect(p, near);
     protect(p, far);
@@ -235,6 +243,7 @@
   // an exit into the broad plate on either side of a district boundary.
   function outlets(p) {
     const draw = p.stream('avenue.outlets');
+    const finish = p.stream('joins.carpet');
     for (const { rect: r, axis } of p.region.lanes) {
       const u = axis === 'x' ? 'z' : 'x';
       if (!overlap(r, p.info.bounds)) continue;
@@ -250,6 +259,14 @@
             [u + '0']: edge - (k ? 6 : reach), [u + '1']: edge + (k ? reach : 6) };
           if (!p.inside(landing) || p.taken.some(a => a !== r && overlap(a, landing))) continue;
           p.taken.push(landing);
+          // Past the cheek, a differently worn run of carpet can carry on
+          // where the wall itself stopped. No step or threshold strip.
+          if (Joins.chance(p, finish, 'finish')) {
+            const patch = { ...landing, [u + (1 - k)]: edge };
+            const room = p.zone(patch, undefined, FLOOR.FELT), y = p.info.datum;
+            p.close(patch); p.air(patch, y, y + 2600, room);
+            Joins.record(p, 'finish', patch, u, y, 2600, p.common, room);
+          }
           opened = true; hand = 1 - k;
           break;
         }
@@ -310,6 +327,122 @@
     }
   }
 
+  // A stair cut into the shoulder of a long run continues into a room
+  // *under* the ordinary carpet. Sometimes a second, smaller opening
+  // looks into that room before the stair comes into view. The two rims
+  // belong to this district; do not borrow a landing over a plate seam.
+  function underwalk(p, frame, axis, width, run, pitch, depth, tail, draw) {
+    const { at, box } = frame, across = axis === 'x' ? 'z' : 'x';
+    const high = p.info.datum, low = high - pitch, roof = high + 2600;
+    const last = depth + run, bay = box(0, -tail, width, last + 4);
+    // Fit the apron to the half-metre seams of the old ceiling wings.
+    // Otherwise a low wing can leave a single q of soffit against a road.
+    bay.x0 = D.even(bay.x0); bay.x1 = -D.even(-bay.x1);
+    bay.z0 = D.even(bay.z0); bay.z1 = -D.even(-bay.z1);
+    const chamber = box(0, -tail, width, depth);
+    const hole = box(2, 0, width - 2, last), flight = box(2, depth, width - 2, last);
+    const room = p.zone(chamber), steps = p.zone(flight, undefined, FLOOR.STAIR);
+    (p.sunken ??= []).push({ rect: bay, room: chamber, axis, low });
+    const centre = Math.floor(width / 2);
+    const dir = at(0, 0)[axis] > at(0, 1)[axis] ? '-' + axis : axis;
+    p.storey(-1);
+    p.taken.push(bay); p.mask.push([hole, 0]);
+    p.close(bay); p.air(bay, high, roof);
+    p.air(chamber, low, high - draw(510, 740), room);
+    p.close(hole); p.air(box(2, 0, width - 2, depth), low, roof, room);
+    p.ops.push(b => b.stairs(flight, { axis: dir, floor: low, rise: pitch, going: 1, ceiling: roof, zone: steps }));
+    Joins.record(p, 'stair', flight, axis, low, roof - low, room, p.common, {
+      approach: { ...at(centre, depth - 3), y: low }, landing: { ...at(centre, last + 3), y: high },
+      treads: { rect: flight, axis: dir, low, high, going: 1, both: true }
+    });
+    const height = draw(92, 107) * 10;
+    const rail = (r, normal) => Joins.record(p, 'overlook', r, normal, high, height,
+      p.common, p.common, { rail: true });
+    function rim(first, end, stair) {
+      const r = box(2, first, width - 2, stair ? depth : end);
+      Joins.record(p, 'overlook', r, axis, low, roof - low, p.common, room, { view: true });
+      rail(box(1, first, 2, end), across);
+      rail(box(width - 2, first, width - 1, end), across);
+      rail(box(2, first - 1, width - 2, first), axis);
+      if (!stair) rail(box(2, end, width - 2, end + 1), axis);
+    }
+    rim(0, last, true);
+    if (tail >= 19 && Joins.chance(p, draw, 'overlook')) {
+      const first = -tail + 3, end = -draw(5, 8);
+      const preview = box(2, first, width - 2, end);
+      p.mask.push([preview, 0]); p.air(preview, low, roof, room);
+      rim(first, end, false);
+    }
+  }
+  // A long arrival should not have all its changes of level hidden behind
+  // the outer wall. Sink one edge of the reserved strip, keeping a straight
+  // central walk and the axial view from the blind corner. On a long run
+  // the first opening can be well away from the stair into the same room.
+  function arrivals(p) {
+    const draw = p.stream('joins.arrival');
+    const lanes = p.region.lanes.filter(l => !l.port).map(l => l.rect);
+    const routes = p.crossings.flatMap(({ route: t }) => t.sights);
+    let left = 2;
+    for (const r of [...routes, ...lanes]) {
+      if (!overlap(r, p.info.bounds)) continue;
+      const axis = D.width(r) > D.depth(r) ? 'x' : 'z', u = axis === 'x' ? 'z' : 'x';
+      const lo = Math.max(r[axis + '0'], p.info.bounds[axis + '0']) + 12;
+      const hi = Math.min(r[axis + '1'], p.info.bounds[axis + '1']) - 12;
+      const width = Math.min(draw(10, 14), D.even((r[u + '1'] - r[u + '0'] - 4) / 2));
+      if (width < 10 || hi - lo < 64) continue;
+      const pitch = draw(30, 36) * 100, run = Math.ceil(pitch / 140), depth = draw(12, 18);
+      const n = Math.min(hi - lo, run + depth + draw(32, 60)), tail = n - run - depth - 4;
+      const side = draw(0, 1), reverse = draw(0, 1), start = draw(0, hi - lo - n);
+      let built = false;
+      for (let i = 0; i <= hi - lo - n && !built; i += 12) for (const k of [side, 1 - side]) {
+        const v = lo + (start + i) % (hi - lo - n + 1);
+        const origin = { [axis]: v + (reverse ? n - tail : tail), [u]: r[u + k] };
+        const f = frame(origin.x, origin.z, (reverse ? '-' : '+') + axis, k ? -1 : 1);
+        const test = D.grow(f.box(0, -tail, width, n - tail), 2);
+        if (!p.clear(test)) continue;
+        underwalk(p, f, axis, width, run, pitch, depth, tail, draw);
+        built = true;
+        break;
+      }
+      if (built && !--left) break;
+    }
+  }
+  function shoulders(p) {
+    if (p.info.section.calm) return;
+    const draw = p.stream('joins.underwalk');
+    let left = draw(2, 4);
+    for (const road of p.open) {
+      if (!overlap(road, p.info.bounds)) continue;
+      const axis = D.width(road) > D.depth(road) ? 'x' : 'z', u = axis === 'x' ? 'z' : 'x';
+      const lo = Math.max(road[axis + '0'], p.info.bounds[axis + '0']);
+      const hi = Math.min(road[axis + '1'], p.info.bounds[axis + '1']);
+      if (hi - lo < 48 || !Joins.chance(p, draw, 'gallery')) continue;
+      const width = draw(10, 16), pitch = draw(2820, 3530), run = Math.ceil(pitch / 138);
+      const depth = draw(9, 17), tail = Math.min(draw(8, 32), hi - lo - run - depth - 4);
+      if (tail < 4) continue;
+      const n = run + depth + tail + 4, sign = draw(0, 1) ? '+' : '-';
+      const start = draw(0, hi - lo - n), first = draw(0, 1);
+      // Prefer the outside. Within a wide avenue the shoulder can also
+      // sit flush with one edge; preserve the whole central walk.
+      const margin = road[u + '1'] - road[u + '0'];
+      let built = false;
+      for (const offset of [4, 0, -Math.min(width, Math.floor((margin - 12) / 2))]) {
+        if (built || offset < 0 && !p.region.lanes.some(l => l.rect === road)) continue;
+        for (let i = 0; i <= hi - lo - n && !built; i += 6) for (const side of [first, 1 - first]) {
+          const hand = side ? 1 : -1, v = lo + (start + i) % (hi - lo - n + 1);
+          const origin = { [axis]: v + (sign === '+' ? tail : n - tail), [u]: road[u + side] + hand * offset };
+          const f = frame(origin.x, origin.z, sign + axis, hand), r = f.box(0, -tail, width, n - tail);
+          const test = D.grow(r, 3);
+          if (!p.inside(test) || p.taken.some(a => a !== road && overlap(a, test))) continue;
+          underwalk(p, f, axis, width, run, pitch, depth, tail, draw);
+          built = true;
+          break;
+        }
+      }
+      if (built && !--left) break;
+    }
+  }
+
   // Carry the cheek into the arriving room. Its long edge leads right
   // into the opening rather than to a crack between two wall ends. The
   // short side ends earlier; the visitor can see into the next bay.
@@ -340,6 +473,8 @@
       if (t.kind !== 'gate') lead(t.sights[0], opposite(t.side), t.mouths[0]);
       lead(t.sights[1], t.side, t.mouths[1]);
     }
+    arrivals(p);
+    shoulders(p);
   }
   function describe(p) {
     p.info.passages = p.crossings.map(({ route: t }) => ({

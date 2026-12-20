@@ -7,10 +7,11 @@
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./01-base.js') : root.WorldBase,
     node ? require('./02-regions.js') : root.WorldRegions,
-    node ? require('./03-spans.js') : root.WorldSpans);
+    node ? require('./03-spans.js') : root.WorldSpans,
+    node ? require('./45-parts.js') : root.WorldFittings);
   root.WorldLights = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, Regions, S) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, Regions, S, Parts) {
   const W = Base.TILE * 250, H = Base.BAND * 250;
   const dead = 0, on = 1, dim = 2, tinted = 3;
   const contains = (r, x, z) => x >= r.x0 && z >= r.z0 && x < r.x1 && z < r.z1;
@@ -86,7 +87,10 @@
         const far = branch === 2, below = room !== p.room;
         if (mod(u, far ? 2 : below ? 3 : 4) || mod(v, far ? 2 : below ? 3 : 4)) return;
         if (far) return [group + ':edge', on, 'edge'];
-        return [group + ':' + u, below ? on : mod(u / 4, 5) === 1 ? dead : dim, 'plaza'];
+        // A return can open all the way up to the plaza's ceiling.
+        // Its live circuit is separate even at the same height and row.
+        if (below) return [group + ':return:' + u, on, 'plaza'];
+        return [group + ':' + u, mod(u / 4, 5) === 1 ? dead : dim, 'plaza'];
       }
     }
     const wing = lighting.runs.find(b => contains(b.rect, qx, qz)) || lighting.wings.find(b => contains(b.rect, qx, qz));
@@ -123,12 +127,27 @@
     return [group + ':' + line, cycle[mod(line, cycle.length)], kind];
   }
 
+  // Sconces share the bake and source coordinates with the ceiling lights,
+  // but are not ceiling sockets: never split a ceiling or address a troffer
+  // texture row for one. Put the source inside the diffuser, on the air side.
+  const sconces = new WeakMap();
+  function wall(t) {
+    if (sconces.has(t)) return sconces.get(t);
+    const rows = [];
+    for (const b of Parts.list(t)) if (b.kind === 'wallLamp') {
+      const x = (b.x0+b.x1)/2, y = (b.y0+b.y1)/2, z = (b.z0+b.z1)/2;
+      rows.push({ x, y, z, id: `${x},${y},${z}`, kind: 'wallLamp', state: on, intensity: .52, unsteady: 0 });
+    }
+    sconces.set(t,rows);
+    return rows;
+  }
   const fixtures = new WeakMap();
   function district(world, region, index, band) {
     const t = world.district(region, index, band);
     if (fixtures.has(t)) return fixtures.get(t);
     const lighting = world.lighting(region, index), result = [], a = t.zones;
-    const grids = new Map(), phase = [];
+    const grids = new Map(), phase = [], finish = {};
+    const suspended = Parts.list(t).filter(b => b.kind === 'exit' || b.kind === 'door' || b.kind === 'frame');
     for (let j = 0; j < a.length; j += 13) {
       if (a[j + 5] === -1) continue;
       const grid = [a[j + 1], a[j + 2], a[j + 3], a[j + 4]], key = grid.join();
@@ -143,7 +162,7 @@
         const k = t.columns[(qz - t.z0) * (t.x1 - t.x0) + qx - t.x0];
         let j = t.offsets[k];
         while (j < t.offsets[k + 1] && t.ceiling[j] !== ceiling) j++;
-        if (j === t.offsets[k + 1] || phase[t.zone[j]] !== grid) return false;
+        if (j === t.offsets[k + 1] || phase[t.zone[j]] !== grid || S.finish(t,j,finish).ceiling === 1) return false;
       }
       return true;
     }
@@ -160,6 +179,7 @@
           if (t.planes[c + 3] || t.planes[c + 4] || y === 0x7fffffff || y - S.floor(t, i, x / 1000, z / 1000) * 1000 < 1100) continue;
           const pick = circuit(lighting, t, i, x, y, z, u, v, w, h);
           if (!pick || !fits(Math.floor(x0 / 250), Math.floor(z0 / 250), Math.ceil((x0 + w) / 250), Math.ceil((z0 + h) / 250), t.ceiling[i], grid)) continue;
+          if (suspended.some(b => b.y1 === y && b.x0 < x0+w && b.x1 > x0 && b.z0 < z0+h && b.z1 > z0)) continue;
           const [group, state, kind, power = 1] = pick;
           const intensity = state === dead ? 0 : state === dim ? .45 : power;
           const relay = `${Math.floor(x / W)},${Math.floor(z / W)},${Math.ceil(y / H) - 1}`;
@@ -187,7 +207,7 @@
           const t = world.district(r, e.index, band);
           // A tiny district cache can evict and reconstruct a volume
           // between two disjoint runs. Count its lamps once by plan ID.
-          fn(t, e, seen.has(e.index) ? [] : district(world, r, e.index, band));
+          fn(t, e, seen.has(e.index) ? [] : district(world, r, e.index, band).concat(wall(t)));
           seen.add(e.index);
         }
       }
@@ -218,5 +238,5 @@
     for (let i = 0; i < t.floor.length; i++) keys.add(level(t, i));
     return [...keys].sort((a, b) => a - b);
   }
-  return { plan, district, visit, tile, levels, level };
+  return { plan, district, visit, tile, levels, level, wall };
 });

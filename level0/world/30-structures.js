@@ -7,10 +7,12 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./01-base.js') : root.WorldBase,
-    node ? require('./05-kinds.js') : root.WorldKinds);
+    node ? require('./05-kinds.js') : root.WorldKinds,
+    node ? require('./03-spans.js') : root.WorldSpans,
+    () => node ? require('./40-joins.js') : root.WorldJoins);
   root.WorldStructures = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, { FLOOR, PART }) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, { FLOOR, PART }, S, joins) {
   const sides = ['-z', '+x', '+z', '-x'];
   const mid = n => Math.floor(n / 2);
   const box = (x0, z0, x1, z1) => ({ x0, z0, x1, z1 });
@@ -222,6 +224,48 @@
           }
         }
       }
+      // The low room's approach also runs beneath the standing lanes.
+      // Break its roof between posts, on the far side of the next bay.
+      // Each opening has a real lower return via the original feed.
+      p.walks = []; p.cuts = []; p.stairs = [];
+      const avoid = [grow(p.hole, 6), ...p.rows, ...p.screens.map(s => s.rect)];
+      for (const horizontal of [false, true]) for (const side of [0, 1]) {
+        const depth = horizontal ? d : w, length = horizontal ? w : d;
+        const edge = draw(16, 22), a = side ? depth - edge : 2;
+        const strip = (x, z, u, v) => horizontal ? box(z, x, v, u) : box(x, z, u, v);
+        p.walks.push(strip(a, 2, a + edge - 2, length - 2));
+        // Fold long basement walks back up into the standing lanes.
+        // Check both directions, so an orthogonal pair of walks can
+        // meet at an upper or lower landing rather than a long circuit.
+        if (!horizontal || length >= 280) {
+          const x = side ? depth - 10 : 2, n = draw(25, 29);
+          for (let z = draw(22, 33); z + 2 * n + 18 < length - 23; z += 12) {
+            const end = z + 2 * n + 18;
+            const shell = strip(x, z, x + 8, end);
+            const pad = grow(shell, 4);
+            if (avoid.some(r => overlaps(r, pad)) || ports.some(a => horizontal ?
+              a.side.endsWith('z') && a.x + a.width / 2 >= pad.x0 && a.x - a.width / 2 <= pad.x1 :
+              a.side.endsWith('x') && a.z + a.width / 2 >= pad.z0 && a.z - a.width / 2 <= pad.z1)) continue;
+            const fill = strip(a, z, a + edge - 2, end);
+            if (overlaps(fill, p.under) || overlaps(fill, p.feed)) continue;
+            p.posts = p.posts.filter(r => !overlaps(r, pad));
+            const start = side ? x + 2 : x;
+            p.stairs.push({ fill, shell, horizontal, first: strip(start, z, start + 6, z + n),
+              last: strip(start, end - n, start + 6, end) });
+            avoid.push(pad);
+            break;
+          }
+        }
+        for (let z = draw(22, 36); z < length - 36;) {
+          const width = draw(7, 10), end = Math.min(length - 22, z + draw(12, 24));
+          const x = side ? depth - 6 - width : 6;
+          const cut = strip(x, z, x + width, end);
+          if (avoid.some(r => overlaps(r, grow(cut, 2)))) { z += 4; continue; }
+          p.posts = p.posts.filter(r => !overlaps(r, grow(cut, 4)));
+          p.cuts.push(cut);
+          z = end + draw(56, 92);
+        }
+      }
     } else if (kind === 'shaft') {
       w = pick(Math.max(48, minX), Math.min(maxX, Math.max(112, minX)));
       d = pick(Math.max(56, minZ), Math.min(maxZ, Math.max(112, minZ)));
@@ -318,6 +362,24 @@
       other = zone(1, plan.y0, (area(p.under) + area(p.feed)) * 2600);
       air(p.feed, plan.y0, plan.y0 + 2600, other);
       air(p.under, plan.y0, plan.y0 + 2600, other);
+      for (const walk of p.walks) air(walk, plan.y0, plan.y0 + 2600, other);
+      for (const cut of p.cuts) {
+        air(cut, plan.y0, y1, other);
+        guard(cut, 0, 850);
+      }
+      for (const { fill, shell, first, last, horizontal } of p.stairs) {
+        mass(fill, plan.y0, 0);
+        const steps = zone(2, 0, area(shell) * y1, FLOOR.STAIR);
+        const forward = turn + (horizontal ? 3 : 0);
+        for (const [flight, rotation] of [[first, forward], [last, forward + 2]]) {
+          mass(horizontal ? box(flight.x0, shell.z0, flight.x1, shell.z1) :
+            box(shell.x0, flight.z0, shell.x1, flight.z1), 0, y1);
+          b.stairs(rect(flight), {
+            axis: ['z', '-x', '-z', 'x'][rotation % 4], floor: baseY + plan.y0,
+            rise: -plan.y0, going: 1, ceiling: baseY + y1, zone: steps
+          });
+        }
+      }
       air(p.hole, plan.y0, p.holeClear, other);
       guard(p.hole, 0, 750);
       entrances(main);
@@ -351,5 +413,300 @@
     } else throw new RangeError('unknown structure ' + kind);
   }
 
-  return { plan, build };
+  // Lesser footprints are drawn before finding a site. The same numbers
+  // drive the cut, the portals, the return paths and the variation check.
+  // Distances in q; pitches, headroom, slot and rises in mm.
+  const RANGES = {
+    atrium: { w: [60, 104], d: [66, 119], pitch: [3100, 4070], rim: [11, 17], decks: [2, 3], slot: [350, 790] },
+    terraces: { w: [38, 86], steps: [3, 8], tread: [4, 9], riser: [100, 186], path: [6, 14], crown: [7, 22] },
+    pitField: { cols: [2, 6], rows: [3, 8], pitW: [5, 15], pitD: [5, 17], aisle: [5, 10], pitch: [2920, 4480] },
+    squeezeHall: { w: [16, 43], d: [120, 200], roof: [2450, 3900], lift: [280, 680], throat: [6, 16] },
+    restlessFloor: { w: [50, 87], d: [67, 102], pitch: [2860, 3950], pitW: [6, 14], pitD: [7, 15], lift: [190, 360] },
+    stairToNowhere: { w: [26, 55], steps: [8, 22], tread: [2, 3], riser: [125, 196], crown: [6, 15] },
+    bridge: { w: [33, 72], span: [15, 53], rise: [2530, 4110], path: [6, 15] },
+    walkableWall: { w: [10, 22], d: [43, 106], shift: [2, 5], roof: [2050, 3420] },
+    cvEcho: { east: [10, 43], south: [9, 32], north: [3, 16] }
+  };
+  const LESSER = Object.keys(RANGES);
+  function dimensions(kind, seed, { x, z, salt }) {
+    const draw = Base.rng(seed, 'lesser.form.' + kind, x, z, salt);
+    const turn = draw(0, 3), a = { turn };
+    for (const [name, [lo, hi]] of Object.entries(RANGES[kind])) a[name] = draw(lo, hi);
+    let { w, d } = a;
+    if (kind === 'terraces' || kind === 'stairToNowhere') d = 24 + a.crown + a.steps * a.tread * (kind === 'terraces' ? 2 : 1);
+    if (kind === 'pitField') {
+      w = 28 + a.cols * (a.pitW + a.aisle);
+      d = Math.max(56, 20 + a.rows * (a.pitD + a.aisle));
+    }
+    if (kind === 'bridge') d = 24 + a.span + 2 * Math.ceil(a.rise / 138);
+    if (kind === 'cvEcho') { w = 40 + a.east; d = a.north + 32 + a.south; }
+    return { w: w + w % 2, d: d + d % 2, turn, params: a };
+  }
+
+  // The local plan has its entrance at -z. Rotate the actual flight,
+  // openings, plane gradients and rail strips together with the footprint.
+  function lesser(p) {
+    const J = joins(), { info, cell, seed } = p, { datum } = info;
+    const draw = p.stream('lesser.site');
+    let kind = cell.lesser, shape, r;
+    for (let i = 0; i < 12 && !r; i++) {
+      // A long hall doesn't fit every plate. Try different proportions and
+      // orientations first; spend a leftover bay on a smaller regional kin.
+      if (i === 6) kind = p.region.lean[draw(0, p.region.lean.length - 1)];
+      if (i === 9) kind = 'walkableWall';
+      shape = dimensions(kind, seed, { x: cell.x, z: cell.z, salt: info.rerolls * 12 + i });
+      const { w, d, turn } = shape;
+      r = p.place(draw, turn % 2 ? d : w, turn % 2 ? w : d, 8, 60);
+      if (r && kind === 'cvEcho' && p.region.home && overlaps(r, grow(p.region.home.bounds, 216))) r = null;
+    }
+    if (!r) return;
+    p.taken.push(grow(r, 3)); p.mask.push([r, 0]); p.close(r);
+    const { w, d, turn, params: a } = shape;
+    const { rect, port } = frame(w, d, turn, r.x0, r.z0);
+    const dir = ['z', '-x', '-z', 'x'][turn], axis = dir.at(-1), u = axis === 'x' ? 'z' : 'x';
+    const opposite = dir[0] === '-' ? axis : '-' + axis;
+    const ports = [], main = p.zone(r), drawForm = p.stream('lesser.detail.' + kind);
+    const item = info.lesser = { kind, rect: r, params: a, baseY: datum, y0: datum, y1: datum, ports };
+    const local = (x, z, y) => {
+      const c = rect(box(x, z, x, z));
+      return { x: c.x0, z: c.z0, y: datum + y };
+    };
+    function slope(z, h, rise, run) {
+      const c = local(0, z, h), delta = dir[0] === '-' ? -rise : rise;
+      return S.plane(c.x, c.z, c.y, axis === 'x' ? delta : 0, axis === 'z' ? delta : 0, run);
+    }
+    const height = h => Array.isArray(h) ? h : h + datum;
+    const air = (q, y, h, room = main) => p.air(rect(q), height(y), height(h), room);
+    const mass = (q, y = -Infinity, h = Infinity) => p.ops.push(b => b.solid(rect(q), height(y), height(h)));
+    const open = (name, q, normal, y, h, from, to, flags) =>
+      J.record(p, name, rect(q), normal, y + datum, h, from, to, flags);
+    function mouth(side, c, half, h, room = main, length = 2) {
+      const x = side === '-x' ? 0 : side === '+x' ? w : c;
+      const z = side === '-z' ? 0 : side === '+z' ? d : c;
+      const q = side === '-x' ? box(0, c - half, length, c + half) :
+        side === '+x' ? box(w - length, c - half, w, c + half) :
+        side === '-z' ? box(c - half, 0, c + half, length) : box(c - half, d - length, c + half, d);
+      const a = port({ x, z, side, y: datum, width: 2 * half, height: h, role: 'approach', walk: true });
+      ports.push(a);
+      air(q, 0, h, room);
+      open('broad', q, a.side[1], 0, h, p.common, room);
+    }
+    function stairs(q, low, high, roof, going, back, from, to, name = 'stair') {
+      const tread = rect(q), axisDir = back ? opposite : dir;
+      const start = back ? q.z1 + 3 : q.z0 - 3, stop = back ? q.z0 - 3 : q.z1 + 3;
+      const c = mid(q.x0 + q.x1), zone = p.zone(tread, undefined, FLOOR.STAIR);
+      p.ops.push(b => b.stairs(tread, { axis: axisDir, floor: datum + low,
+        rise: high - low, going, ceiling: datum + roof, zone }));
+      return open(name, q, axis, low, roof - low, from, to, {
+        approach: local(c, start, low), landing: local(c, stop, high),
+        treads: { rect: tread, axis: axisDir, low: datum + low, high: datum + high, going, both: high - low > 1200 }
+      });
+    }
+    const chance = name => J.chance(p, drawForm, name);
+    function rail(q, y, room, name, normal = u) {
+      open(name, q, normal, y, drawForm(90, 108) * 10, room, room, { rail: true });
+    }
+    const cx = mid(w), cz = mid(d);
+    let roof = a.roof || drawForm(24, 39) * 100;
+    if (kind === 'cvEcho') {
+      // render/01-chunks.js:36–43, inclusive metre cells. Room 0 is
+      // [2,10)², the west doorway [4,6), A and C both start at 6.
+      // Keep the original room and mouths; vary how far A and C survive.
+      roof = 2600;
+      const z = a.north;
+      air(box(8, z, 40, z + 32), 0, roof);
+      mouth('-x', z + 12, 4, roof, main, 8);
+      mouth('+x', z + 24, 8, roof, main, w - 40);
+      mouth('+z', 32, 8, roof, main, d - z - 32);
+    } else if (kind === 'atrium') {
+      const { pitch, rim, decks, slot } = a, cut = box(rim, rim, w - rim, d - rim);
+      const hall = box(2, 2, w - 2, d - 2), run = Math.ceil(pitch / 140);
+      const clear = pitch - drawForm(510, 820), front = drawForm(11, 18);
+      const floors = [main];
+      roof = (decks - 1) * pitch + drawForm(2350, 3700);
+      for (let i = 0; i < decks; i++) {
+        if (i) floors.push(p.zone(r));
+        p.storey(i);
+        air(hall, i * pitch, i + 1 === decks ? roof : i * pitch + clear, floors[i]);
+      }
+      air(cut, 0, roof);
+      for (let i = 1; i < decks; i++) {
+        const y = pitch * i, h = i + 1 === decks ? roof : y + clear;
+        const flight = i === 1 ? box(2, front, rim - 2, front + run) :
+          box(w - rim + 2, d - front - run, w - 2, d - front);
+        // The opening must clear the full ascent, not just the top step.
+        mass(flight, y - pitch, h);
+        stairs(flight, y - pitch, y, h, 1, i === 2, floors[i - 1], floors[i]);
+        const screen = box(rim, rim - 2, w - rim, rim);
+        mass(screen, y, h);
+        const sky = i === 1 && chance('skywalk');
+        const span = drawForm(6, 10), x = drawForm(rim + 11, w - rim - span - 3);
+        const slit = box(rim + drawForm(2, 4), rim - 2, sky ? x - 2 : w - rim - drawForm(2, 6), rim);
+        air(slit, y, y + slot, floors[i]);
+        open('overlook', slit, axis, y, slot, floors[i], main, { view: true });
+        const gallery = box(rim, d - rim, w - rim, d - 2);
+        const unrailed = !sky && !chance('overlook');
+        open('gallery', gallery, axis, y, h - y, floors[i], main, { unrailed });
+        for (const x of [rim - 1, w - rim]) rail(box(x, rim, x + 1, d - rim), y, floors[i], 'gallery');
+        if (!unrailed) {
+          const back = (l, r) => rail(box(l, d - rim, r, d - rim + 1), y, floors[i], 'overlook', axis);
+          if (sky) { back(rim, x); back(x + span, w - rim); }
+          else back(rim, w - rim);
+        }
+        if (sky) {
+          // A bridge crossing the well needs a proper landing, not a
+          // walkway running straight into the low overlook slot.
+          const walk = box(x, rim, x + span, d - rim);
+          mass(walk, y - pitch + clear, y);
+          air(walk, y, roof, floors[i]);
+          const end = box(x, rim - 2, x + span, rim);
+          air(end, y, h, floors[i]);
+          for (const edge of [x, x + span - 1]) rail(box(edge, rim, edge + 1, d - rim), y, floors[i], 'skywalk');
+          open('skywalk', walk, axis, y, roof - y, floors[i], floors[i]);
+        }
+      }
+      mouth('-z', cx, drawForm(4, mid(w - 2 * rim)), clear);
+      mouth('+z', cx + drawForm(-5, 5), drawForm(4, 10), clear);
+      // Let a long flank meet the ordinary floor. Seen obliquely, the
+      // underside of the balcony first reads as the ordinary ceiling.
+      if (chance('gallery')) mouth('+x', cz, drawForm(7, cz - 5), clear);
+    } else if (kind === 'pitField' || kind === 'restlessFloor') {
+      const { pitch, pitW, pitD } = a, run = Math.ceil(pitch / 138), lower = p.zone(r);
+      p.storey(-1); item.y0 -= pitch;
+      const field = box(2, 2, w - 2, d - 2);
+      (p.sunken ??= []).push({ rect: r, room: rect(field), axis: u, low: datum - pitch });
+      air(field, 0, roof);
+      air(field, -pitch, -drawForm(500, 760), lower);
+      // A continuous lower carpet collects every deep hole. Keep an
+      // unobstructed aisle to a common stair on *both* levels.
+      // Bring the foot of each pit flight in from the blind corner.
+      // Face the room below and climb towards the entrance, not vice versa.
+      const end = d - 10 - run;
+      const start = drawForm(kind === 'pitField' ? Math.max(10, end - 16) : 10, end);
+      const wing = kind === 'pitField' ? 17 : 11;
+      const flight = box(2, start, wing, start + run);
+      mass(flight);
+      stairs(flight, -pitch, 0, roof, 1, false, lower, main);
+      function pit(q, deep) {
+        if (!deep) { air(q, -drawForm(130, 260), roof); return; }
+        air(q, -pitch, roof, lower);
+        const c = mid(q.x0 + q.x1);
+        J.descent(p, kind === 'pitField' ? 'pitField' : 'drop', rect(q), axis, main, lower,
+          local(c, q.z0 - 3, 0), local(c, mid(q.z0 + q.z1), -pitch), roof);
+      }
+      let second;
+      if (kind === 'pitField') {
+        // The far aisle must not end under a whole field of holes, with
+        // the only visible way up facing away across the room. Bring it
+        // back to the other entrance on the unused opposite margin.
+        second = d - start - run;
+        const oppositeWing = 6 + a.aisle;
+        const returnFlight = box(w - oppositeWing, second, w - 2, second + run);
+        mass(returnFlight);
+        stairs(returnFlight, -pitch, 0, roof, 1, true, lower, main);
+        const { cols, rows, aisle } = a, first = drawForm(0, cols - 1), last = drawForm(0, rows - 1);
+        const railed = chance('bridge') ? drawForm(1, cols - 1) : 0;
+        // On a long field, the solid strips between holes continue down
+        // as supporting walls. Alternate the free end, leaving a broad
+        // edge aisle that leads directly to each of the two flights.
+        const supports = p.stream('pit.bearing');
+        // Even a short field can have a broad uninterrupted diagonal
+        // below it. Carry one web down between its holes as well.
+        for (let j = Math.min(rows - 2, supports(1, 2)); j < rows - 1; j += supports(2, 3)) {
+          const z = 10 + j * (pitD + aisle) + pitD;
+          const inset = Math.min(supports(5, 10), mid(w - wing - oppositeWing - 2));
+          const left = z >= d / 2 || z + 6 > start;
+          const right = z < d / 2 || z < second + run + 4;
+          mass(box(left ? wing + inset : 2, z, right ? w - oppositeWing - inset : w - 2, z + 2), -pitch, -500);
+          // Return the bearing into one of the solid aisles. Leave the
+          // next row and both stair approaches open beyond the wall end.
+          if (cols > 2) {
+            const x = 20 + supports(1, cols - 2) * (pitW + aisle) + pitW;
+            const length = supports(4, pitD + aisle - 3);
+            mass(box(x, z - length, x + 2, z), -pitch, -500);
+          }
+        }
+        for (let i = 0; i < cols; i++) {
+          const x = 20 + i * (pitW + aisle);
+          for (let j = 0; j < rows; j++) {
+            const z = 10 + j * (pitD + aisle);
+            pit(box(x, z, x + pitW, z + pitD), (i === first && j === last) || chance('pitField'));
+          }
+          if (i === railed && railed) {
+            const end = 10 + rows * (pitD + aisle) - aisle;
+            for (const edge of [x - aisle, x - 1]) rail(box(edge, 10, edge + 1, end), 0, main, 'bridge');
+          }
+        }
+      } else {
+        const side = drawForm(18, w - 10 - pitW), z = d - 10 - pitD;
+        pit(box(side, z, side + pitW, z + pitD), true);
+        const spread = mid(z - 19), width = drawForm(8, w - 31);
+        const rug = box(18, 10, 18 + width, 10 + 2 * spread);
+        mass(rug, -400, roof);
+        air({ ...rug, z1: 10 + spread }, slope(10, 0, a.lift, spread), roof);
+        air({ ...rug, z0: 10 + spread }, slope(10 + spread, a.lift, -a.lift, spread), roof);
+        open('carpetRise', rug, axis, 0, roof, main, main);
+        for (let j = 9; j + 5 < z - 4; j += 9) pit(box(w - 10, j, w - 4, j + drawForm(4, 7)), false);
+      }
+      mouth('-z', cx, drawForm(4, 7), roof);
+      mouth('+z', cx, drawForm(4, 7), roof);
+      if (chance('gallery')) {
+        const centre = second ? mid(second) : cz;
+        mouth('+x', centre, drawForm(3, centre - 2), roof);
+      }
+    } else if (kind === 'squeezeHall') {
+      // The carpet climbs and the ceiling descends independently. Keep
+      // level ground at both portals, and 1200 mm at the narrowest point.
+      const stop = d - 18 - a.throat, run = stop - 7, head = 1200 + a.lift;
+      air(box(2, 2, w - 2, 7), 0, roof);
+      air(box(2, 7, w - 2, stop), slope(7, 0, a.lift, run), slope(7, roof, head - roof, run));
+      const throat = box(2, stop, w - 2, stop + a.throat);
+      air(throat, a.lift, head);
+      open('squeeze', throat, axis, a.lift, 1200, main, main);
+      air(box(2, d - 18, w - 2, d - 6), slope(d - 18, a.lift, -a.lift, 12), roof);
+      air(box(2, d - 6, w - 2, d - 2), 0, roof);
+      mouth('-z', cx, drawForm(3, cx - 2), roof);
+      mouth('+z', cx, drawForm(2, cx - 3), roof);
+    } else if (kind === 'walkableWall') {
+      const opening = box(2, 2, w - 2, d - 2);
+      air(opening, 0, roof);
+      const shift = Math.min(a.shift, w - 8);
+      mass(box(2, cz - 8, 2 + shift, cz - 4));
+      mass(box(w - 2 - shift, cz + 4, w - 2, cz + 8));
+      mouth('-z', cx, drawForm(2, cx - 2), roof);
+      mouth('+z', cx, drawForm(2, cx - 2), roof);
+      const sill = drawForm(800, 1100), window = box(0, 6, 2, cz - 10);
+      air(window, sill, sill + 780);
+      open('window', window, u, sill, 780, main, p.common, { glass: true, view: true, sill });
+      open('dogleg', box(2, cz - 4, w - 2, cz + 4), axis, 0, roof, p.common, main);
+    } else {
+      const bridge = kind === 'bridge', hall = kind === 'terraces';
+      const rise = a.rise || a.riser * a.steps, going = a.tread || 1;
+      const run = bridge ? Math.ceil(rise / 138) : a.steps * going;
+      const left = hall ? a.path + 2 : drawForm(7, bridge ? w - a.path - 7 : cx);
+      const right = hall ? w - 2 : bridge ? left + a.path : drawForm(left + 6, w - 4);
+      const stop = 12 + run, end = stop + (a.span || a.crown), top = p.zone(r);
+      roof = rise + drawForm(2200, 4300);
+      air(box(2, 2, w - 2, d - 2), 0, roof);
+      const deck = box(left, stop, right, end);
+      const landing = bridge ? 'bridge' : 'landing';
+      const access = hall ? 'splitSteps' : 'stair';
+      stairs(box(left, 12, right, stop), 0, rise, roof, going, false, main, top, access);
+      if (hall || bridge) stairs(box(left, end, right, end + run), 0, rise, roof, going, true, main, top, access);
+      mass(deck, bridge ? rise - drawForm(490, 710) : 0, rise);
+      air(deck, rise, roof, top);
+      open(landing, deck, axis, rise, roof - rise, main, top);
+      if (bridge || rise > 1200) {
+        rail(box(left, stop, left + 1, end), rise, top, landing);
+        if (!hall) rail(box(right - 1, stop, right, end), rise, top, landing);
+        if (!bridge && !hall) rail(box(left + 1, end - 1, right - 1, end), rise, top, landing, axis);
+      }
+      mouth('-z', cx, drawForm(3, cx - 3), roof);
+      mouth('+z', cx, drawForm(3, cx - 3), roof);
+      if (bridge) mouth('+x', mid(stop + end), drawForm(5, mid(end - stop) + 6), roof);
+    }
+    item.y1 += roof;
+  }
+
+  return { plan, build, lesser, dimensions, RANGES, LESSER };
 });

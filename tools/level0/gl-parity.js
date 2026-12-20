@@ -34,6 +34,7 @@ function compare() {
   }
   function reference([dx,dy,dz], centre) {
     let dist = world.ray(x,y,z,dx,dy,dz,limit,hit).distance, part = -1;
+    if (hit.kind === 'solid') return limit;
     // Parts are finite boxes beside the span table. Intersect independently
     // of the mesh, including the near side of a rail or ladder.
     if (boxes.length) {
@@ -62,6 +63,9 @@ function compare() {
     }
     return Math.min(limit,onPlane);
   }
+  // At a grade/step corner the middle face can be narrower than the
+  // allowed half-subpixel. Probe inside that same interval as well.
+  const offsets = [0,-1,1,-.5,.5,-.75,.75,-.25,.25];
   let edges = 0, bad = 0, hits = 0;
   const examples = [];
   for (let v=0, i=0; v<h; v++) for (let u=0; u<w; u++, i+=4) {
@@ -72,7 +76,7 @@ function compare() {
     if (expected < limit) hits++;
     if (Math.abs(actual-expected) <= .003) continue;
     let edge = false;
-    for (const du of [-1,0,1]) for (const dv of [-1,0,1]) {
+    for (const du of offsets) for (const dv of offsets) {
       if ((!du && !dv) || edge) continue;
       const other = reference(direction(u+du/32, v+dv/32), centre);
       edge = Math.abs(other-actual) <= .003 && Math.abs(other-expected) > .001;
@@ -91,6 +95,14 @@ async function main() {
     let failures = 0;
     for (const name of await page.evaluate('Object.keys(poses)')) {
       await atPose(page, name, 192, 108, 32);
+      const eye = await page.evaluate(`(() => {
+        const [x,y,z] = camera.eye;
+        return WorldTiles.world().support(x,y,z,0) ? null : camera.eye;
+      })()`);
+      if (eye) {
+        console.error(`${name}: camera in solid at ${eye.join(',')}; no reference hits`);
+        failures++; continue;
+      }
       const a = await page.evaluate(`(${compare})()`);
       console.log(`${name}: ${a.hits}/${a.pixels} hits at <32 m, ${a.edges+a.bad} mismatches >3 mm (${a.edges} silhouette, ${a.bad} unexplained)`);
       if (a.bad || a.edges > a.pixels*.005 || !a.hits) {

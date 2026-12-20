@@ -28,19 +28,129 @@
 <script src="../render/09-tone.js"></script>
 <script>
 'use strict';
-// Fixed cameras in generated seed 42, not isolated structure demos. Stair
-// hall: region 0,1. Plaza, shaft, dense and sparse: region 0,0 cells 1,2,8,6.
-const poses = {
-  stair: { name: 'Stair hall', eye: [-191.375,1.59,294.75], yaw: 126, pitch: 9 },
-  plaza: { name: 'Low plaza', eye: [-61.75,1.52,-208], yaw: 15, pitch: -1 },
-  shaft: { name: 'Shaft', eye: [45,1.52,-174.9], yaw: 32, pitch: -35 },
-  dense: { name: 'Dense quarter', eye: [-128.875,1.56,14.125], yaw: 286, pitch: -2 },
-  sparse: { name: 'Sparse wing', eye: [81.125,1.55,-69.875], yaw: 225, pitch: -2 },
-  normal: { name: 'Normal room', eye: [-65.855,1.55,74.146], yaw: 28, pitch: 0 },
-  lane: { name: 'Long lane', eye: [-114,1.55,-147.5], yaw: 0, pitch: 0 },
-  gallery: { name: 'Two-storey opening', eye: [-82.5,1.55,65.5], yaw: 50, pitch: 10 },
-  blackout: { name: 'Blackout wing', eye: [55.613,1.55,-130.616], yaw: 24, pitch: 0 },
-};
+// Only the preview does this survey. Pick the camera from the actual plan
+// and standing clearance, then release the survey world before streaming.
+let poses;
+function survey(seed) {
+  const world = WorldGen.create(seed, { maxDistricts: 20, maxTiles: 48 });
+  const home = WorldGen.describe(world), region = world.region(0,0);
+  const structures = home.districts.flatMap(d => d.structures);
+  for (const [rx,rz] of [[0,-1],[1,0]]) {
+    if (['stairHall','lowPlaza'].every(k => structures.some(s => s.kind === k))) break;
+    structures.push(...WorldGen.describe(world,rx,rz).districts.flatMap(d => d.structures));
+  }
+  const mid = (r,k) => (r[k+'0']+r[k+'1'])/8;
+  const deg = 180/Math.PI;
+  function stand(x,z,y=0) {
+    x = (Math.floor(x*4)+.5)/4; z = (Math.floor(z*4)+.5)/4;
+    const s = world.support(x,y+.65,z,0);
+    if (!s || Math.abs(s.floor-y) > .65 || s.ceiling-s.floor < 1.75 || s.gradeX || s.gradeZ) return;
+    if (!world.circle(x,z,.22,(qx,qz,a,b) => {
+      const p = world.support(a,s.floor,b,.35,{},qx,qz);
+      return !!p && Math.abs(p.floor-s.floor) <= .35 && p.ceiling >= Math.max(p.floor,s.floor)+1.7;
+    })) return;
+    if (!world.partsIn({ x0:x-.22,x1:x+.22,z0:z-.22,z1:z+.22,y0:s.floor,y1:s.floor+1.7 },() => false)) return;
+    return [x,s.floor+1.55,z];
+  }
+  function look(eye,x,y,z) {
+    const dx = x-eye[0], dz = z-eye[2];
+    return { eye, yaw: Math.atan2(dx,dz)*deg, pitch: Math.atan2(y-eye[1],Math.hypot(dx,dz))*deg };
+  }
+  // The crack probe turns around at the landing. Prefer a spot sheltered
+  // from the long return corridors outside the 64 m stream.
+  function enclosed(eye) {
+    for (let i=0; i<1440; i++) {
+      const t = i*.25/deg;
+      if (world.ray(...eye,Math.sin(t),0,Math.cos(t),60).distance >= 60) return false;
+    }
+    return true;
+  }
+  function hall(kind) {
+    let fallback;
+    for (const s of structures.filter(s => s.kind === kind)) {
+      const a = s.ports.find(p => p.role === 'approach'), r = s.rect;
+      const v = a.side[1], u = v === 'x' ? 'z' : 'x', sign = a.side[0] === '-' ? 1 : -1;
+      const top = s.ports.find(p => p.role === 'top');
+      const offsets = top ? [0,-s.params.width/16,s.params.width/16] : [0];
+      for (const inset of [3,2,1,4]) for (const offset of offsets) {
+        const p = { x:a.x/4, z:a.z/4 };
+        p[v] += inset*sign;
+        p[u] += offset;
+        const eye = stand(p.x,p.z,a.y/1000);
+        if (!eye) continue;
+        if (top) {
+          if (world.headroom(eye[0],a.y/1000+.01,eye[2]) < 5) continue;
+          const aim = look(eye,top.x/4,top.y/1000+1.3,top.z/4);
+          if (enclosed(eye)) return aim;
+          fallback ??= aim;
+          continue;
+        }
+        if (kind === 'shaft') {
+          const hole = s.params.voids[0];
+          return look(eye,r.x0/4+mid(hole,'x'),-1.7,r.z0/4+mid(hole,'z'));
+        }
+        p[v] = mid(r,v); p[u] = mid(r,u);
+        return look(eye,p.x,1.0,p.z);
+      }
+    }
+    return fallback;
+  }
+  function gallery() {
+    for (const d of home.districts) if (d.overlook) {
+      const {rect:r,below,above} = d.overlook;
+      const eye = stand(mid(r,'x'),mid(r,'z'),below/1000);
+      if (!eye || world.headroom(eye[0],eye[1]-1.55+.01,eye[2]) < 5) continue;
+      return look(eye,(r.x1-2)/4,above/1000+.3,(r.z1-1)/4);
+    }
+  }
+  function lane() {
+    for (const {a,b} of home.axes) for (const p of [a,b]) {
+      const dx = Math.sign(b.x-a.x)*(a === p ? 1 : -1), dz = Math.sign(b.z-a.z)*(a === p ? 1 : -1);
+      const length = Math.hypot(b.x-a.x,b.z-a.z)/4;
+      for (let n=2; n<length; n+=4) for (const side of [0,1,-1,2,-2]) {
+        const eye = stand(p.x/4+n*dx+side*dz,p.z/4+n*dz-side*dx);
+        if (eye && world.ray(...eye,dx,0,dz,160).distance > 105) return look(eye,eye[0]+dx,eye[1],eye[2]+dz);
+      }
+    }
+  }
+  // Start under a real working (or blackout) socket. Choose a sightline
+  // through its own district, rather than inferring openness from the name.
+  function wing(target, length, dark=false) {
+    const districts = home.districts.slice().sort((a,b) => Math.abs(a.crowding-target)-Math.abs(b.crowding-target));
+    for (const d of districts) {
+      const lamps = WorldLights.district(world,region,d.index,0);
+      for (const l of lamps) {
+        if (dark ? l.kind !== 'blackout' : !l.intensity || l.kind !== 'working') continue;
+        if (l.y < 2100 || l.y > 3200) continue;
+        const x=l.x/1000, z=l.z/1000;
+        if (d.structures.some(s => x*4 >= s.rect.x0 && x*4 < s.rect.x1 && z*4 >= s.rect.z0 && z*4 < s.rect.z1)) continue;
+        if (dark && lamps.some(b => b.intensity && Math.hypot(b.x-l.x,b.z-l.z) < 8000)) continue;
+        const eye = stand(x,z);
+        if (!eye) continue;
+        const fan = [];
+        for (let i=0; i<36; i++) {
+          const yaw = 10*i+3, t = yaw/deg;
+          fan.push({ yaw, distance:world.ray(...eye,Math.sin(t),0,Math.cos(t),60).distance });
+        }
+        fan.sort((a,b) => b.distance-a.distance);
+        if (fan[0].distance < length || fan[0].distance > (target === 100 ? 27 : Math.max(40,length+17))) continue;
+        if ((target === 0 || target === 100) && !enclosed(eye)) continue;
+        return { eye, yaw:fan[0].yaw, pitch:0 };
+      }
+    }
+  }
+  function pose(name,p) {
+    if (!p) throw Error(`No standing camera for ${name}, seed ${seed}`);
+    return { name, ...p };
+  }
+  return {
+    stair: pose('Stair hall',hall('stairHall')), plaza: pose('Low plaza',hall('lowPlaza')),
+    shaft: pose('Shaft',hall('shaft')), dense: pose('Dense quarter',wing(100,10)),
+    sparse: pose('Sparse wing',wing(0,26)), normal: pose('Normal room',wing(50,15)),
+    lane: pose('Long lane',lane()), gallery: pose('Two-storey opening',gallery()),
+    blackout: pose('Blackout wing',wing(50,9,true))
+  };
+}
 const params = new URLSearchParams(location.search), test = params.has('test');
 const seed = Number(params.get('seed') ?? 42);
 const canvas = document.querySelector('#view'), menu = document.querySelector('#pose');
@@ -117,6 +227,7 @@ window.ready = (async () => {
   await parts('./');
   if (!Level0GL.attach(canvas)) throw Error('WebGL2 unavailable');
   WorldTiles.onError(fail);
+  poses = survey(seed);
   WorldTiles.init(seed);
   for (const [id,p] of Object.entries(poses)) menu.add(new Option(p.name, id));
   choose(Object.hasOwn(poses, params.get('pose')) ? params.get('pose') : 'stair');

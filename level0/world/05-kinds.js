@@ -7,6 +7,7 @@
   root.WorldKinds = api;
   if (node) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (S) {
-  const FLOOR = Object.freeze({ CARPET: 0, STAIR: 1, CHUTE: 2, WATER: 3 });
-  return { FLOOR, PART: S.Part };
+  const FLOOR = Object.freeze({ CARPET: 0, STAIR: 1, CHUTE: 2, WATER: 3, FELT: 4 });
+  const CEILING = Object.freeze({ TILE: 0, PLENUM: 1 });
+  return { FLOOR, CEILING, PART: S.Part };
 });

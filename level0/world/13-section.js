@@ -9,7 +9,7 @@
     node ? require('./05-kinds.js') : root.WorldKinds);
   root.WorldSection = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, S, { FLOOR }) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, S, { FLOOR, CEILING }) {
   const { area, width, depth, rect, frame, opposite, grow, even } = D;
 
   // An old wing keeps one dropped floor or raised ceiling across several
@@ -24,17 +24,32 @@
     const run = even(length * section.target / 100);
     const begin = bounds[axis + '0'];
     const drop = draw(8, 15) * (draw(0, 3) ? -10 : 10);
-    const roof = [draw(19, 23), draw(33, 46), draw(62, 83)][draw(0, 2)] * 100;
-    function wing(start, stop, lift, ceiling) {
+    const roofs = { low: draw(19, 22), ordinary: 26, high: draw(33, 46), hall: draw(62, 83) };
+    const roof = roofs[section.band] * 100;
+    // When like wings meet across a region seam, one floor rises towards
+    // its roof and the other sinks away. Reverse the relation for the high
+    // wings so even adjacent low and high wings vary in both surfaces.
+    // The lowest compressed room still has 1.75 m standing clearance.
+    const edge = p.region.bounds;
+    const perimeter = bounds.x0 === edge.x0 || bounds.x1 === edge.x1 ||
+      bounds.z0 === edge.z0 || bounds.z1 === edge.z1;
+    const lift = Math.abs(drop) * (p.region.wideTiles ? 1 : -1);
+    const primary = section.band === 'low' ? lift : perimeter && section.band === 'high' ? -lift : drop;
+    function wing(start, stop, lift, ceiling, finish, inset = 0) {
       // This is one wing, even at the narrow strip joining two pads.
       // Use one continuous ramp and circuit across the planning joins.
       const r = { ...bounds, [axis + '0']: start, [axis + '1']: stop };
-      const id = p.zone(r, undefined, FLOOR.CARPET, ceiling);
+      const id = p.zone(r, undefined, finish, ceiling);
       const slope = S.plane(r.x0, r.z0, datum, axis === 'x' ? lift : 0, axis === 'z' ? lift : 0, 16);
       for (const pad of pads) {
         const lo = Math.max(pad[axis + '0'], start), hi = Math.min(pad[axis + '1'], stop);
         if (hi <= lo) continue;
         const bay = { ...pad, [axis + '0']: lo, [axis + '1']: hi };
+        if (inset) {
+          const u = axis === 'x' ? 'z' : 'x';
+          bay[u + '0'] += inset; bay[u + '1'] -= inset;
+          if (bay[u + '1'] - bay[u + '0'] < 12) continue;
+        }
         p.close(bay);
         const ramp = lift ? Math.max(0, Math.min(start + 16, hi) - lo) : 0;
         if (ramp) p.air({ ...bay, [axis + '1']: lo + ramp }, slope, datum + ceiling, id);
@@ -46,15 +61,30 @@
     // Leave a substantial ordinary floor between the two wings. Cross
     // one roof line on the old level, the other on a shallow carpet rise.
     if (run >= 160) {
-      const cut = draw(40, run / 2 - 40) * 2;
+      const cut = Math.min(run - 64, even(run * draw(62, 77) / 100));
       const gap = draw(36, (length - run) / 2) * 2;
       const start = begin + draw(0, (length - run - gap) / 2) * 2;
-      wing(start, start + cut, drop, roof);
-      const second = roof <= 2300 ? draw(56, 77) * 100 : draw(19, 23) * 100;
-      wing(start + cut + gap, start + run + gap, draw(0, 3) ? -drop : 0, second);
+      wing(start, start + cut, primary, roof, section.band === 'ordinary' ? FLOOR.FELT : FLOOR.CARPET);
+      // The finer perimeter grid carries the low wing back to the edge
+      // across a run of ordinary office instead of a recessed tall room.
+      const paired = perimeter && !p.region.wideTiles && section.band === 'low';
+      const second = roof <= 2300 && !paired ? draw(56, 77) * 100 : draw(19, 22) * 100;
+      // A tall return room starts inside the low floor. Keep a low apron
+      // at its ends so a gate doesn't give the whole section away.
+      const inset = second > 5000 ? even((run - cut) * 2 / 3) : 0;
+      const end = paired ? begin + length : start + run + gap;
+      wing(end - (run - cut), end, draw(0, 3) ? -drop : 0, second, FLOOR.FELT, inset);
+      // On the long approach from a hall to a low wing, let the worn
+      // carpet start before the step. The roof comes part way down over
+      // that stretch but still sits above the ordinary ceiling line.
+      if (p.info.typology === 'openField' && section.band === 'hall' && gap >= 120) {
+        const seam = p.stream('section.seam'), stop = end - (run - cut);
+        const span = 2 * seam(32, Math.min(55, Math.floor(gap / 3)));
+        wing(stop - span, stop, 0, seam(31, 43) * 100, FLOOR.FELT);
+      }
     } else {
       const start = begin + draw(0, (length - run) / 2) * 2;
-      wing(start, start + run, drop, roof);
+      wing(start, start + run, primary, roof, section.band === 'ordinary' ? FLOOR.FELT : FLOOR.CARPET);
     }
   }
   // The ceiling doesn't follow the floor. Broad shallow soffits cross
@@ -79,6 +109,7 @@
         if (width(box) < 2 || depth(box) < 2) continue;
         p.ops.push(b => b.solid(box, p.info.datum + h, Infinity));
         p.info.section.spaces.push({ rect: box, floor: 'existing', ceiling: 'dropped', height: h });
+        p.info.section.oddities.push({ kind: 'ceilingDrop', rect: box, height: h });
       }
     }
   }
@@ -98,9 +129,9 @@
       if (p.fits(test, 0)) return { r, axis: g.side[1], gate: g };
     }
     const across = draw(0, 1);
-    for (const [run, span] of [[104, 36], [88, 24], [80, 16]]) {
+    for (const [run, span] of [[104, 36], [88, 24], [80, 16], [78, 12]]) {
       for (const x of [across, !across]) {
-        const r = p.place(draw, x ? run : span, x ? span : run, 5, 90);
+        const r = p.place(draw, x ? run : span, x ? span : run, 5, span === 12 ? 400 : 90);
         if (r) return { r, axis: x ? 'x' : 'z' };
       }
     }
@@ -116,14 +147,14 @@
     const raised = floor === 'raised';
     let h = raised ? draw(38, 61) * 100 : 2600;
     if (ceiling === 'high') h = [draw(30, 35), draw(40, 50), draw(60, 90)][draw(0, 2)] * 100;
-    if (ceiling === 'low') h = draw(18, 23) * 100;
+    if (ceiling === 'low') h = draw(19, 23) * 100;
     if (ceiling === 'squeeze') h = draw(28, 30) * 50;
     // Two independently planned surfaces can meet at opposite offsets.
     // Keep their combined lip within the body's 300 mm down-step limit.
     const lift = draw(8, 15) * 10;
-    // Don't lose standing clearance at the last raised tread. A standing
-    // centre can otherwise put the body's edge inside the descending roof.
-    const end = 1750 + (floor === 'stepped' || floor === 'raked' ? lift : 0);
+    // The leading edge crosses under this roof before the feet leave
+    // the adjoining wing, which can be 150 mm above the datum.
+    const end = 1750 + 150;
     const roof = ceiling === 'converging' ? slope(3400, end - 3400) :
       ceiling === 'raked' ? slope(2000, draw(8, 25) * 100) : datum + h;
     const room = p.zone(r, undefined, FLOOR.CARPET, h);
@@ -155,6 +186,126 @@
     }
   }
 
+  // One rule per run. Keep the exact ratio until snapping each length,
+  // and spend the *next* length on a negative cut in the backing wall.
+  function series(p, draw) {
+    const kind = ['stub', 'soffit', 'step', 'pit'][draw(0, 3)];
+    const count = draw(3, 7), percent = draw(76, 88);
+    const thickness = kind === 'stub' ? 2 : draw(2, 4) * 2;
+    const pitch = thickness + draw(3, 7) * 2;
+    const spans = [];
+    let length = draw(24, 42);
+    for (let i = 0; i <= count; i++) {
+      spans.push(Math.round(length));
+      length *= percent / 100;
+    }
+    const last = count * pitch + 4, back = spans[count] + 2;
+    const w = last + Math.max(thickness, 4) + 4, d = even(back + spans[0] + 5);
+    const alongX = draw(0, 1), r = p.place(draw, alongX ? w : d, alongX ? d : w, 6, 90);
+    if (!r) return;
+    const { box } = frame(r.x0, r.z0, alongX ? '+z' : '+x');
+    p.taken.push(r); p.close(r); p.air(r);
+    const height = (kind === 'stub' ? draw(36, 58) : kind === 'soffit' ? draw(40, 72) : draw(10, 23)) * 10;
+    const elements = [], datum = p.info.datum;
+    for (let i = 0; i < count; i++) {
+      const u = 4 + i * pitch, part = box(u, back, u + thickness, back + spans[i]);
+      elements.push(part);
+      if (kind === 'pit') p.air(part, datum - height);
+      else if (kind === 'soffit') p.ops.push(b => b.solid(part, datum + 2600 - height));
+      else {
+        p.ops.push(b => b.solid(part, -Infinity, datum + height));
+        if (kind === 'stub') p.mask.push([part, 0]);
+      }
+    }
+    p.wall(box(0, 0, last, back));
+    p.wall(box(last, 0, w - 4, 2));
+    p.wall(box(w - 4, 0, w, back));
+    p.info.series.push({ kind, rect: r, elements, height, percent, pitch, recess: box(last, 2, w - 4, back) });
+  }
+
+  // Work inside a level apron. Even where it crosses a raised or sloping
+  // wing the two lips of the apron are at most one step off the carpet.
+  function oddity(p, kind, draw) {
+    const alongX = draw(0, 1), axis = alongX ? 'x' : 'z', y = p.info.datum;
+    function bay(w, d, height = 2600, grid = 0) {
+      // Existing wing edges lie on even q. An odd outer cut can leave
+      // just one quarter metre of hanging ceiling between two rooms.
+      w += w % 2; d += d % 2;
+      const r = p.place(draw, alongX ? w : d, alongX ? d : w, 5, 65);
+      if (!r) return;
+      p.taken.push(r); p.close(r);
+      const id = grid ? p.zone(r, undefined, FLOOR.CARPET, height, grid) : p.common;
+      p.air(r, y, y + height, id);
+      const item = { kind, rect: r, axis };
+      p.info.section.oddities.push(item);
+      return { ...frame(r.x0, r.z0, alongX ? '+z' : '+x'), item, id };
+    }
+    if (kind === 'hangingWall' || kind === 'curb') {
+      const w = draw(9, 36) * 2, d = draw(1, 2) * 2, a = bay(w + 8, d + 8);
+      if (!a) return;
+      const r = a.item.wall = a.box(4, 4, w + 4, d + 4);
+      if (kind === 'hangingWall') {
+        const clear = a.item.clear = draw(24, 30) * 50;
+        p.ops.push(b => b.solid(r, y + clear));
+      } else {
+        const height = a.item.height = draw(7, 23) * 10;
+        p.ops.push(b => b.solid(r, -Infinity, y + height));
+      }
+    } else if (kind === 'carpetPit') {
+      const steps = draw(2, 5), tread = draw(3, 5), edge = steps * tread;
+      const w = draw(6, 25) * 2 + 2 * edge, d = draw(4, 18) * 2 + 2 * edge;
+      const a = bay(w, d);
+      if (!a) return;
+      const rise = draw(11, 18) * 10;
+      a.item.depth = rise * steps;
+      for (let i = 1; i <= steps; i++) p.air(grow(a.item.rect, -i * tread), y - i * rise);
+    } else if (kind === 'ledge' || kind === 'stairsIntoCeiling') {
+      const ledge = kind === 'ledge', rise = draw(23, 33) * 100;
+      const steps = Math.ceil(rise / draw(135, 185)), going = draw(2, 3), run = steps * going;
+      const depth = draw(4, 10) * 2, projection = ledge ? draw(6, 18) * 2 : 0;
+      const height = ledge ? rise + draw(22, 39) * 100 : rise;
+      const a = bay(run + projection + 8, depth + 8, height);
+      if (!a) return;
+      // The last riser of the blind stair closes flush against the ceiling;
+      // a zero-height air span is not a tread.
+      const flight = a.item.flight = a.box(4, 4, run + 4 - (ledge ? 0 : going), depth + 4);
+      const stair = p.zone(flight, undefined, FLOOR.STAIR, height);
+      a.item.rise = rise;
+      p.mask.push([flight, 0]);
+      p.ops.push(b => b.stairs(flight, { axis, going, floor: y, ceiling: y + height,
+        rise: ledge ? rise : rise - Math.round(rise / steps), zone: stair }));
+      if (ledge) {
+        const slab = a.item.slab = a.box(run + 4, 4, run + 4 + projection, depth + 4);
+        const thickness = a.item.thickness = draw(6, 10) * 50;
+        p.ops.push(b => b.solid(slab, y + rise - thickness, y + rise));
+      } else p.wall(a.box(run + 4 - going, 4, run + 4, depth + 4));
+    } else if (kind === 'telescoping') {
+      const count = draw(3, 6), pitch = draw(5, 10) * 2, narrow = draw(3, 6) * 2;
+      const size = narrow + count * draw(2, 4) * 2;
+      const a = bay((count - 1) * pitch + 10, size);
+      if (!a) return;
+      a.item.openings = [];
+      for (let i = 0; i < count; i++) {
+        const v = (size - narrow) / (2 * count) * (i + 1), u = 4 + i * pitch;
+        p.wall(a.box(u, 0, u + 2, v));
+        p.wall(a.box(u, size - v, u + 2, size));
+        a.item.openings.push(a.box(u, v, u + 2, size - v));
+      }
+    } else if (kind === 'missingTiles') {
+      // The missing panels and the surrounding intact ceiling share a
+      // whole-tile origin. The raised backing receives no light sockets.
+      const grid = draw(4, 5), w = draw(1, 5) * grid, d = draw(1, 3) * grid;
+      const a = bay(w + 14, d + 14, 2600, grid);
+      if (!a) return;
+      const start = n => Math.ceil((n + 4) / grid) * grid;
+      const x = start(a.item.rect.x0), z = start(a.item.rect.z0);
+      const patch = a.item.patch = rect(x, z, x + (alongX ? w : d), z + (alongX ? d : w));
+      const plenum = a.item.depth = draw(8, 14) * 50;
+      p.air(patch, y, y + 2600 + plenum, a.id);
+      p.ops.push(b => b.finish(patch, { ceiling: CEILING.PLENUM }));
+    }
+  }
+
   function apply(p) {
     const { section, typology } = p.info;
     if (section.calm) return true;
@@ -166,6 +317,14 @@
       shape(p, strip.r, strip.axis, 'raised', 'flat', draw, strip.gate);
       p.taken.push(grow(strip.r, 3)); remaining -= area(strip.r);
     }
+    const details = p.stream('section.oddities');
+    const choices = ['carpetPit', 'hangingWall', 'stairsIntoCeiling', 'ledge', 'curb', 'telescoping', 'missingTiles'];
+    for (let i = details(1, 4); i; i--) {
+      const kind = choices.splice(details(0, choices.length - 1), 1)[0];
+      oddity(p, kind, p.stream('section.' + kind));
+    }
+    const rule = p.stream('section.series');
+    if (rule(0, 99) < 48) series(p, rule);
     const count = p.taken.length, runs = [];
     for (let i = 0; remaining > 600 && i < 36; i++) {
       const max = i < 4 ? 110 : i < 13 ? 74 : 39;

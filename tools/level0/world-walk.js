@@ -171,6 +171,7 @@ function raster(world, w, district, rect, low, high) {
         const grade = Math.hypot(t.planes[k + 3], t.planes[k + 4]) / (250 * t.planes[k + 5]);
         const slide = S.finish(t, i, finish).floor === FLOOR.CHUTE;
         const v = { x, z, y, roof, col, zone: a.index, next: cells[col], link: null,
+          collar: a.room === -1 || a.circuit === -1,
           ok: !slide && grade <= WALK_GRADE && roof - y >= 1.2 - 1e-6,
           low: roof - y < STAND_H, duck: false, seen: 0, parent: null };
         nodes.push(v); cells[col] = v;
@@ -241,7 +242,7 @@ function raster(world, w, district, rect, low, high) {
 
   const queue = [];
   let epoch = 0;
-  function path(start, target, lowOnly = false) {
+  function path(start, target, lowOnly = false, outside = false) {
     queue.length = 0; queue.push(start); start.parent = null; start.seen = ++epoch;
     for (let i = 0; i < queue.length; i++) {
       const v = queue[i];
@@ -253,6 +254,7 @@ function raster(world, w, district, rect, low, high) {
       for (const delta of offsets) {
         for (let p = cells[v.col + delta]; p; p = p.next) {
           if (!p.ok || p.seen === epoch || Math.abs(p.y - v.y) > 0.3 + 1e-6 || (lowOnly && !p.low)) continue;
+          if (outside && p.collar) continue;
           queue.push(p); p.seen = epoch; p.parent = v;
         }
       }
@@ -305,8 +307,43 @@ function follow(D, r, path) {
   }
 }
 
-function walkDistrict(world, d, name) {
-  const reached = new Set(), p = {}, a = {};
+// The CV corridor (room -1) and dark bends (circuit -1) are cut across
+// district boundaries. Their clipped pieces need not have a local exit.
+// Walk the continuous ring and each way out from its actual CV-side start;
+// credit only the zones visited by the body, never the whole reservation.
+function walkCollar(world, home) {
+  const reached = new Map();
+  if (!home) return reached;
+  const p = {}, zone = {};
+  let dark;
+  const D = driver(world, r => {
+    const s = world.support(r.x, feet(r), r.z, STEP_UP + 1e-6, p);
+    if (!s || r.air) return;
+    S.zone(s.tile, s.zone, zone);
+    if (zone.room !== -1 && zone.circuit !== -1) return;
+    if (!reached.has(zone.district)) reached.set(zone.district, new Set());
+    reached.get(zone.district).add(zone.index);
+    if (zone.circuit === -1) dark = true;
+  });
+  const [north, south, west, east] = home.corridor;
+  const x = a => metres((a.x0 + a.x1) / 2), z = a => metres((a.z0 + a.z1) / 2);
+  check('CV collar circuit', () => {
+    const r = D.start(x(west), z(north), 0);
+    for (const [u, v] of [[east, north], [east, south], [west, south], [west, north]]) D.move(r, x(u), z(v), 0);
+  });
+  for (const way of home.waysOut) check(`CV bend to district ${way.district} both ways`, () => {
+    const path = way.path, r = D.start(metres(path[0].x), metres(path[0].z), 0);
+    for (const direction of [path, path.slice().reverse()]) {
+      dark = false;
+      for (const v of direction) D.move(r, metres(v.x), metres(v.z), 0);
+      assert(dark, 'missed way-out circuit');
+    }
+  });
+  return reached;
+}
+
+function walkDistrict(world, d, name, home, reached = new Set()) {
+  const p = {}, a = {};
   let climbs = 0, downs = 0, falls = 0, slides = 0, crawls = 0;
   function observe(r, result) {
     const y = feet(r);
@@ -327,12 +364,25 @@ function walkDistrict(world, d, name) {
   // Both central bands cover every finite plan. Unbounded ladder runs
   // get a separate three-band ascent below.
   const g = raster(world, D.w, d.index, d.bounds, -BAND_H, BAND_H);
-  const spawn = g.nodes.find(v => v.ok && !v.duck && near(v.y, d.datum / 1000, 0.16) && !v.link);
+  const spawn = g.nodes.find(v => v.ok && !v.collar && !v.duck && near(v.y, d.datum / 1000, 0.16) && !v.link);
   if (!spawn) throw Error('no standing start');
   const start = () => D.start(spawn.x, spawn.z, spawn.y);
   const here = r => g.nearest(r.x, r.z, feet(r));
   const go = (r, target) => follow(D, r, g.path(here(r), v => v === target));
   const port = p => g.nearest(metres(p.x), metres(p.z), p.y / 1000, 0.75);
+  // The other half must connect inside this district, without a shortcut
+  // through the CV corridor or another way out.
+  for (const way of home?.waysOut ?? []) if (way.district === d.index) {
+    check(`${name} way out to network both ways`, () => {
+      const point = way.path.at(-1), landing = g.nearest(metres(point.x), metres(point.z), 0);
+      assert(!landing.collar, 'way out stops inside collar');
+      const path = g.path(spawn, v => v === landing, false, true);
+      const r = start();
+      follow(D, r, path);
+      D.move(r, metres(point.x), metres(point.z), 0);
+      follow(D, r, path.reverse());
+    });
+  }
   for (const j of d.joins.filter(j => j.kind === 'drop' || j.kind === 'chute')) {
     check(`${name} ${j.kind} down and back`, () => {
       const [bottom, top] = j.ports.slice().sort((a, b) => a.y - b.y);
@@ -409,12 +459,13 @@ function shaft(world, d, structure) {
 }
 
 function generated(Gen, seed) {
-  const world = Gen.create(seed), { districts } = Gen.describe(world, 0, 0);
+  const world = Gen.create(seed), { districts, home } = Gen.describe(world, 0, 0);
   console.log(`seed ${seed} generated home region`);
+  const collar = walkCollar(world, home);
   let shafts = 0;
   for (const d of districts) {
     const name = `district ${d.index} ${d.typology}`;
-    check(name, () => walkDistrict(world, d, name));
+    check(name, () => walkDistrict(world, d, name, home, collar.get(d.index)));
     for (const s of d.structures.filter(s => s.kind === 'shaft')) {
       shafts++;
       check(`${name} endless shaft`, () => shaft(world, d, s));

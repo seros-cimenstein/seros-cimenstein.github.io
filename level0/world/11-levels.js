@@ -167,6 +167,9 @@
         p.air(apron, p.info.datum, a.y + a.height + 600, p.zone(apron));
       } else if (a.y) {
         a.access = terrace(p, r, a, draw);
+        // The catalogue's lower portal becomes walkable only now that
+        // the district has actually supplied its outside flight.
+        if (a.role === 'return') a.walk = true;
       }
     }
     if (shaft) { p.storey(-1); p.storey(1); landings(p, item); }
@@ -202,22 +205,22 @@
   // both casings; a cut in the slab looks down onto the foot of the ascent.
   function gallery(p) {
     const draw = p.stream('district.gallery');
-    if (p.info.structures.some(s => s.kind !== 'shaft') || p.info.section.calm || draw(1, 100) > 82) return;
+    if (p.info.structures.some(s => s.kind !== 'shaft') || p.info.section.calm ||
+      (Joins && !Joins.chance(p, draw, 'gallery'))) return;
     const { seed, info, cell } = p;
     const rise = 3500, base = draw(0, 3) ? 0 : -rise, high = base + rise;
-    const ascent = draw(0, 3) ? 'stair' : 'ladder';
-    const kinds = [ascent];
-    if (draw(0, 4) < 3) kinds.push(draw(0, 1) ? 'drop' : 'chute');
-    // A basement without a one-way link can become a trap: both ways
-    // through the upper landing look like the back of a wall from below.
-    // Lift the whole far end of the carpet into the next ordinary floor.
-    const release = base < 0 && kinds.length === 1 ? p.stream('gallery.release')(24, 31) : 0;
+    const kinds = Joins ? Joins.selectGallery(p, draw) : ['stair'];
+    const ascent = kinds[0];
+    // A chute into the basement is not a way out of it. Lift the whole
+    // far end of the carpet into the next ordinary floor, even where a
+    // one-way route arrives alongside the main flight.
+    const release = base < 0 ? p.stream('gallery.release')(24, 31) : 0;
     const plans = kinds.map((kind, i) => Joins && Joins.plan(kind, seed,
       { x: cell.x, z: cell.z, salt: info.rerolls * 2 + i }, { rise: i ? -rise : rise, maxW: 24, maxD: 88 }));
     const form = p.stream('gallery.section'), swap = form(0, 1);
     const map = r => swap ? rect(r.z0, r.x0, r.z1, r.x1) : r;
     const shape = form(0, 3), edge = form(0, 1);
-    if (Joins && kinds.length === 1 && ascent === 'stair' && !form(0, 2)) {
+    if (Joins && kinds.length === 1 && ascent === 'stair' && Joins.chance(p, form, 'ramp')) {
       const a = plans[0], run = form(17, 27), rest = form(6, 13);
       a.kind = 'ramp'; a.d = 2 * run + rest + 16; a.ports[1].z = a.d;
       a.params = { room: a.params.room, run, rest };
@@ -269,9 +272,14 @@
     air(r, high, roof, above);
     let left = r.x0 + across + 2;
     const top = r.z0 + front;
-    const lateral = form(0, 2) === 0;
-    const cut = lateral ? rect(left - form(10, across - 6), top - 6,
-      left - 2, top + form(9, plans[0].d)) :
+    // Keep enough of one flank for at least one bay and its shifted
+    // copies. A long slit is allowed to take the rest of the landing.
+    const sideRun = d - front - release;
+    const lateral = form(0, 2) === 0 && sideRun >= 43;
+    // Pull a lateral slot out to the perimeter walk. A slit kept close
+    // against the flight is invisible from either side of a wide apron.
+    const cut = lateral ? rect(left - form(Math.max(10, across - 10), across - 4), top - 6,
+      left - 2, top + form(9, Math.min(plans[0].d, sideRun - 34))) :
       rect(left - draw(6, across - 9), r.z0 + form(6, 13), left + plans[0].w + draw(4, gap), top);
     air(cut, base, high + 2600, below);
     const loftRoof = third ? high + loftRise + draw(24, 42) * 100 : 0;
@@ -285,9 +293,11 @@
       air(rect(ox - 2, top, right + 2, t.z1), base, base + 2600, below);
       air(rect(ox - 6, r.z0 + 12, right, top), high, y + 2600, above);
       info.loft = route(third, t, high);
+      info.loft.zone = aboveCut;
+      info.loft.cut = map(rect(ox - 6, r.z0 + 12, right, top));
     }
     for (let i = 0; i < plans.length; i++) {
-      const plan = plans[i], z = i ? draw(top, r.z1 - plan.d - 8) : top;
+      const plan = plans[i], z = i ? draw(top, r.z1 - release - plan.d - 8) : top;
       const box = rect(left, z, left + plan.w, z + plan.d);
       const y = i ? high : base;
       const open = plan.kind === 'ramp' || plan.kind === 'stair' && form(0, 1);
@@ -321,27 +331,41 @@
     // stop to the walk upstairs. Keep both flights and the overlook clear.
     const wing = p.stream('gallery.wing');
     const lastFlight = Math.max(...info.joins.map(j => map(j.rect).z1));
-    function rooms(y, ceiling, side) {
-      const rear = side === '-z', right = side === '-x';
-      const start = !right && lateral ? cut.z1 + 4 : top;
-      const limit = right && notch ? notch.z0 : r.z1 - release;
+    // Plan a single set of bays, then translate the partition drawing up
+    // the stack. Only the opening width changes. The bearing piers and
+    // column lines have no storey transform; all floors share them.
+    const floors = [[base, base + 2600], [high, roof]];
+    if (third) floors.push([high + loftRise, loftRoof]);
+    const drift = wing(1, 3) * 2;
+    const stack = info.stack = { floors: floors.map(([y]) => y), cores: [], columns: [], bays: [] };
+    function rooms(side) {
+      const rear = side === '-z', east = side === '-x';
+      const start = !east && lateral ? cut.z1 + 6 : top;
+      const limit = east && notch ? notch.z0 - 6 : r.z1 - release;
       const { box } = rear ? frame(r.x0 + 28, r.z1, side) :
-        frame(right ? r.x1 : r.x0, start, side);
+        frame(east ? r.x1 : r.x0, start, side);
       const length = rear ? w - 56 : limit - start;
-      const free = rear ? r.z1 - lastFlight : right ? outer : across;
+      const free = rear ? r.z1 - lastFlight : east ? outer : across;
       const cap = Math.min(13, Math.floor((free - 6) / 2));
-      if (cap < 6) return;
-      let end = 2 * wing(0, 5);
-      while (end + 16 <= length) {
-        const span = 2 * wing(8, Math.min(12, Math.floor((length - end) / 2)));
+      if (cap < 5) return;
+      const offset = drift * (floors.length - 1);
+      let end = 2 * wing(0, Math.max(0, Math.min(3, Math.floor((length - offset - 16) / 2))));
+      while (end + offset + 16 <= length) {
+        const span = 2 * wing(8, Math.min(14, Math.floor((length - end - offset) / 2)));
         const deep = 2 * wing(Math.min(8, cap), cap);
-        const room = box(end, 0, end + span, deep);
-        const mouth = end + 2 * wing(1, span / 2 - 3);
-        const inner = box(end + 2, 2, end + span - 2, deep - 2);
-        const zone = p.zone(inner);
-        ops.push(b => b.solid(room, y, ceiling));
-        air(inner, y, ceiling, zone);
-        air(box(mouth, deep - 2, mouth + 4, deep), y, ceiling, zone);
+        const mouth = end + 2 * wing(2, span / 2 - 5);
+        const copies = [];
+        for (const [i, [y, ceiling]] of floors.entries()) {
+          const a = end + i * drift, b = a + span, u = mouth + i * drift;
+          const room = box(a, 0, b, deep), opening = box(u, deep - 2, u + 4 + 2 * i, deep);
+          const inner = box(a + 2, 2, b - 2, deep - 2);
+          const zone = p.zone(inner);
+          ops.push(b => b.solid(room, y, ceiling));
+          air(inner, y, ceiling, zone);
+          air(opening, y, ceiling, zone);
+          copies.push({ room: map(room), opening: map(opening) });
+        }
+        stack.bays.push(copies);
         end += span + (wing(0, 2) ? 0 : 2 * wing(4, 13));
       }
     }
@@ -353,6 +377,7 @@
       const length = Math.min(46, b - a), long = Math.min(48, front - 8);
       const pier = rect(a, r.z0, a + length, r.z0 + long);
       close(pier);
+      stack.cores.push(map(pier));
     }
     const notch = shape >= 2 && !third && !release ?
       rect(r.x1 - form(Math.floor(outer / 2), outer - 4), r.z1 - form(Math.floor(d / 4), d - front), r.x1, r.z1) : null;
@@ -360,15 +385,20 @@
       close(notch);
       air(notch, 0, form(25, 42) * 100, base ? above : below);
     }
-    rooms(high, roof, '+x');
-    if (!third) rooms(high, roof, '-x');
-    if (!notch && !release) rooms(high, roof, '-z');
-    rooms(base, base + 2600, '-x');
-    if (wing(0, 3)) rooms(base, base + 2600, '+x');
-    if (!notch && !release && wing(0, 1)) rooms(base, base + 2600, '-z');
-    if (third) {
-      rooms(high + loftRise, loftRoof, '+x');
-      rooms(high + loftRise, loftRoof, '-z');
+    rooms('+x');
+    if (!third) rooms('-x');
+    if (!notch && !release) rooms('-z');
+    // The channel beside the flights repeats even through a third storey.
+    // Leave a full metre either side of each post, and the aprons clear.
+    if (gap >= 12) {
+      const size = wing(1, Math.min(3, Math.floor((gap - 8) / 2))) * 2;
+      const x = r.x0 + across + 4 + plans[0].w + Math.floor((gap - size) / 2);
+      const pitch = wing(8, 17) * 2;
+      for (let z = top + 6; z + size <= top + length - 6; z += pitch) {
+        const post = rect(x, z, x + size, z + size);
+        if (notch && D.overlap(grow(post, 4), notch)) continue;
+        close(post); stack.columns.push(map(post));
+      }
     }
     // A last compressed part of the floor before it opens back onto
     // the ordinary, single-level plate. Leave the last flight untouched.
@@ -379,8 +409,329 @@
       const local = swap ? transverse(b) : b;
       for (const op of ops) op(local);
     });
-    info.overlook = { rect: map(cut), below: base, above: high, gallery: placed, lateral };
+    const rim = lateral ? rect(cut.x0 - 5, cut.z0, cut.x0 - 1, cut.z1) :
+      rect(cut.x0, cut.z0 - 5, cut.x1, cut.z0 - 1);
+    info.overlook = { rect: map(cut), rim: map(rim), below: base, above: high, belowZone: below, aboveZone: above, gallery: placed, lateral };
+    if (base) (p.sunken ??= []).push({ rect: placed, room: map(rect(cut.x0, r.z0, cut.x1, top)),
+      axis: swap ? 'z' : 'x', low: base, front: true });
     if (notch) info.overlook.notch = map(notch);
   }
-  return { reserve, structure, gallery, vistas };
+  // Fold a walk across the plate down into a lower room or up over a
+  // transverse one. Both flights start on open carpet. From either crest
+  // one can see back down the steps to the last few metres of the approach.
+  // These are sections of the common floor, not two more enclosed rooms.
+  function returns(p) {
+    const { info, cell } = p, base = info.datum;
+    const draw = p.stream('section.return'), edge = p.stream('section.return.web');
+    // A broad office wing should usually have another folded edge in
+    // sight within a bay or two. Quiet plates retain their long flat runs.
+    const count = Math.max(2, Math.round(D.area(cell.core) / (info.section.calm ? 48000 : 16000)));
+    const centres = info.overlook ? [middle(info.overlook.rect)] : [];
+    info.returns = [];
+    for (let i = 0; i < count * 3 && info.returns.length < count; i++) {
+      const axis = draw(0, 1) ? 'x' : 'z', up = draw(0, 2) === 0;
+      const w = 2 * draw(5, i < count ? 15 : 8);
+      const rise = draw(29, 38) * 100;
+      // A 30 cm shoe sweep can touch two of these quarter-metre treads.
+      // Their combined rise must still be within the body's step limit.
+      const steps = () => 2 * Math.ceil(rise / (2 * draw(122, 149)));
+      const a = steps(), b = steps(), landing = draw(8, 18) * 2;
+      const end = a + landing + b;
+      // In the less crowded wings a thick spine can run beside the
+      // flight. It stops the high end reading as a detached stair prop.
+      const web = edge(0, 3) ? edge(3, 7) * 2 : 0;
+      const width = w + web;
+      let r, best = -1;
+      // Spread the cuts throughout the shared plate. Never use a sight
+      // reservation as spare floor, not even for a sunken flight.
+      for (let j = 0; j < 4; j++) {
+        const q = p.place(draw, axis === 'x' ? end : width, axis === 'x' ? width : end, 6, 14);
+        if (!q) continue;
+        const c = middle(q);
+        let nearest = Infinity;
+        for (const m of centres) nearest = Math.min(nearest, (m.x - c.x) ** 2 + (m.z - c.z) ** 2);
+        if (nearest > best) { r = q; best = nearest; }
+      }
+      if (!r) continue;
+      centres.push(middle(r));
+      const side = edge(0, 1) ? 1 : -1;
+      const { box, at } = frame(axis === 'x' || side > 0 ? r.x0 : r.x1,
+        axis === 'z' || side > 0 ? r.z0 : r.z1, '+' + axis, side);
+      if (web) p.wall(box(w, 0, width, end));
+      const room = box(0, a, w, a + landing);
+      const first = box(0, 0, w, a), last = box(0, a + landing, w, end);
+      const low = up ? base : base - rise, high = low + rise;
+      const roof = high + draw(22, 36) * 100;
+      const upper = up ? p.zone(room) : p.common;
+      const lower = up ? p.common : p.zone(room);
+      p.taken.push(r); p.close(r);
+      if (up) {
+        // A hanging ceiling may otherwise end on the exact edge of a
+        // tread. Leave standing room beside the exposed side of the stair.
+        for (const lip of web ? [-4] : [-4, w]) {
+          const side = box(lip, 0, lip + 4, end);
+          if (!info.section.spaces.some(s => s.ceiling === 'dropped' && D.overlap(s.rect, side))) continue;
+          p.taken.push(side);
+          p.air(side, base + 500, base + 2600);
+        }
+        p.mask.push([first, 0], [last, 0]);
+        p.air(room, high, roof, upper);
+        p.air(room, low, high - draw(7, 11) * 50, lower);
+        // On an ordinary open floor leave a double-height strip beside
+        // the raised landing. Keep the tall and compressed wings' roof
+        // lines intact. The climb looks back down into the lower walk.
+        if (web && info.typology === 'openField' && info.section.band === 'ordinary' && !info.section.calm) {
+          const rim = p.fixed(`folded.rim.${room.x0}.${room.z0}`);
+          const along = axis === 'x' ? 'z' : 'x';
+          const start = a + 2 * rim(1, 2), stop = a + landing - 2 * rim(1, 2);
+          const side = box(-2 * rim(2, 3), start, 0, stop);
+          p.air(side, base + 500, roof);
+          Joins.record(p, 'overlook', side, along, base, roof - base, lower, upper, { view: true });
+          Joins.record(p, 'overlook', box(0, start, 1, stop), along, high, rim(87, 104) * 10,
+            upper, upper, { rail: true });
+        }
+      } else {
+        p.mask.push([r, 0]);
+        p.air(room, low, roof, lower);
+      }
+      const entry = box(0, -6, w, 0), exit = box(0, end, w, end + 6);
+      for (const patch of [entry, exit]) {
+        p.taken.push(patch); p.close(patch);
+        p.air(patch, base, up ? roof : base + 2600);
+      }
+      for (const [flight, forward, begin, stop] of [[first, up, 0, a], [last, !up, a + landing, end]]) {
+        const stair = p.zone(flight, undefined, FLOOR.STAIR);
+        const dir = forward ? axis : '-' + axis;
+        p.ops.push(b => b.stairs(flight, { axis: dir, floor: low, rise, going: 1, ceiling: roof, zone: stair }));
+        Joins.record(p, 'stair', flight, axis, low, roof - low, lower, upper, {
+          approach: { ...at(w / 2, forward ? begin - 3 : stop + 3), y: low },
+          landing: { ...at(w / 2, forward ? stop + 3 : begin - 3), y: high },
+          treads: up || (web && side < 0) ?
+            { rect: flight, axis: dir, low, high, going: 1, both: up && (!web || side > 0) } : undefined
+        });
+      }
+      p.storey(up ? 1 : -1);
+      info.returns.push({ rect: r, axis, first, last, room, low, high, upper, lower,
+        approach: up ? entry : room, overlook: up ? room : exit });
+    }
+  }
+  function overlook(p, hall, axis, level, lower, web) {
+    // A walk between stairwells passes under ordinary offices. Where the
+    // carpet above is clear, leave a guarded opening onto the through run.
+    const draw = p.fixed(`lower.rim.${hall.x0}.${hall.z0}`);
+    const u = axis === 'x' ? 'z' : 'x', high = p.info.datum;
+    const span = draw(12, 22), wide = Math.min(draw(7, 11), hall[u + '1'] - hall[u + '0'] - 4);
+    const first = hall[axis + '0'] + draw(20, 34), left = draw(0, 1);
+    // Where there is no room for a broad well, a slot flush with a
+    // bearing face can still show the full height of the room beneath.
+    for (const inset of [2, 0]) {
+      const width = inset ? wide : draw(5, 6), length = inset ? span : draw(9, 14);
+      const end = hall[axis + '1'] - length - 20;
+      for (let v = first; v <= end; v += 6) for (const side of [left, 1 - left]) {
+        if (cut(v, side, inset, width, length)) return;
+      }
+    }
+    function cut(v, side, inset, width, length) {
+      const across = side ? hall[u + '1'] - width - inset : hall[u + '0'] + inset;
+      const hole = { [axis + '0']: v, [axis + '1']: v + length,
+        [u + '0']: across, [u + '1']: across + width };
+      const rim = grow(hole, 2);
+      rim.x0 = D.even(rim.x0); rim.x1 = -D.even(-rim.x1);
+      rim.z0 = D.even(rim.z0); rim.z1 = -D.even(-rim.z1);
+      // A low railing can share a sight reservation, not a stair, a
+      // landing or a cheek. Leave walking space on every side of it.
+      const clear = grow(rim, 3);
+      if ((web && D.overlap(web, rim)) || !p.clear(clear) || p.walls.some(w => D.overlap(w, clear)) ||
+        p.region.lanes.some(l => l.feeder && D.overlap(l.rect, rim))) return false;
+      p.taken.push(rim);
+      p.close(rim); p.air(rim);
+      p.upper.push(b => b.carve(hole, level, high + 2600, lower));
+      Joins.record(p, 'overlook', hole, axis, level, high + 2600 - level, p.common, lower, { view: true });
+      const height = draw(89, 106) * 10;
+      for (const dir of ['x', 'z']) for (const edge of [hole[dir + '0'] - 1, hole[dir + '1']]) {
+        const strip = { ...hole, [dir + '0']: edge, [dir + '1']: edge + 1 };
+        Joins.record(p, 'overlook', strip, dir, high, height, p.common, p.common, { rail: true });
+      }
+      return true;
+    }
+  }
+
+  // Some stair feet which look like separate, blind returns share a
+  // floor. Join their sides, not the flights. A short, narrow arm hides
+  // the length of the other room until the last step round the corner.
+  // Make these cuts after the bearing walls; never punch through another
+  // opening, a deep foundation, or either end of a shaft.
+  function passages(p) {
+    const { info } = p, draw = p.stream('section.lower.links');
+    const bays = [...(p.sunken || []), ...info.returns.filter(a => a.low < info.datum)];
+    const blocked = bays.map(a => a.rect);
+    for (const s of info.structures) {
+      blocked.push(s.rect);
+      for (const port of s.ports) if (port.access) blocked.push(port.access.deck, port.access.flight);
+    }
+    for (const o of info.section.oddities) if (o.kind === 'carpetPit') blocked.push(o.rect);
+    // The arm can continue below the bearing web at a stair's side.
+    const usable = (r, end) => {
+      const margin = grow(r, 2);
+      return p.inside(margin) && !blocked.some(b => b !== end && D.overlap(margin, b));
+    };
+    function connect(a, b, hall, axis, first, last, level, cuts, origin = hall) {
+      const u = axis === 'x' ? 'z' : 'x';
+      const wide = hall[u + '1'] - hall[u + '0'];
+      const id = p.zone(hall), ceiling = level + 2600;
+      // Break the long open diagonal from one stair to the next.
+      // Keep a clear view down the opening side as you round the return.
+      const pier = p.fixed(`lower.pier.${origin.x0}.${origin.z0}`);
+      const centre = middle(hall)[axis] + pier(-14, 14);
+      const depth = Math.floor(wide / 2) + pier(0, 1);
+      const cross = first[u + '0'] < hall[u + '0'] ? hall[u + '1'] - depth : hall[u + '0'];
+      // Twin lanes already have close-set returns at both ends.
+      const web = info.typology !== 'lanes' && { [axis + '0']: centre, [axis + '1']: centre + pier(2, 5),
+        [u + '0']: cross, [u + '1']: cross + depth };
+      cuts.push([hall, level]);
+      for (const [r] of cuts) blocked.push(r);
+      p.upper.push(builder => {
+        // Carry the return into the stair foot. Both paths must pass
+        // the side opening before climbing out. Keep a generous landing.
+        for (const [q, arm] of [[a, first], [b, last]]) {
+          if (!q.first) continue;
+          const dir = q.axis === 'z' ? 'x' : 'z';
+          const back = arm[dir + '0'] >= q.room[dir + '1'];
+          const wall = { ...q.room }, mid = middle(wall)[q.axis];
+          wall[q.axis + '0'] = mid - 2;
+          wall[q.axis + '1'] = mid + 2;
+          wall[dir + (back ? '1' : '0')] += back ? -6 : 6;
+          builder.solid(wall);
+        }
+        for (const [r, floor] of cuts) builder.carve(r, floor, ceiling, id);
+        if (web) builder.solid(web, level, ceiling);
+      });
+      overlook(p, hall, axis, level, id, web);
+      a.linked = b.linked = true;
+    }
+    for (const a of bays) {
+      if (a.linked) continue;
+      const axis = a.axis, u = axis === 'x' ? 'z' : 'x';
+      const along = (x, z, w, d) => axis === 'x' ? rect(x, z, x + w, z + d) : rect(z, x, z + d, x + w);
+      const x = middle(a.room)[axis];
+      const wide = draw(14, 24), throat = draw(0, 3) ? 2 : 3;
+      for (const b of bays) {
+        if (a === b || b.linked) continue;
+        const parallel = axis === b.axis;
+        const target = middle(b.room), reverse = x > target[axis];
+        if (!parallel && reverse && b.front) continue;
+        const face = b.room[axis + (reverse ? '1' : '0')];
+        const end = parallel ? target[axis] : face + (reverse ? 1 : -1) * 16;
+        const length = Math.abs(x - end);
+        if (length < 148 || length > 312) continue;
+        const start = Math.min(x, end) - throat;
+        const near = Math.max(a.rect[u + '0'], b.rect[u + '0']);
+        const far = Math.min(a.rect[u + '1'], b.rect[u + '1']);
+        const offsets = parallel ? [Math.floor((near + far - wide) / 2)] : [target[u] - Math.floor(wide / 2)];
+        // Try the gap between the two stairwells first. Failing that,
+        // try the two outside flanks, keeping a full wall at the turn.
+        if (parallel) for (let d = draw(28, 34); d < 84; d += 8) {
+          offsets.push(Math.max(a.room[u + '1'], b.room[u + '1']) + d,
+            Math.min(a.room[u + '0'], b.room[u + '0']) - d - wide);
+        }
+        for (const z of offsets) {
+          const hall = along(start, z, length + 2 * throat, wide);
+          function arm(q, centre) {
+            const front = z < q.room[u + '0'];
+            if (q.front && !front) return;
+            const face = q.room[u + (front ? '0' : '1')];
+            const gap = front ? face - z - wide : z - face;
+            if (gap < 26 || gap > 92) return;
+            return along(centre - throat, front ? z + wide : face, 2 * throat, gap);
+          }
+          const first = arm(a, x), last = parallel ? arm(b, end) :
+            along(reverse ? face : end + throat, target[u] - throat, 16 - throat, 2 * throat);
+          if (!first || !last || !usable(hall) || !usable(first, a.rect) || !usable(last, b.rect)) continue;
+          const level = info.datum - draw(34, 36) * 100;
+          const cuts = [];
+          let interior = hall;
+          for (const [q, box] of [[a, first], [b, last]]) {
+            const steps = Math.max(1, Math.ceil(Math.abs(level - q.low) / 240));
+            const dir = q.axis === 'z' ? 'x' : 'z';
+            const back = box[dir + '0'] < hall[dir + '0'], d = box[dir + '1'] - box[dir + '0'];
+            const v = box[dir + '0'];
+            const slice = (lo, hi) => ({ ...box, [dir + '0']: v + (back ? lo : d - hi),
+              [dir + '1']: v + (back ? hi : d - lo) });
+            // Offset the two openings in plan. From the little vestibule
+            // neither the staircase behind nor the hall ahead gives the
+            // depth away. Let the hall widen past the first wall end.
+            const sign = (q === a) !== reverse ? 1 : -1;
+            const offset = 2 * throat + 3;
+            const shift = r => ({ ...r, [axis + '0']: r[axis + '0'] + sign * offset,
+              [axis + '1']: r[axis + '1'] + sign * offset });
+            const blind = dir === u && d >= 26 && steps <= 4 &&
+              usable(shift(slice(8, d)), q.rect);
+            const run = blind ? 8 : d;
+            for (let k = 0; k < steps; k++) {
+              const floor = q.low + Math.round((level - q.low) * (k + 1) / steps);
+              cuts.push([slice(Math.floor(run * k / steps), Math.floor(run * (k + 1) / steps)), floor]);
+            }
+            if (blind) {
+              const corner = slice(8, 13);
+              corner[axis + (sign > 0 ? '1' : '0')] += sign * offset;
+              cuts.push([corner, level], [shift(slice(13, d)), level]);
+              const edge = axis + (sign > 0 ? '0' : '1');
+              const jamb = { ...interior, [edge]: hall[edge] + sign * offset };
+              const neck = back ? jamb[u + '0'] : jamb[u + '1'] - 7;
+              cuts.push([along(sign > 0 ? jamb[edge] : jamb[edge] - 12, neck, 12, 7), level]);
+              interior = { ...jamb, [edge]: jamb[edge] + sign * 12 };
+            }
+          }
+          connect(a, b, interior, axis, first, last, level, cuts, hall);
+          break;
+        }
+        if (a.linked) break;
+      }
+    }
+    if (info.typology === 'lanes') return;
+    // Two stairs facing one another can share a transverse wing instead.
+    // Turn off each landing, then turn again past the end of the wall.
+    // A short return cannot borrow space from an existing stairwell.
+    for (const a of bays) {
+      if (a.linked || a.front) continue;
+      const u = a.axis, axis = u === 'x' ? 'z' : 'x';
+      const { box } = frame(0, 0, '+' + axis);
+      const x = middle(a.room)[u], near = a.room[axis + '1'];
+      for (const b of bays) {
+        if (a === b || b.linked || b.axis !== u) continue;
+        const y = middle(b.room)[u], far = b.room[axis + '0'];
+        if (far - near < 164 || far - near > 312 || Math.abs(y - x) > 112) continue;
+        const wide = draw(14, 22), run = draw(9, 15), throat = draw(4, 6);
+        const start = near + run, end = far - run, delta = draw(20, 31);
+        const lo = Math.min(x, y), hi = Math.max(x, y);
+        for (const z of [Math.floor((x + y - wide) / 2), hi + delta, lo - delta - wide]) {
+          const hall = box(z, start, z + wide, end);
+          if (!usable(hall)) continue;
+          const turn = (c, at) => {
+            const gap = c < z ? z - c : c - z - wide;
+            if (gap < 18 || gap > 72) return;
+            return c < z ? box(c - 2, at, z, at + throat) : box(z + wide, at, c + 2, at + throat);
+          };
+          const first = turn(x, start), last = turn(y, end - throat);
+          if (!first || !last || !usable(first) || !usable(last) ||
+            !usable(box(x - 2, near, x + 2, start), a.rect) ||
+            !usable(box(y - 2, end, y + 2, far), b.rect)) continue;
+          const level = info.datum - draw(34, 36) * 100, cuts = [];
+          for (const [q, c, v, sign] of [[a, x, near, 1], [b, y, far, -1]]) {
+            const n = Math.max(1, Math.ceil(Math.abs(level - q.low) / 240));
+            for (let i = 1; i <= n; i++) {
+              const from = v + sign * Math.floor(run * (i - 1) / n);
+              const to = v + sign * Math.floor(run * i / n);
+              cuts.push([box(c - 2, from, c + 2, to), q.low + Math.round((level - q.low) * i / n)]);
+            }
+            cuts.push([q === a ? first : last, level]);
+          }
+          connect(a, b, hall, axis, first, last, level, cuts);
+          break;
+        }
+        if (a.linked) break;
+      }
+    }
+  }
+  return { reserve, structure, gallery, returns, passages, vistas };
 });

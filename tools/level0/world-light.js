@@ -16,7 +16,8 @@ const Mesh = require('../../level0/world/50-mesh.js');
 const L = require('../../level0/world/17-lights.js');
 const Bake = require('../../level0/world/55-bake.js');
 const Tiles = require('../../level0/world/61-tiles.js');
-const out = path.join(os.homedir(), '.cache/level0/phase3/WorldLight');
+const { values } = require('node:util').parseArgs({ options: { out: { type: 'string' }, tiles: { type: 'boolean' } } });
+const out = path.resolve(values.out || path.join(os.homedir(), '.cache/level0/phase3/WorldLight'));
 const measurements = [], cases = [];
 const kinds = ['target', 'edge', 'line', 'split', 'renovation', 'blackout'];
 const at = (i, j) => (i + j * 66) * 4;
@@ -143,7 +144,9 @@ function regions(world) {
         const off = inWing.filter(l => l.kind === 'blackout').length;
         if (off > blackScore && !inWing.some(l => l.intensity)) { blackScore = off; dark = centre('blackout', w.rect); }
         const score = d.crowding + Math.min(40, inWing.filter(l => l.intensity && l.kind === 'working').length);
-        if (score > denseScore && !d.structures.length) { denseScore = score; dense = centre('dense', w.rect); }
+        if (score > denseScore && !d.structures.some(s => ['stairHall', 'lowPlaza', 'shaft'].includes(s.kind))) {
+          denseScore = score; dense = centre('dense', w.rect);
+        }
       }
       count += lamps.length; districts++;
     }

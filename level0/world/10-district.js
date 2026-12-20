@@ -55,6 +55,7 @@
     return Math.max(0, Math.min(100, value));
   }
 
+  const kinds = ['openField', 'lanes', 'splitLevel', 'spine', 'comb', 'pillarGrid'];
   function start(seed, region, cell, rerolls) {
     const { x, z, index, bounds, strips, gates } = cell;
     // Boundary contracts are reserved at region time. Re-rolling the
@@ -63,29 +64,36 @@
     const stream = layer => Base.rng(seed, layer, x, z, rerolls);
     const draw = stream('district.form'), first = Base.rng(seed, 'district.kind', x, z)(0, 99);
     const home = region.home && overlap(bounds, region.home.bounds) ? region.home : null;
-    const kinds = ['openField', 'lanes', 'splitLevel'];
-    const initial = home || first < 54 ? 0 : first < 78 ? 1 : 2;
-    const typology = kinds[(initial + rerolls) % kinds.length];
+    // A major structure already occupies this district's largest clear
+    // rectangle. Do not promise a second long hall in its approach skirt.
+    const great = index === region.site.district;
+    const initial = home || first < 54 ? 0 : first < 64 ? 1 : first < 73 ? 2 :
+      great ? 1 : first < 83 ? 3 : first < 92 ? 4 : 5;
+    const typology = kinds[(initial + rerolls) % (great || home ? 3 : kinds.length)];
     const crowding = density(seed, x, z, region.precincts);
     // The avenues were laid out as one building. Their ordinary wings
     // share a level; the sunken and raised wings cut across that datum.
     const datum = region.lanes.some(l => overlap(l.rect, bounds)) ? 0 : draw(-3, 3) * 50;
     const load = crowding < 50 ? (5 + crowding / 2) / 100 : (85 + 2.5 * (crowding - 50)) / 100;
-    const calm = !home && typology !== 'splitLevel' && draw(0, 19) === 0;
-    const section = { calm, target: calm ? 0 : draw(30, 44) + Math.floor(crowding / 5), spaces: [] };
+    const calm = !home && typology === 'openField' && cell.band === 'ordinary' && draw(0, 3) === 0;
+    const section = { band: cell.band, calm, target: calm ? 0 : draw(38, 48) + Math.floor(crowding / 9),
+      spaces: [], oddities: [] };
     const graph = { nodes: [], links: [] };
     const info = { index, bounds, strips, tabs: cell.tabs, merged: cell.merged, typology, crowding, datum,
-      storeys: { min: 0, max: 0 }, section, gates, graph, structures: [], joins: [], waysBack: [], rerolls };
+      storeys: { min: 0, max: 0 }, section, gates, graph, structures: [], joins: [], waysBack: [],
+      openings: [], series: [], grammars: [], rerolls };
     const zones = [], ops = [], taken = [], mask = [], walls = [], upper = [], crossings = [];
     const setback = fixed('district.setback')(1, 3) * 2;
     const pads = strips.map(s => grow(s, -setback));
     pads.push(rect(Math.max(pads[0].x0, pads[1].x0), pads[0].z1,
       Math.min(pads[0].x1, pads[1].x1), pads[1].z0));
-    const tileX = draw(9, 11) * 100, tileZ = draw(10, 13) * 100;
+    const tileX = (region.wideTiles ? draw(11, 12) : draw(9, 10)) * 100, tileZ = draw(10, 13) * 100;
     const offsetX = draw(0, tileX - 1), offsetZ = draw(0, tileZ - 1);
-    function zone(r, room, floor = 0, clear = 2600) {
+    function zone(r, room, floor = 0, clear = 2600, gridQ = 0) {
       const id = zones.length;
-      zones.push({ datum, tileX, tileZ, offsetX, offsetZ, circuit: id, room: room ?? id + 1,
+      const grid = gridQ ? { tileX: gridQ * 250, tileZ: gridQ * 250, offsetX: 0, offsetZ: 0 } :
+        { tileX, tileZ, offsetX, offsetZ };
+      zones.push({ datum, ...grid, circuit: id, room: room ?? id + 1,
         volume: Math.round(area(r) * clear / 16000), floor });
       return id;
     }
@@ -96,15 +104,43 @@
     function close(r) { ops.push(b => b.solid(r)); }
     function wall(r) { walls.push(r); mask.push([r, 0]); }
     function floor(r, id = common, y = datum) { air(r, y, y + 2600, id); mask.push([r, 1]); }
+    const insets = cell.tabs.filter(t => t.inset).map(t => grow(t, setback));
+    const [north, south, join] = pads;
+    const insetStart = Math.min(...insets.map(a => a.z0));
     function inside(r) {
-      if (r.z0 < pads[0].z0 || r.z1 > pads[1].z1 || (home && overlap(r, home.bounds))) return false;
-      if (cell.tabs.some(t => t.inset && overlap(grow(t, setback), r))) return false;
-      for (const p of pads) {
-        if (p.z0 < r.z1 && p.z1 > r.z0 && (r.x0 < p.x0 || r.x1 > p.x1)) return false;
-      }
+      if (r.z0 < north.z0 || r.z1 > south.z1 || (home && overlap(r, home.bounds))) return false;
+      // The connecting strip is exactly the intersection of the two
+      // horizontal ranges. A patch touching it must fit both pads.
+      const both = join.z0 < r.z1 && join.z1 > r.z0;
+      if ((both || north.z0 < r.z1 && north.z1 > r.z0) && (r.x0 < north.x0 || r.x1 > north.x1)) return false;
+      if ((both || south.z0 < r.z1 && south.z1 > r.z0) && (r.x0 < south.x0 || r.x1 > south.x1)) return false;
+      if (r.z1 > insetStart) for (const inset of insets) if (overlap(inset, r)) return false;
       return true;
     }
-    const free = r => !taken.some(a => overlap(a, r));
+    // Late infill probes thousands of small patches. After the last
+    // temporary reservation is removed the list is append-only, so each
+    // footprint can be put into its 8 m bins once. Overlap stays exact.
+    const pitch = 32, cols = Math.ceil(width(bounds) / pitch);
+    let bins, indexed = 0;
+    function indexReservations() { bins = []; }
+    function bin(r, insert) {
+      const x0 = Math.floor((r.x0 - bounds.x0) / pitch), z0 = Math.floor((r.z0 - bounds.z0) / pitch);
+      const x1 = (r.x1 - bounds.x0) / pitch, z1 = (r.z1 - bounds.z0) / pitch;
+      for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+        const k = z * cols + x;
+        if (insert) (bins[k] ??= []).push(r);
+        else if (bins[k]) for (const a of bins[k]) if (overlap(a, r)) return true;
+      }
+      return false;
+    }
+    function free(r) {
+      if (bins) {
+        while (indexed < taken.length) bin(taken[indexed++], true);
+        return !bin(r, false);
+      }
+      for (let i = 0; i < taken.length; i++) if (overlap(taken[i], r)) return false;
+      return true;
+    }
     // Two rooms may borrow the same stretch of carpet for their long
     // views. A sight line is never permission to cut through a mass.
     const open = new Set(region.lanes.map(a => a.rect));
@@ -162,6 +198,8 @@
     function windows(b, volume) {
       const protectedRects = info.structures.map(s => s.rect);
       if (info.overlook) protectedRects.push(info.overlook.gallery);
+      if (info.lesser) protectedRects.push(info.lesser.rect);
+      if (info.form) protectedRects.push(info.form.rect);
       for (const { route } of crossings) protectedRects.push(route.core);
       if (home) protectedRects.push(home.bounds, ...home.waysOut.map(g => g.turn.core));
       for (const { rect: r, axis, sill, head } of region.vistas) {
@@ -199,7 +237,7 @@
       return b.pack();
     }
     return { seed, cell, region, info, stream, fixed, load, home, pads, setback, taken, ops, mask, walls, upper, reveals: [], crossings,
-      zone, common, air, close, wall, floor, free, open, clear, inside, fits, place, branch, node, link, storey, build };
+      zone, common, air, close, wall, floor, free, indexReservations, open, clear, inside, fits, place, branch, node, link, storey, build };
   }
 
   // Conservative plan check: treat every structure and join as solid, so
@@ -235,5 +273,5 @@
     }
     return end === count;
   }
-  return { rect, width, depth, area, grow, overlap, contains, middle, even, frame, opposite, sides, start, connected };
+  return { rect, width, depth, area, grow, overlap, contains, middle, even, frame, opposite, sides, kinds, start, connected };
 });

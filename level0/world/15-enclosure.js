@@ -7,10 +7,12 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./10-district.js') : root.WorldDistrict,
-    node ? require('./16-passages.js') : root.WorldPassages);
+    node ? require('./16-passages.js') : root.WorldPassages,
+    node ? require('./40-joins.js') : root.WorldJoins,
+    node ? require('./03-spans.js') : root.WorldSpans);
   root.WorldEnclosure = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, Passages) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, Passages, Joins, S) {
   const { area, frame, opposite, grow, overlap } = D;
 
   function through(p, draw, side, r, length, thick, recesses, bearing = false) {
@@ -175,6 +177,7 @@
     }
   }
   function divide(p, recesses) {
+    Joins.gallery(p);
     const draw = p.stream('district.spines'), grain = draw(0, 1);
     const units = area(p.cell.bounds) / 200000 * p.load;
     const wide = p.info.typology === 'openField';
@@ -188,9 +191,125 @@
       if (!a) continue;
       through(p, draw, side, a.r, a.length, thick, recesses);
     }
+    // Reserve some real shared faces before the late fill can exhaust
+    // every bay. Leave the open middle for the freestanding partitions.
+    const panel = p.stream('joins.blocks');
+    const countFronts = Math.round(area(p.cell.bounds) / 200000 * (wide ? 1.6 : 2.8));
+    for (let i = 0; i < countFronts; i++) {
+      const alongX = panel(0, 1), length = panel(18, 29) * 2, thick = panel(12, 19) * 2;
+      const r = p.place(panel, alongX ? length : thick, alongX ? thick : length, 6, 55);
+      if (!r) continue;
+      p.taken.push(r);
+      frontage(p, panel, r, alongX, length, thick);
+    }
+  }
+  // Reuse the existing mass budget. A deep support can give two rooms
+  // a common face rather than two more blind recesses. The back room
+  // remains one connected zone even when only a sliver is visible.
+  function frontage(p, draw, r, alongX, length, depth) {
+    const axis = alongX ? 'z' : 'x', { datum } = p.info;
+    const reverse = draw(0, 1), side = (reverse ? '-' : '+') + axis;
+    const { box, at } = frame(reverse && !alongX ? r.x1 : r.x0, reverse && alongX ? r.z1 : r.z0, side);
+    const kinds = ['wallEnd', 'broad', 'door', 'pair', 'row', 'throat', 'narrowLane', 'dogleg', 'lowSide'];
+    if (depth >= 26 && !p.info.section.calm) kinds.push('splitSteps', 'landing', 'carpetRise', 'squeeze');
+    const kind = Joins.choose(p, draw, kinds);
+    const leaf = kind === 'door' ? 1 : kind === 'pair' ? 2 : 0;
+    const width = leaf ? leaf * draw(5, 6) : kind === 'narrowLane' ? draw(4, 6) :
+      kind === 'broad' ? draw(10, Math.min(24, length - 8)) : draw(5, 9);
+    const stepped = kind === 'splitSteps' || kind === 'landing';
+    const rise = stepped || kind === 'carpetRise' ? draw(4, 9) * 100 : 0;
+    const deep = kind === 'dogleg' || kind === 'throat' || kind === 'narrowLane' || rise || kind === 'squeeze';
+    const start = deep ? 0 : draw(3, 5);
+    const wall = deep ? draw(10, depth - 8) : leaf ? draw(6, 8) : draw(2, 4);
+    const end = start + wall, roof = draw(23, 31) * 100;
+    const back = box(2, end, length - 2, depth - 2);
+    const room = p.zone(back), lobby = box(2, 0, length - 2, start);
+    const front = start ? p.zone(lobby) : p.common;
+    function air(q, height = roof, sill = 0) { p.air(q, datum + sill, datum + sill + height, room); }
+    function opening(name, q, height = roof, flags = {}) {
+      air(q, height, flags.sill);
+      Joins.record(p, name, q, axis, datum + (flags.sill || 0), height, front, room, flags);
+    }
+    p.close(r); p.mask.push([r, 0]);
+    air(back, roof, rise);
+    if (start) p.air(lobby, datum, datum + roof, front);
+    if (kind === 'row') {
+      const count = draw(2, Math.min(5, Math.floor((length - 6) / 7)));
+      const pitch = Math.floor((length - 6) / count), gap = draw(2, Math.min(5, pitch - 5));
+      for (let i = 0; i < count; i++) {
+        const x = 3 + i * pitch;
+        opening(kind, box(x, start, x + pitch - gap, end));
+      }
+      return;
+    }
+    const x = kind === 'wallEnd' ? 2 : draw(4, length - width - 4);
+    if (rise || kind === 'squeeze') {
+      const q = box(x, 0, x + width, end), h = datum + roof + rise;
+      if (stepped) {
+        // Keep the first riser inside the room. A descending shoulder
+        // can otherwise hit a low wing ceiling while still two treads up.
+        const run = kind === 'landing' ? 2 + Math.ceil(rise / 135) : end;
+        const flight = box(x, 2, x + width, run), dir = (reverse ? '-' : '') + axis;
+        p.air(box(x, 0, x + width, 2), datum, h, room);
+        p.ops.push(b => b.stairs(flight, { axis: dir, floor: datum, rise, going: 1, ceiling: h, zone: room }));
+        if (run < end) p.air(box(x, run, x + width, end), datum + rise, h, room);
+      } else if (rise) {
+        const a = at(x, 0), delta = reverse ? -rise : rise;
+        p.air(q, S.plane(a.x, a.z, datum, axis === 'x' ? delta : 0, axis === 'z' ? delta : 0, end), h, room);
+      } else {
+        const low = draw(12, 15) * 100;
+        air(box(x, 0, x + width, 3), roof);
+        air(box(x, 3, x + width, end), low);
+        Joins.record(p, kind, box(x, 3, x + width, end), axis, datum, low, front, room);
+        return;
+      }
+      Joins.record(p, kind, q, axis, datum, h - datum, front, room, { rise });
+      // A long raised room with a single narrow stair reads as a blind
+      // recess. Continue the carpet around the corner and step down out
+      // of the farther end, leaving a level landing beside the first cut.
+      const run = 2 + Math.ceil(rise / 135), right = x < (length - width) / 2;
+      if (Math.max(x, length - x - width) >= run + 6) {
+        const across = alongX ? 'x' : 'z';
+        const exit = box(right ? length - run : 0, end, right ? length : run, depth - 2);
+        const dir = (right ? '-' : '') + across;
+        const flight = box(right ? length - run : 2, end, right ? length - 2 : run, depth - 2);
+        p.close(exit);
+        p.air(box(right ? length - 2 : 0, end, right ? length : 2, depth - 2), datum, h, room);
+        p.ops.push(b => b.stairs(flight, { axis: dir, floor: datum, rise, going: 1, ceiling: h, zone: room }));
+        Joins.record(p, 'splitSteps', exit, across, datum, h - datum, p.common, room, { rise });
+      }
+      return;
+    }
+    if (kind === 'dogleg') {
+      const other = x < (length - width) / 2 ? length - width - 3 : 3;
+      const cut = draw(2, wall - 6);
+      air(box(x, 0, x + width, cut));
+      opening(kind, box(Math.min(x, other), cut, Math.max(x, other) + width, cut + 4));
+      air(box(other, cut + 4, other + width, end));
+      return;
+    }
+    if (kind === 'throat') {
+      // The cheeks run further into the approach than the wall itself.
+      const projection = draw(4, end - 4);
+      if (x > 6) air(box(0, 0, x - 2, projection));
+      if (x + width < length - 6) air(box(x + width + 2, 0, length, projection));
+    }
+    opening(kind, box(x, start, x + width, end), kind === 'lowSide' ? draw(12, 15) * 100 : roof, { door: leaf });
+    if (deep) return;
+    const preview = ['window', 'highSlit', 'floorSlit', 'hairline'].find(name => Joins.chance(p, draw, name));
+    if (!preview) return;
+    const [lo, hi] = x > (length - width) / 2 ? [4, x - 2] : [x + width + 2, length - 4];
+    if (hi - lo < 4) return;
+    const span = preview === 'hairline' ? 1 : draw(4, Math.min(hi - lo, 16));
+    const offset = draw(lo, hi - span);
+    const sill = preview === 'window' ? draw(780, 1110) : preview === 'highSlit' ? roof - draw(490, 810) : 0;
+    const h = preview === 'window' ? draw(760, 1040) : preview === 'hairline' ? roof :
+      preview === 'highSlit' ? draw(200, 400) : draw(250, 750);
+    opening(preview, box(offset, start, offset + span, end), h, { sill, glass: preview === 'window', view: true });
   }
   function infill(p, recesses) {
     const draw = p.stream('district.infill'), grain = draw(0, 1);
+    const join = p.stream('joins.frontages');
     const areaUnits = area(p.cell.bounds) / 200000, units = areaUnits * p.load;
     const wide = p.info.typology === 'openField';
     // A second order of mass fits between the bearing runs, before the
@@ -210,7 +329,8 @@
       p.taken.push(r);
       if (draw(0, 3) && draw(0, 99) >= p.info.crowding / 2) {
         p.close(r); p.mask.push([r, 0]); recesses(p, draw, r, alongX);
-      } else p.wall(r);
+      } else if (join(1, 100) <= 38) frontage(p, join, r, alongX, length, thick);
+      else p.wall(r);
     }
     // Shorter unpierced supports in the spaces between the wings. A
     // sparse field keeps fewer of them; a dense one approaches a comb.

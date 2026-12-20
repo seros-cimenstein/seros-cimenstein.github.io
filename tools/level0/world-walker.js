@@ -1,5 +1,5 @@
 /* Shared curiosity walk. Coordinates and heights are metres, time is seconds.
-   Start 1 m out from a seeded home exit, or at {x,z,feet}. Then use only
+   Start facing out at a seeded way-out mouth, or at {x,z,feet}. Then use only
    geometry. Every stride look around at 1 m (including under low soffits)
    with the same ray fan as the checks. Remember floor SEEN in 2 m patches,
    not where our feet went. Depth jumps in the fan mark wall ends/openings.
@@ -29,10 +29,23 @@ const cell = (x, y, z) => `${Math.floor(x / 2)},${Math.round(y / 2)},${Math.floo
 function home(world, describe) {
   const ways = describe(world, 0, 0).home?.waysOut;
   if (!ways?.length) throw new Error('no home way out in WorldGen.describe');
-  const exit = ways[rng(world.seed, 'walker.exit', 0, 0)(0, ways.length - 1)];
-  const sign = exit.side[0] === '+' ? 1 : -1;
-  return { x: metres(exit.x) + (exit.side[1] === 'x' ? sign : 0),
-    z: metres(exit.z) + (exit.side[1] === 'z' ? sign : 0), feet: exit.y / 1000 };
+  const { exit, side, y } = ways[rng(world.seed, 'walker.exit', 0, 0)(0, ways.length - 1)];
+  // The seam snaps its final leg to classic cells. Use that leg's real
+  // centreline and put the back of the body exactly on its outer face.
+  const sign = side[0] === '+' ? 1 : -1, axis = side[1];
+  const start = { x: metres((exit.x0 + exit.x1) / 2), z: metres((exit.z0 + exit.z1) / 2),
+    feet: y / 1000, hx: 0, hz: 0 };
+  start[axis] = metres(exit[axis + (sign > 0 ? '1' : '0')]) + sign * RADIUS;
+  start['h' + axis] = sign;
+  return start;
+}
+
+// The dark legs have circuit -1. The actual CV ring has room -1, not
+// that circuit. Neither is a frontier of the generated building. Do not
+// change the rays used by eye/reveal to measure what is visible.
+function collar(s) {
+  const a = s.tile.zones, i = 13 * s.zone;
+  return a[i + 5] === -1 || a[i + 7] === -1;
 }
 
 function motion(world) {
@@ -42,7 +55,7 @@ function motion(world) {
   function pose(x, feet, z, mode = 'walk') {
     const grounded = mode === 'walk';
     const s = world.support(x, feet, z, grounded ? STEP + EPS : 0, centre);
-    if (!s || !Number.isFinite(s.floor)) return null;
+    if (!s || !Number.isFinite(s.floor) || collar(s)) return null;
     let slide = false, stair = null;
     if (grounded) {
       if (feet - s.floor > STEP + EPS) return null;
@@ -56,20 +69,38 @@ function motion(world) {
       if (!slide && s.gradeX ** 2 + s.gradeZ ** 2 > 0.6 ** 2 + EPS) return null;
     }
     let clear = s.ceiling - feet;
-    // At takeoff and landing the uphill edge of a sloping tread can be
-    // above the centre of the foot. Allow the same step at the perimeter.
+    // As in body-world-spans.fromTread: the centre must make one legal
+    // step. On a short flight the 30 cm circle can touch the riser beyond
+    // that. Test it from the actual intervening tread, never by raising
+    // STEP or accepting an invalid interpolated pose.
+    function fromTread(qx, qz, px, pz, dx, dz) {
+      const near = world.support(px, feet, pz, STEP + EPS, edge, qx + dx, qz + dz);
+      if (!near || near.floor <= feet || near.ceiling - near.floor < 1.2 - EPS) return null;
+      clear = Math.min(clear, near.ceiling - near.floor);
+      return world.support(px, near.floor, pz, STEP + EPS, edge, qx, qz);
+    }
     if (!world.circle(x, z, RADIUS, (qx, qz, px, pz) => {
-      const t = world.support(px, feet, pz, STEP + EPS, edge, qx, qz);
+      let t = world.support(px, feet, pz, STEP + EPS, edge, qx, qz);
+      // The heel can still be on the carpet at the first tread.
+      if (!t && grounded && x !== px) t = fromTread(qx, qz, px, pz, Math.sign(x - px), 0);
+      if (!t && grounded && z !== pz) t = fromTread(qx, qz, px, pz, 0, Math.sign(z - pz));
       if (!t) return false;
       clear = Math.min(clear, t.ceiling - Math.max(feet, t.floor));
       return clear >= 1.2 - EPS;
     })) return null;
+    // partsIn is the broad phase. As in body-world-spans.contact, a
+    // fitting in a corner of the search box need not touch the disc.
     if (!world.partsIn({ x0: x - RADIUS, x1: x + RADIUS, z0: z - RADIUS, z1: z + RADIUS,
-      y0: feet, y1: feet + (clear < 1.7 - EPS ? 1.2 : 1.7) }, passable)) return null;
+      y0: feet, y1: feet + (clear < 1.7 - EPS ? 1.2 : 1.7) }, (tile, i) => {
+      const a = tile.parts, k = 7 * i;
+      if (a[k] === S.Part.LADDER) return true;
+      const dx = Math.max(a[k + 1] / 1000 - x, 0, x - a[k + 4] / 1000);
+      const dz = Math.max(a[k + 3] / 1000 - z, 0, z - a[k + 6] / 1000);
+      return dx * dx + dz * dz >= RADIUS * RADIUS;
+    })) return null;
     return { x, feet, z, stair, crouched: clear < 1.7 - EPS, mode: slide ? 'chute' : mode,
       gx: slide ? s.gradeX : 0, gz: slide ? s.gradeZ : 0 };
   }
-  const passable = (tile, i) => tile.parts[i * 7] === S.Part.LADDER;
 
   function segment(path, to, mode) {
     const a = path.at(-1), dx = to.x - a.x, dz = to.z - a.z, dy = to.feet - a.feet;
@@ -174,6 +205,7 @@ function navigator(world, draw) {
         const x = p.x + dx * d, z = p.z + dz * d;
         const s = world.support(x, eye, z, 0, support);
         if (!s || !Number.isFinite(s.floor)) continue;
+        if (collar(s)) { beam.r = d; break; }
         const k = cell(x, s.floor, z);
         if (!seen.has(k)) seen.set(k, frame);
         if (s.ceiling - s.floor < 1.7 - EPS) beam.low += 1.25;
@@ -219,6 +251,8 @@ function navigator(world, draw) {
     function offer(x, z, value, low, id, sight) {
       const d = Math.hypot(x - p.x, z - p.z);
       if (d < 1 || spent.has(id) || explored.has(cell(x, p.feet, z))) return;
+      const destination = world.support(x, eye, z, 0, support);
+      if (destination && collar(destination)) return;
       const forward = ((x - p.x) * hx + (z - p.z) * hz) / d;
       const score = value + 8 * forward + 0.18 * Math.min(55, sight) - 0.1 * d -
         2 * Math.max(0, low - 3) + draw(0, 100) / 100;
@@ -300,13 +334,30 @@ function navigator(world, draw) {
   return { next, spent };
 }
 
+// A diagonal can touch a landing while descending, or just graze a
+// rounded post corner between two clear poses on the same floor. For
+// level travel the deepest possible graze is the sagitta of a chord
+// one substep long. Resolve only that much with the live body's push.
+function landingContact(body, move, x, y, z, p, q) {
+  const tread = p.stair || q.stair;
+  if (!tread && p.feet !== q.feet) return null;
+  const floor = body.supportAt(x, z, y).floorY;
+  if (!Number.isFinite(floor) || Math.abs(floor - y) > STEP || (!tread && floor !== p.feet)) return null;
+  const [u, v, blocked] = body.pushOut(x, z, RADIUS, floor, q.crouched ? 1.2 : 1.7, STEP);
+  const limit = tread ? INC : RADIUS - Math.sqrt(RADIUS ** 2 - (INC / 2) ** 2) + EPS;
+  if (blocked || Math.hypot(u - x, v - z) >= limit) return null;
+  const a = move.pose(u, floor, v);
+  return a?.feet === floor && (tread ? a.stair : !a.stair) ? a : null;
+}
+
 function* walk(world, { start, describe, distance = 20 * 60 * SPEED, seconds = Infinity } = {}) {
   if (!start) start = home(world, describe || require('../../level0/world/20-generate.js').describe);
   const move = motion(world), draw = rng(world.seed, 'walker.turn', column(start.x), column(start.z));
   const nav = navigator(world, draw), ray = {};
+  const body = require('../../level0/feel/body-world-spans.js').spans(world);
   let p = move.pose(start.x, start.feet ?? 0, start.z);
   if (!p) throw new Error(`unwalkable start ${JSON.stringify(start)}`);
-  let travelled = 0, next = 1, hx = 0, hz = 0, elapsed = 0, ducked = 0, stairSign = 0;
+  let travelled = 0, next = 1, hx = start.hx ?? 0, hz = start.hz ?? 0, elapsed = 0, ducked = 0, stairSign = 0;
   const sample = (a, d, dt = 0, low = false) => ({ x: a.x, feet: a.feet, z: a.z, mode: a.mode,
     crouched: a.crouched, distance: d, seconds: elapsed + dt, crouchSeconds: ducked + (low ? dt : 0) });
   yield sample(p, 0);
@@ -357,8 +408,9 @@ function* walk(world, { start, describe, distance = 20 * 60 * SPEED, seconds = I
       if (len > EPS && travelled + len >= next - EPS) {
         const k = Math.min(1, (next - travelled) / len);
         const mode = p.mode === 'walk' || p.mode === 'chute' ? q.mode : p.mode;
-        const a = k > 1 - EPS ? q : move.pose(p.x + k * dx, p.feet + k * dy, p.z + k * dz,
-          mode === 'chute' ? 'walk' : mode);
+        const x = p.x + k * dx, z = p.z + k * dz, y = p.feet + k * dy;
+        let a = k > 1 - EPS ? q : move.pose(x, y, z, mode === 'chute' ? 'walk' : mode);
+        if (!a && mode === 'walk') a = landingContact(body, move, x, y, z, p, q);
         if (!a) throw new Error(`invalid walk interpolation at ${next} m`);
         const dt = len * k / speed;
         if (elapsed + dt > seconds + EPS) return;
@@ -495,7 +547,14 @@ function control(name, seed) {
   const rect = (x0, z0, x1, z1) => ({ x0: snap(x0), z0: snap(z0), x1: snap(x1), z1: snap(z1) });
   const b = S.build(rect(0, 0, 90, 72)), zone = b.zone();
   let start = { x: 10, z: 20, feet: 0 }, distance = 65;
-  if (name === 'turn') {
+  if (name === 'post') {
+    b.carve(rect(8, 8, 12, 12), 0, 2600, zone);
+    b.part(S.Part.RAIL, { x0: 10000, x1: 10050, z0: 9500, z1: 10000, y0: 0, y1: 1100 });
+  } else if (name === 'risers') {
+    b.carve(rect(8, 7, 12, 8), 0, 3000, zone);
+    b.stairs(rect(8, 8, 12, 9), { axis: 'z', floor: 0, rise: 720, going: 1,
+      ceiling: 3000, zone: b.zone({ floor: FLOOR.STAIR }) });
+  } else if (name === 'turn') {
     b.carve(rect(10, 10, 11.5, 21.25), 0, 2600, zone);
     b.carve(rect(10, 21.25, 66, 23.75), 0, 2600, zone);
     b.carve(rect(66, 8, 90, 32), 0, 2600, zone);
@@ -548,9 +607,23 @@ function selftest(opts) {
   });
   require('./world-eye.js').measure(timeline, {});
   const onsets = timeline.filter((p) => p.change).map((p) => p.seconds);
+  const risers = motion(control('risers', opts.seed).world);
+  const rail = control('post', opts.seed).world, post = motion(rail);
+  const body = require('../../level0/feel/body-world-spans.js').spans(rail);
+  const a = post.pose(9.9625, 0, 10.299), b = post.pose(10.0875, 0, 10.299);
   const tests = [
     ...require('./world-reveal.js').instrumentTests(),
     ...require('./world-eye.js').instrumentTests(),
+    [a && b && !post.pose(10.025, 0, 10.299) &&
+      landingContact(body, post, 10.025, 0, 10.299, a, b)?.z === 10.3 &&
+      !landingContact(body, post, 10.025, 0, 10.28, a, b),
+      'two clear level poses: resolve a 1 mm post graze, not a 2 cm penetration'],
+    [post.pose(9.702, 0, 10.228) && !post.pose(9.749, 0, 10.115),
+      'rail corner: 37.5 cm clear of centre passes, 27.6 cm blocks'],
+    [risers.pose(10, 0, 7.98)?.feet === 0 && !risers.pose(8.26, 0, 7.98),
+      'toe reaches the second riser while the heel is still on carpet'],
+    [risers.pose(10, 0.36, 8.49)?.feet === 0.36 && !risers.pose(8.26, 0.36, 8.49),
+      'two 18 cm risers touch the body on a 25 cm tread; a side wall still blocks'],
     [where.length === 1 && where[0].x < 12, `hidden turn: ${where.length} reveal(s)${detail}`],
     [turn.path.some((p) => p.x > 66) && !where.some((p) => p.x > 66), 'wide room reached, zero reveals'],
     [flat.eye.outside === 0 && flat.reveal.count === 0, `flat 2.6 m: ${pct(flat)} outside, ${flat.reveal.count} reveals`],

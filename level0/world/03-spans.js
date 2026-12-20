@@ -138,12 +138,24 @@
       return lo < 0 && hi > 0 ? NaN : Math.sign(lo || hi);
     }
 
+    // Keep the last uniform transform per stack in dense, reusable arrays.
+    // A crossing pair of planes is column-dependent and must never be cached.
+    const stamps = [], transformed = [];
+    let stamp = 0;
     function change(rect, transform) {
       [rect.x0, rect.z0, rect.x1, rect.z1].forEach(integer);
       const ax = Math.max(x0, rect.x0), az = Math.max(z0, rect.z0);
       const bx = Math.min(x1, rect.x1), bz = Math.min(z1, rect.z1);
-      // Usually a large rectangle touches only a handful of distinct stacks.
-      const memo = new Map();
+      if (ax >= bx || az >= bz) return;
+      if (!transform) {
+        // Stack zero is completely solid, independent of the old surfaces.
+        for (let z = az; z < bz; z++) {
+          const start = (z - z0) * width + ax - x0;
+          columns.fill(0, start, start + bx - ax);
+        }
+        return;
+      }
+      stamp++;
       let x, z, uniform;
       function compare(a, b) {
         const r = order(a, b, ax, az, bx - ax, bz - az);
@@ -153,15 +165,22 @@
         if (Number.isNaN(local)) throw new RangeError(`planes cross inside column ${x},${z}`);
         return local;
       }
-      for (z = az; z < bz; z++) for (x = ax; x < bx; x++) {
-        const i = (z - z0) * width + x - x0, old = columns[i];
-        let next = memo.get(old);
-        if (next === undefined) {
-          uniform = true;
-          next = stacks.add(transform(stacks.rows[old], compare));
-          if (uniform) memo.set(old, next);
+      for (z = az; z < bz; z++) {
+        const start = (z - z0) * width + ax - x0, end = start + bx - ax;
+        for (let i = start; i < end;) {
+          const old = columns[i];
+          if (stamps[old] !== stamp) {
+            x = ax + i - start;
+            uniform = true;
+            const next = stacks.add(transform(stacks.rows[old], compare));
+            if (!uniform) { columns[i++] = next; continue; }
+            stamps[old] = stamp; transformed[old] = next;
+          }
+          // Large carved floors contain long runs of the same stack.
+          // Only a uniform comparison permits reusing its transform.
+          const next = transformed[old];
+          do { columns[i++] = next; } while (i < end && columns[i] === old);
         }
-        columns[i] = next;
       }
     }
 
@@ -190,6 +209,7 @@
 
     function solid(rect, floor = -Infinity, ceiling = Infinity) {
       const a = surface(floor), b = surface(ceiling);
+      if (floor === -Infinity && ceiling === Infinity) return change(rect, null);
       change(rect, (row, cmp) => {
         if (cmp(a, b) >= 0) throw new RangeError('empty solid');
         const result = [];

@@ -113,8 +113,8 @@ function inspect(world, scene, lod, totals) {
       const a = m.origin.map((v, j) => v + m.pos[i * 3 + j]);
       points.push(a); keys.push(a.map(v => Math.round(v * 1e5)).join(','));
       const level = m.nrm[4 * i + 3];
-      assert(m.zone[i] < tile.zones.length / 13 && m.mat[i] <= 11 && level >= 0 && level < layers.length);
-      assert.equal(m.lamp[i] > 0, m.mat[i] >= 10);
+      assert(m.zone[i] < tile.zones.length / 13 && m.mat[i] <= 22 && level >= 0 && level < layers.length);
+      assert.equal(m.lamp[i] > 0, m.mat[i] === 10 || m.mat[i] === 11);
       if (m.lamp[i]) {
         const l = fixtures[m.lamp[i] - 1];
         assert(l && Math.abs(a[1] - l.y / 1000) < .00001);

@@ -99,8 +99,11 @@
       const u = even(edge + aperture / 2), start = at(u, end);
       const stop = { ...start, [axis]: axis === 'x' ? x : z };
       const core = box(-half - 6, 0, edge + aperture + 6, end);
+      // A blind overrun beyond a long narrow slot makes the last bend
+      // read as a dead end. In that case turn flush with the far jamb.
+      const pocket = end - b > 2 * aperture ? 0 : 4;
       way.turn = { core, approach: box(-half, 0, half, a - 6), neck: box(-4, a - 6, 4, a),
-        squeeze: box(-half, a, edge + aperture + 4, b), reveal: box(edge, b, edge + aperture, end),
+        squeeze: box(-half, a, edge + aperture + pocket, b), reveal: box(edge, b, edge + aperture, end),
         turn: at(edge, (a + b) / 2), side: way.side, far: grow(pointBox(stop.x, stop.z), 3) };
       const lane = line(start, stop, 2 * draw(6, 8));
       lane[axis + (way.side[0] === '-' ? '1' : '0')] = start[axis];

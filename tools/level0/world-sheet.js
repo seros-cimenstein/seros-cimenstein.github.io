@@ -14,6 +14,9 @@ const World = require('../../level0/world/04-world.js');
 const USAGE = `node tools/level0/world-sheet.js [--seed N] [--x M --z M --size M] [--out DIR]
   Default: generated plan, seed 42, centre 0,0, width 1344 m. Output: /tmp/world-sheet.
   --lattice               Inspect just the region lattice without generating spans.
+  --labels                Label generated districts and the regional lean.
+  --parts                 Overlay solid fittings, ladders, glass and rails.
+  --contact [--seeds N]   Home plans + GL eye sheets, one walk per district (default 10 seeds).
   --section X0,Z0,X1,Z1   Vertical cut between two points in metres (repeatable).
   --eye X,Z,YAW[,FEET]    Yaw in degrees from +Z towards +X; feet Y defaults to 0.
                            Eye 1.7 m above feet. Repeat for more views.
@@ -156,7 +159,53 @@ function planColor(spans) {
   return tint(base, floor < datum ? 0x274b95 : 0x99374c, Math.min(0.85, Math.abs(floor - datum) / 4));
 }
 
-function plan(world, { seed = world.seed, x, z, size, firstBand = 0, lastBand = firstBand, lattice, fixture }) {
+const names = { openField: 'OPEN', splitLevel: 'SPLIT', pillarGrid: 'PILLARS' };
+const titleCase = s => (names[s] || s.replace(/([a-z])([A-Z])/g, '$1 $2')).toUpperCase();
+const districtLabel = d => `${d.index} ${titleCase(d.typology)} C${d.crowding}`;
+const purple = 0x893783, blue = 0x147abb;
+function overlayParts(img, world, regions, X, Z) {
+  const handrail = require('../../level0/world/45-parts.js').KIND.HANDRAIL;
+  for (const r of regions) for (const d of r.districts) {
+    const t = world.district(r, d.index, 0);
+    for (let i = 0; i < t.parts.length; i += 7) {
+      const [kind,x0,y0,z0,x1,y1,z1] = t.parts.subarray(i, i + 7);
+      if (y1 <= 0 || y0 >= 28000) continue;
+      const x = X(x0 / 250), z = Z(z0 / 250);
+      const guard = kind === S.Part.RAIL || kind === handrail;
+      const size = guard ? 2 : 4;
+      img.rect(x - 1, z - 1, Math.max(size, X(x1 / 250) - x), Math.max(size, Z(z1 / 250) - z),
+        guard ? purple : kind === S.Part.LADDER ? red : blue);
+    }
+  }
+}
+
+function overlayLabels(img, world, regions, X, Z) {
+  const Gen = require('../../level0/world/20-generate.js');
+  for (const r of regions) {
+    const { districts, lean } = Gen.describe(world, r.rx, r.rz);
+    const left = Math.max(0, X(r.bounds.x0)), top = Math.max(TOP, Z(r.bounds.z0));
+    const right = Math.min(W, X(r.bounds.x1)), bottom = Math.min(TOP + W, Z(r.bounds.z1));
+    const line = 'LEAN  ' + (lean || []).map(titleCase).join(' / ');
+    if (lean && right - left > 120 + 12 * line.length && bottom - top > 100) {
+      img.rect(left + 90, top, 12 * line.length + 20, 31, ink);
+      img.label(left + 100, top + 9, line, dim);
+    }
+    for (const d of districts) {
+      const core = r.districts[d.index].core, text = districtLabel(d);
+      const x0 = Math.max(left, X(core.x0)), x1 = Math.min(right, X(core.x1));
+      const z0 = Math.max(top, Z(core.z0)), z1 = Math.min(bottom, Z(core.z1));
+      const scale = x1 - x0 >= text.length * 12 + 20 ? 2 : 1;
+      const width = text.length * 6 * scale + 12, height = 7 * scale + 10;
+      if (x1 - x0 < width || z1 - z0 < height + 60) continue;
+      const x = Math.round((x0 + x1 - width) / 2), z = z1 - height - 12;
+      img.rect(x, z, width, height, ink);
+      img.label(x + 6, z + 5, text, paper, scale);
+    }
+  }
+}
+
+function plan(world, opts) {
+  const { seed = world.seed, x, z, size, firstBand = 0, lastBand = firstBand, lattice, fixture } = opts;
   const scale = W / size, left = x - size / 2, top = z - size / 2;
   const name = fixture ? 'SYNTHETIC FIXTURE / PLAN' : lattice ? 'LEVEL 0 / REGION LATTICE' : 'LEVEL 0 / PLAN';
   const tiles = !lattice && metres(TILE) * scale >= 120;
@@ -208,6 +257,7 @@ function plan(world, { seed = world.seed, x, z, size, firstBand = 0, lastBand = 
     for (let d = -10; d <= 10; d++) img.rect(u - 10 + Math.abs(d), v + d, 21 - 2 * Math.abs(d), 1, red);
     img.rect(u - 2, v - 2, 5, 5, paper);
   }
+  if (!lattice && !fixture && opts.parts) overlayParts(img, world, regions, X, Z);
   for (const { bounds: b, axes, districts, site: p, rx, rz } of regions) {
     const left = Math.max(0, X(b.x0)), top = Math.max(TOP, Z(b.z0));
     const right = Math.min(W, X(b.x1)), bottom = Math.min(TOP + W, Z(b.z1));
@@ -230,6 +280,7 @@ function plan(world, { seed = world.seed, x, z, size, firstBand = 0, lastBand = 
       img.label(left + 10, top + 9, id, paper);
     }
   }
+  if (!lattice && !fixture && opts.labels) overlayLabels(img, world, regions, X, Z);
   const y = W + TOP;
   img.rect(0, y, W, lattice ? 68 : 118, paper);
   if (!lattice) {
@@ -252,6 +303,15 @@ function plan(world, { seed = world.seed, x, z, size, firstBand = 0, lastBand = 
   img.rect(W - 26 - len, y + 30, len, 5, ink);
   for (const u of [W - 26 - len, W - 26]) img.rect(u, y + 24, 3, 17, ink);
   img.label(W - 42 - len - 12 * `${bar} M`.length, y + 26, `${bar} M`, ink);
+  if (!lattice && !fixture && (opts.labels || opts.parts)) {
+    img.rect(0, y + 47, W, 20, paper);
+    if (opts.labels) img.label(24, y + 50, 'C CROWDING 0-100', ink);
+    if (opts.parts) {
+      img.label(320, y + 50, 'RAILS', purple);
+      img.label(430, y + 50, 'LADDERS', red);
+      img.label(566, y + 50, 'FITTINGS AND GLASS', blue);
+    }
+  }
   return img.encode();
 }
 
@@ -326,6 +386,98 @@ function eye(world, source, [x, z, yaw, feet = 0]) {
   return img.encode();
 }
 
+// Use an actual walker pose from the middle of the district's distribution
+// of visible floor, without choosing a special feature or a lit patch.
+function contactPose(world, region, d) {
+  const { samples } = require('./world-variety.js'), { map } = require('./world-reveal.js');
+  const poses = [];
+  let start;
+  for (const p of samples(world, region, d)) {
+    if (p.distance === 0) start = p;
+    if (p.distance !== 1 || p.mode !== 'walk') continue;
+    const eye = p.crouched ? 1 : 1.6;
+    const yaw = Math.atan2(p.x - start.x, p.z - start.z) * 180 / Math.PI;
+    poses.push({ eye: [p.x, p.feet + eye, p.z], yaw, area: map(world, p, eye, false).area });
+  }
+  if (!poses.length) throw Error(`no eye in district ${d.index}`);
+  return poses.sort((a, b) => a.area - b.area)[poses.length >> 1];
+}
+
+// A board has 160 unrelated cameras. Instead of prefetching whole walking
+// spheres, bound each pixel ray through its first span hit. Request all
+// tiles within each bound, including thin fittings in front of that hit.
+function visibleTiles(world, { eye: [x,y,z], yaw }, w, h) {
+  const a = yaw * Math.PI / 180, sx = Math.sin(a), sz = Math.cos(a);
+  const tiles = new Map(), hit = {};
+  for (let i = 0; i < w; i++) {
+    const u = (2*i + 1 - w) / w, dx = sx + sz * u, dz = sz - sx * u;
+    for (let j = 0; j < h; j++) {
+      const dy = (h - 2*j - 1) / w, length = Math.hypot(dx, dy, dz);
+      const r = world.ray(x,y,z,dx,dy,dz,160*length,hit).distance / length + 0.02;
+      const bx = x + r * dx, by = y + r * dy, bz = z + r * dz;
+      for (let tx = Math.floor(Math.min(x,bx)/32); tx <= Math.floor(Math.max(x,bx)/32); tx++) {
+        for (let tz = Math.floor(Math.min(z,bz)/32); tz <= Math.floor(Math.max(z,bz)/32); tz++) {
+          for (let b = Math.floor(Math.min(y,by)/28); b <= Math.floor(Math.max(y,by)/28); b++) {
+            tiles.set(`${tx},${tz},${b}`, [tx,tz,b]);
+          }
+        }
+      }
+    }
+  }
+  return [...tiles.values()];
+}
+
+// Runs in the same headless preview and worker as look-scenes. Transfer
+// raw rows into the board instead of saving 160 temporary screenshots.
+async function capture(pose, tiles, w, h) {
+  canvas.width = w; canvas.height = h;
+  const keys = tiles.map(a => WorldTiles.request(...a));
+  for (const key of keys) WorldTiles.requestLight(key);
+  while (keys.some(k => !WorldTiles.light(k))) {
+    if (error) throw Error(error.message);
+    await new Promise(requestAnimationFrame);
+  }
+  Level0GL.frame({ ...pose, vhs: false, time: 0, haze: 'thin' });
+  const gl = canvas.getContext('webgl2'), data = new Uint8Array(w*h*4);
+  gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+  const stats = Level0GL.stats();
+  if (gl.getError() || !stats.lit || stats.lit !== stats.drawn) throw Error(`GL capture failed ${JSON.stringify(stats)}`);
+  for (const key of keys) WorldTiles.release(key);
+  let raw = '';
+  for (let i = 0; i < data.length; i += 8192) raw += String.fromCharCode(...data.subarray(i, i + 8192));
+  return btoa(raw);
+}
+
+async function contacts(opts, save) {
+  const { launch } = require('./headless.js'), Gen = require('../../level0/world/20-generate.js');
+  const w = 288, h = 162, row = h + 44;
+  const page = await launch({ timeout: 120000 });
+  try {
+    for (let i = 0; i < (opts.seeds ?? 10); i++) {
+      const seed = opts.seed + i, world = Gen.create(seed, { maxDistricts: 24, maxTiles: 224 });
+      const region = world.region(0, 0), { districts } = Gen.describe(world);
+      save(`plan-${seed}`, plan(world, { x: 0, z: 0, size: metres(REGION), labels: true, parts: true }));
+      await page.open(`/level0/gl/preview.html?test&seed=${seed}`);
+      await page.evaluate('window.ready');
+      const img = sheet(`LEVEL 0 / DISTRICT EYES     SEED ${seed}`,
+        'WEBGL2   THIN HAZE   MEDIAN WALKER VIEW BY AREA   C CROWDING 0-100   SAME ORDER AS PLAN', row * 4);
+      img.rect(0, TOP, W, row * 4, ink);
+      for (const d of districts) {
+        const pose = contactPose(world, region, d), tiles = visibleTiles(world, pose, w, h);
+        const raw = await page.evaluate(`(${capture})(...${JSON.stringify([pose,tiles,w,h])})`);
+        const data = Buffer.from(raw, 'base64');
+        const x = d.index % 4 * 300 + 6, y = TOP + (d.index >> 2) * row;
+        img.label(x, y + h + 9, districtLabel(d), paper);
+        for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) {
+          img.pixel(x + k, y + h - 1 - j, data.readUIntBE(4*(j*w + k), 3));
+        }
+      }
+      if (page.errors.length) throw Error(page.errors.join('\n'));
+      save(`eyes-${seed}`, img.encode());
+    }
+  } finally { await page.close(); }
+}
+
 function main(args) {
   const opts = { seed: 42, out: '/tmp/world-sheet' };
   const sections = [], eyes = [];
@@ -334,6 +486,12 @@ function main(args) {
     if (flag === '--help') { console.log(USAGE); return; }
     if (flag === '--fixture') { opts.fixture = true; continue; }
     if (flag === '--lattice') { opts.lattice = true; continue; }
+    if (['--labels', '--parts', '--contact'].includes(flag)) { opts[flag.slice(2)] = true; continue; }
+    if (flag === '--seeds') {
+      opts.seeds = Number(args[++i]);
+      if (!Number.isSafeInteger(opts.seeds) || opts.seeds < 1) throw Error('--seeds requires a positive integer');
+      continue;
+    }
     if (!['--seed', '--x', '--z', '--size', '--out', '--section', '--eye'].includes(flag)) throw new Error('unknown option ' + flag);
     const value = args[++i];
     if (!value || value.startsWith('--')) throw new Error(flag + ' requires a value');
@@ -358,12 +516,15 @@ function main(args) {
   if ([opts.x, opts.z, ...sections.flat(), ...eyes.flat()].some((n) => Math.abs(n) > 0x7fffffff)) {
     throw new Error('coordinates or pose outside the supported range');
   }
+  if (opts.seeds && !opts.contact) throw Error('--seeds requires --contact');
+  if (opts.contact && (opts.fixture || opts.lattice || sections.length || eyes.length)) throw Error('choose --contact or individual views');
   fs.mkdirSync(out, { recursive: true });
   function save(name, data) {
     const file = path.join(out, `${name}.png`);
     fs.writeFileSync(file, data);
     console.log('wrote ' + file);
   }
+  if (opts.contact) return contacts(opts, save).catch(e => { console.error(e); process.exitCode = 1; });
   const generator = path.join(__dirname, '../../level0/world/20-generate.js');
   if (!opts.fixture && !opts.lattice && !fs.existsSync(generator)) throw new Error(`missing world generator: ${generator}`);
   const world = opts.fixture ? fixture(seed) : opts.lattice ? World.create(seed) : require(generator).create(seed);

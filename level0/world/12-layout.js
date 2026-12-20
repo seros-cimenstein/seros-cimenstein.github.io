@@ -5,10 +5,11 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./10-district.js') : root.WorldDistrict,
-    node ? require('./15-enclosure.js') : root.WorldEnclosure);
+    node ? require('./15-enclosure.js') : root.WorldEnclosure,
+    node ? require('./40-joins.js') : root.WorldJoins);
   root.WorldLayout = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, Enclosure) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, Enclosure, Joins) {
   const { rect, width, depth, area, grow, overlap, frame, opposite } = D;
 
   function foundation(p, section) {
@@ -33,6 +34,121 @@
       const r = box(-half, 0, half, p.setback);
       p.close(r); p.floor(r, p.common, 0);
     }
+  }
+
+  // Reserve the characteristic space before placing ordinary mass. Grow
+  // from a minimum usable bay in both directions; the first obstruction
+  // (often an earlier long view) sets the extent, not the tile grid.
+  function form(p) {
+    const kind = p.info.typology, spine = kind === 'spine', comb = kind === 'comb';
+    if (!spine && !comb && kind !== 'pillarGrid') return true;
+    const draw = p.stream('layout.' + kind), horizontal = draw(0, 1);
+    const length = spine ? 162 : 120, wide = spine ? 64 : comb ? 88 : 120;
+    let r, alongX;
+    for (alongX of [horizontal, !horizontal]) {
+      r = p.place(draw, alongX ? length : wide, alongX ? wide : length, 6, 220);
+      if (r) break;
+    }
+    // A tight plate may have just one clear span between two shafts. Try
+    // the edges of the actual reservations rather than another random roll.
+    // A column field may straddle a preview if no post breaks its sight.
+    if (!r && kind === 'pillarGrid') {
+      const views = new Set(p.region.vistas.map(v => v.clear));
+      const solid = p.taken.filter(a => !views.has(a));
+      const edges = [...solid, ...p.cell.tabs.filter(a => a.inset).map(a => grow(a, p.setback))];
+      const xs = [...p.pads.map(a => a.x0), ...edges.map(a => a.x1)];
+      const zs = [...p.pads.map(a => a.z0), ...edges.map(a => a.z1)];
+      outer: for (const x of xs) for (const z of zs) {
+        const a = D.even(x + 7), b = D.even(z + 7), test = rect(a, b, a + length, b + wide);
+        const pad = grow(test, 6);
+        if (!p.inside(pad) || solid.some(e => overlap(pad, e))) continue;
+        r = test;
+        break outer;
+      }
+    }
+    if (!r) return false;
+    const u = alongX ? 'x' : 'z', v = alongX ? 'z' : 'x';
+    function extend(axis, limit) {
+      const first = draw(0, 1);
+      for (const end of [first, 1 - first]) {
+        const key = axis + end, step = end ? 4 : -4;
+        while (r[axis + '1'] - r[axis + '0'] < limit) {
+          const next = { ...r, [key]: r[key] + step };
+          if (!p.fits(next)) break;
+          r = next;
+        }
+      }
+    }
+    extend(u, spine ? draw(56, 120) * 4 : draw(33, comb ? 77 : 60) * 4);
+    extend(v, spine ? draw(24, 43) * 4 : draw(31, comb ? 55 : 60) * 4);
+    const a = draw(0, 1), b = draw(0, 1), origin = { [u]: r[u + a], [v]: r[v + b] };
+    const { box } = frame(origin.x, origin.z, (b ? '-' : '+') + v, a ? -1 : 1);
+    const n = r[u + '1'] - r[u + '0'], d = r[v + '1'] - r[v + '0'];
+    const f = p.info.form = { rect: r, axis: u, origin };
+    p.taken.push(r); p.close(r);
+    if (spine) {
+      // A plain side approach has no axial view until its very last
+      // step. Carve the long lane and its rooms out of one solid mass.
+      const w = 2 * draw(5, 10), entry = 2 * draw(3, 5);
+      const edge = draw(10, (d - w) / 2 - 10) * 2;
+      p.mask.push([r, 0]);
+      f.run = box(2, edge, n, edge + w);
+      f.approach = box(2, 0, entry + 2, edge);
+      const lane = p.zone(f.run);
+      p.floor(f.approach, lane); p.floor(f.run, lane);
+      f.rooms = [];
+      for (const side of [0, 1]) {
+        const cap = (side ? d - edge - w : edge) - 4;
+        for (let start = side ? 2 : entry + 4; start + 16 <= n - 2;) {
+          const span = draw(8, Math.min(41, (n - 2 - start) / 2)) * 2;
+          const deep = draw(5, cap / 2) * 2, right = start + span;
+          const room = side ? box(start, edge + w + 2, right, edge + w + 2 + deep) :
+            box(start, edge - deep - 2, right, edge - 2);
+          const door = Joins.chance(p, draw, 'door') ? 1 : 0;
+          const size = door ? 6 : draw(4, Math.min(13, span / 2 - 2)) * 2;
+          const x = start + draw(1, (span - size) / 2 - 1) * 2;
+          const lip = side ? edge + w : edge - 2, mouth = box(x, lip, x + size, lip + 2);
+          const id = p.zone(room);
+          p.floor(room, id); p.floor(mouth, id);
+          Joins.record(p, door ? 'door' : 'broad', mouth, v, p.info.datum, 2600, lane, id, { door });
+          f.rooms.push({ room, mouth });
+          start = right + 2;
+        }
+      }
+    } else {
+      // The comb's last teeth break into lines of separate square posts.
+      // The cousin of the great chamber has heavier cruciform supports,
+      // an uninterrupted high ceiling and two independent column pitches.
+      const { datum, section } = p.info;
+      const h = comb ? draw(21, 28) * 100 : draw(37, 61) * 100;
+      const zone = p.zone(r, undefined, undefined, h);
+      p.air(r, datum, datum + h, zone);
+      section.spaces.push({ rect: r, floor: 'flat', ceiling: 'flat', height: h });
+      const pitch = f.pitch = 2 * draw(8, comb ? 14 : 19);
+      const spacing = f.spacing = 2 * draw(9, 18);
+      const stem = f.stem = comb ? 2 : draw(2, 3) * 2;
+      const maxArm = Math.floor((Math.min(pitch, spacing) - stem - 6) / 4);
+      const arm = f.arm = comb ? 0 : draw(1, Math.min(3, maxArm)) * 2;
+      const first = draw(4, 7) * 2;
+      f.fins = []; f.posts = [];
+      for (let x = draw(3, 6) * 2; x + stem + arm + 4 <= n; x += pitch) {
+        let z = first;
+        if (comb) {
+          const tip = D.even(d * draw(27, 66) / 100);
+          const fin = box(x, 2, x + stem, tip);
+          p.wall(fin); f.fins.push(fin);
+          z = tip + draw(4, 8) * 2;
+        }
+        for (; z + stem + arm + 4 <= d; z += spacing) {
+          const post = box(x, z, x + stem, z + stem);
+          if (!comb && p.region.vistas.some(v => overlap(v.clear, grow(post, arm)))) continue;
+          f.posts.push(post);
+          p.wall(box(x, z - arm, x + stem, z + stem + arm));
+          if (arm) p.wall(box(x - arm, z, x + stem + arm, z + stem));
+        }
+      }
+    }
+    return true;
   }
 
   // A run of small side recesses cut back into one thick piece of wall.
@@ -87,11 +203,12 @@
   // web between them, rather than scattering cubicles across the carpet.
   function banks(p, open) {
     const draw = p.stream('district.abutments');
-    const target = area(p.cell.core) * Math.min(0.32, 0.025 + p.info.crowding * 0.008);
+    const target = area(p.cell.core) * Math.min(0.39, 0.145 + p.info.crowding * 0.008);
     const centre = D.middle(open);
-    for (let i = 0, used = 0; i < 85 && used < target; i++) {
+    for (let i = 0, used = 0; i < 100 && used < target; i++) {
       const alongX = draw(0, 1);
-      const length = 2 * draw(i < 30 ? 34 : 23, 66), thick = 2 * draw(i < 30 ? 25 : 18, 39);
+      const length = 2 * draw(i < 30 ? 34 : 18, i < 60 ? 66 : 39);
+      const thick = 2 * draw(i < 30 ? 25 : 16, i < 60 ? 39 : 24);
       let r, best = -1;
       // Prefer distant sites but don't force all the surviving mass into
       // an exact ring around the floor. A guest gallery can take a corner.
@@ -218,11 +335,17 @@
     }
   }
 
-  // Rates per hundred, in open field, lanes and pockets, split level.
-  // A grammar is applied to a whole fragment, not to each column.
+  // Rates per hundred opportunities, columns in D.kinds order. Thickets
+  // roll per column field. A fin draws a single grammar or stays plain;
+  // a late entry in the list isn't starved by earlier, more common ones.
   const odds = {
-    blinder: [19, 32, 20], nested: [7, 20, 10], zigzag: [12, 35, 13], twin: [15, 43, 18],
-    sliver: [24, 55, 28], thicket: [24, 15, 17], stub: [9, 6, 14]
+    blinder: [15, 11,  9, 22,  4,  7],
+    nested:  [ 6, 14, 10, 17,  4,  9],
+    zigzag:  [ 8, 14, 11,  8, 23,  4],
+    twin:    [ 9, 23,  9, 10, 24,  4],
+    sliver:  [14, 23,  9, 16, 10,  6],
+    stub:    [12,  5, 23,  7, 11, 17],
+    thicket: [24, 15, 17,  9, 38, 54]
   };
   function supports(p, roll, units) {
     const draw = p.stream('district.support');
@@ -234,15 +357,17 @@
       const x1 = x0 + draw(4, 10) * pitch, z1 = z0 + draw(2, 7) * pitch;
       const stem = plus ? draw(2, 4) * 2 : draw(1, 2) * 2;
       const arm = plus ? draw(1, 3) * 2 : 0;
+      const posts = [];
       for (let z = z0; z < z1; z += pitch) for (let x = x0; x < x1; x += pitch) {
         if (broken && draw(0, 3) === 0) continue;
         const a = x + (broken && draw(0, 5) === 0 ? 4 : 0);
         const box = rect(a, z, a + stem, z + stem), r = grow(box, arm);
         if (!p.fits(r, 6)) continue;
-        p.taken.push(r);
+        p.taken.push(r); posts.push(r);
         p.wall(rect(box.x0, r.z0, box.x1, r.z1));
         if (plus) p.wall(rect(r.x0, box.z0, r.x1, box.z1));
       }
+      if (broken && posts.length >= 3) p.info.grammars.push({ kind: 'thicket', pitch, posts });
     }
   }
 
@@ -252,17 +377,21 @@
     const grain = draw(0, 1);
     for (let i = 0; i < n; i++) {
       const alongX = lanes && draw(0, 4) ? grain : draw(0, 1);
-      const length = draw(lanes ? 18 : 7, i < n / 3 ? 57 : 30) * 2;
-      const kind = ['twin', 'nested', 'zigzag', 'blinder', 'sliver', 'stub'].find(roll);
-      const gap = draw(3, 7) * 2;
+      const kind = roll(), gap = draw(3, 7) * 2;
+      const minimum = kind === 'nested' ? gap + 9 : kind === 'zigzag' || kind === 'blinder' ? 15 : 7;
+      const length = draw(Math.max(minimum, lanes ? 18 : 7), i < n / 3 ? 57 : 30) * 2;
       const thick = kind === 'nested' ? 4 * gap + 6 : kind === 'twin' ? gap * 2 + 6 :
         kind === 'zigzag' ? draw(12, 23) * 2 : kind === 'blinder' || kind === 'sliver' ? gap + 4 :
           kind === 'stub' ? 2 : draw(0, 2) ? 2 : draw(4, 13) * 2;
-      const r = p.place(draw, alongX ? length : thick, alongX ? thick : length, 5, 12);
+      // The jump apron consumes four quarters beyond the stub. Leave
+      // two more for a solid soffit between it and an adjoining gallery.
+      const r = p.place(draw, alongX ? length : thick, alongX ? thick : length, kind === 'stub' ? 6 : 5, 12);
       if (!r) continue;
       p.taken.push(r);
       const { box } = frame(r.x0, r.z0, alongX ? '+z' : '+x');
       const fin = (a, b, c, d) => p.wall(box(a, b, c, d));
+      const item = { kind, rect: r };
+      if (kind) p.info.grammars.push(item);
       if (kind === 'twin') {
         for (let k = 0; k < 3; k++) {
           const v = k * (gap + 2);
@@ -272,20 +401,20 @@
             p.close(lane); p.air(lane, undefined, undefined, p.zone(lane));
           }
         }
-      } else if (kind === 'nested' && length > 2 * gap + 16) {
+      } else if (kind === 'nested') {
         for (const inset of [0, gap + 2]) {
           fin(inset, inset, length - inset, inset + 2);
           fin(inset, thick - inset - 2, length - inset, thick - inset);
           const side = inset ? length - inset - 2 : 0;
           fin(side, inset, side + 2, thick - inset);
         }
-      } else if (kind === 'zigzag' && length >= 26) {
+      } else if (kind === 'zigzag') {
         const count = Math.min(6, Math.floor(length / 9));
         for (let j = 0; j < count; j++) {
           const u = 2 * Math.floor((length - 2) * j / (2 * (count - 1)));
           fin(u, j % 2 ? 0 : gap, u + 2, j % 2 ? thick - gap : thick);
         }
-      } else if (kind === 'blinder' && length >= 30) {
+      } else if (kind === 'blinder') {
         const start = draw(4, (length - 16) / 2) * 2;
         fin(0, 0, start, 2); fin(start + 8, 0, length, 2);
         fin(start - 6, thick - 2, start + 14, thick);
@@ -295,8 +424,14 @@
         p.close(room); p.air(room, undefined, undefined, p.zone(room));
         if (draw(0, 1)) fin(length - 2, 6, length, thick - 2);
       } else if (kind === 'stub') {
-        const top = p.info.datum + draw(36, 57) * 10;
-        if (!p.info.section.spaces.some(s => overlap(s.rect, r))) p.ops.push(b => b.solid(r, -Infinity, top));
+        // Level the take-off and landing. The wall rises by the intended
+        // amount even if the district floor slopes across its length.
+        const apron = grow(r, 4);
+        item.height = draw(36, 57) * 10;
+        p.taken.push(apron);
+        p.close(apron); p.air(apron);
+        p.mask.push([r, 0]);
+        p.ops.push(b => b.solid(r, -Infinity, p.info.datum + item.height));
       } else {
         fin(0, 0, length, 2);
         if (thick > 2) {
@@ -321,8 +456,12 @@
   }
   function fill(p) {
     const draw = p.stream('district.grammar');
-    const index = ['openField', 'lanes', 'splitLevel'].indexOf(p.info.typology);
-    const roll = kind => draw(0, 99) < odds[kind][index];
+    const index = D.kinds.indexOf(p.info.typology);
+    function roll(kind) {
+      let ticket = draw(1, 100);
+      if (kind) return ticket <= odds[kind][index];
+      return Object.keys(odds).find(k => k !== 'thicket' && (ticket -= odds[k][index]) <= 0);
+    }
     const areaUnits = area(p.info.bounds) / 200000, units = areaUnits * p.load;
     bays(p);
     cheeks(p);
@@ -340,11 +479,33 @@
     if (p.info.crowding > 10) returns(p);
     cores(p, areaUnits * (0.55 + p.load));
     if (open) p.taken.splice(keep, 1);
+    p.indexReservations();
     supports(p, roll, areaUnits * (0.25 + p.load / 2));
     partitions(p, roll, Math.max(areaUnits * 0.34, units));
     if (open) p.taken.push(open);
     Enclosure.infill(p, recesses);
+    // New voids consume floor formerly available for support. Fit short
+    // load-bearing blocks in the remaining shoulders of the denser wings.
+    // Keep the centre of sparse plates, all flights and sight strips free.
+    const foot = p.stream('district.buttress'), bounds = p.info.bounds;
+    const target = area(p.cell.core) * (open ? 0.13 : 0.15);
+    let used = 0;
+    for (let z = bounds.z0 + foot(0, 5) * 2; z < bounds.z1 - 8 && used < target; z += 10) {
+      for (let x = bounds.x0 + foot(0, 5) * 2; x < bounds.x1 - 8 && used < target; x += 10) {
+        const r = rect(x, z, x + 8, z + 8);
+        if (!p.fits(r, 4)) continue;
+        for (const edge of ['x0', 'x1', 'z0', 'z1']) {
+          const step = edge[1] === '0' ? -2 : 2;
+          for (let i = 0; i < 6; i++) {
+            r[edge] += step;
+            if (!p.fits(r, 4)) { r[edge] -= step; break; }
+          }
+        }
+        p.taken.push(r); p.wall(r);
+        used += area(r);
+      }
+    }
   }
-  return { foundation, bearing: p => Enclosure.bearing(p, recesses),
+  return { foundation, form, bearing: p => Enclosure.bearing(p, recesses),
     divide: p => Enclosure.divide(p, recesses), fill };
 });

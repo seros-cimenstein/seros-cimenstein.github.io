@@ -258,6 +258,53 @@
     const at = i => ({ x: site.x + i * dx, z: site.z + i * dz });
     return { a: at(-start), b: at(length - start) };
   }
+  // Give touching districts different dominant sections. Use the actual
+  // jogged boundaries (even a contact too short for a gate), not a parity
+  // pattern over the four rows. The crowding gradient stays continuous.
+  function sections(seed, r) {
+    const neighbours = r.districts.map(() => new Set());
+    for (const a of r.edges) for (const b of r.edges) {
+      if (a.index === b.index) continue;
+      if (((a.x1 === b.x0 || a.x0 === b.x1) && a.z1 > b.z0 && a.z0 < b.z1) ||
+          ((a.z1 === b.z0 || a.z0 === b.z1) && a.x1 > b.x0 && a.x0 < b.x1)) {
+        neighbours[a.index].add(r.districts[b.index]);
+      }
+    }
+    const order = r.districts.slice().sort((a, b) => neighbours[b.index].size - neighbours[a.index].size);
+    const bands = ['low', 'ordinary', 'high', 'hall'];
+    function assign(i) {
+      if (i === order.length) return true;
+      const cell = order[i], draw = rng(seed, 'region.sections', cell.x, cell.z);
+      const choices = bands.filter(b => ![...neighbours[cell.index]].some(c => c.band === b));
+      while (choices.length) {
+        cell.band = choices.splice(draw(0, choices.length - 1), 1)[0];
+        if (assign(i + 1)) return true;
+        delete cell.band;
+      }
+      return false;
+    }
+    if (!assign(0)) throw Error('could not place district sections');
+    // Across a region seam even like sections meet unlike ceiling grids.
+    r.wideTiles = !!((r.rx + r.rz + hash(seed, 'region.tiles', 0, 0)) & 1);
+  }
+
+  // Draw without replacement. Deal two copies of each favourite among
+  // scattered districts before weighting the remaining opportunities.
+  function lean(seed, r, kinds) {
+    const draw = rng(seed, 'region.lean', r.rx, r.rz);
+    const other = kinds.slice(), cells = r.districts.slice();
+    r.lean = [];
+    for (let n = draw(2, 3); n; n--) {
+      const kind = other.splice(draw(0, other.length - 1), 1)[0];
+      r.lean.push(kind);
+      for (let i = 0; i < 2; i++) cells.splice(draw(0, cells.length - 1), 1)[0].lesser = kind;
+    }
+    for (const cell of cells) {
+      const group = draw(0, 99) < 47 ? r.lean : other;
+      cell.lesser = group[draw(0, group.length - 1)];
+    }
+  }
+
   function region(seed, rx, rz) {
     const r = layout(seed, rx, rz);
     const line = rng(seed, 'region.axes', rx, rz), dx = line(0, 1);
@@ -281,6 +328,7 @@
     }
     if (r.home) exits(seed, r);
     r.shafts = shafts(seed, r);
+    sections(seed, r);
     return r;
   }
   // A neighbouring sight band needs only the footprint, never another
@@ -289,5 +337,5 @@
     const r = layout(seed, rx, rz);
     return { site: r.site, cell: r.districts[r.site.district] };
   }
-  return { regionIndex, region, districtAt, landmark };
+  return { regionIndex, region, districtAt, landmark, lean };
 });

@@ -187,8 +187,9 @@
     for (const lamp of g.lamps) {
       const x = lamp.x / 1000, z = lamp.z / 1000, y = lamp.y / 1000;
       const cx = (lamp.x - g.x0 * 250) / 500 - 16, cz = (lamp.z - g.z0 * 250) / 500 - 16;
-      const i0 = Math.max(0, Math.ceil(cx - 16)), i1 = Math.min(width, Math.ceil(cx + 16));
-      const j0 = Math.max(0, Math.ceil(cz - 16)), j1 = Math.min(depth, Math.ceil(cz + 16));
+      const wall = lamp.kind === 'wallLamp', radius = wall ? 8 : 16;
+      const i0 = Math.max(0, Math.ceil(cx - radius)), i1 = Math.min(width, Math.ceil(cx + radius));
+      const j0 = Math.max(0, Math.ceil(cz - radius)), j1 = Math.min(depth, Math.ceil(cz + radius));
       for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
         for (let n = head[j * width + i]; n; n = samples[n].next) {
           const a = samples[n], height = y - a.floor;
@@ -200,7 +201,10 @@
             a.halo += halo; a.pulse += halo * lamp.unsteady;
           }
           if (!visible(g, a.k, a.x, a.z, a.floor + .015, dx, dz, height - .035)) continue;
-          const e = lamp.intensity * falloff(d2, height);
+          // Short frosted wall fittings: occluded just like a socket. Keep
+          // their close halo in the same filtered field as the ceiling glow.
+          if (wall && d2 < 2.25) a.halo += lamp.intensity * (1 - d2 / 2.25) / (1 + d2 * 5);
+          const e = lamp.intensity * falloff(d2, height) * (wall ? Math.max(0, 1 - d2 / 16) : 1);
           direct[n * 3] += e;
           if (lamp.state === 3) direct[n * 3 + 1] += e;
           if (lamp.unsteady) direct[n * 3 + 2] += e;
@@ -224,24 +228,21 @@
   }
 
   function pack(keys, band, rect, samples, head, energy, width) {
-    const size = rect.w * rect.h * 4;
+    const size = rect.w * rect.h * 4, offsets = [0, -1, 1, -width, width];
     return keys.map(key => {
       const map = new Uint8Array(size), ceil = new Uint8Array(size), base = band * 28;
       const y0 = key * 3 - 1.5 - base, y1 = y0 + 3;
       for (let j = 0, k = 0; j < rect.h; j++) for (let i = 0; i < rect.w; i++, k += 4) {
         const p = (j + pad) * width + i + pad;
         let id = 0, dist = Infinity;
-        // A wall samples just inside its air span. Extend by one texel for
-        // linear filtering, preferring the correct side of a level change.
-        function nearest(q, bias) {
-          for (let n = head[q]; n; n = samples[n].next) {
-            const d = Math.abs(samples[n].key - key) + bias;
+        // Keep the exact level under this texel if present. Otherwise
+        // extend by one texel for filtered wall reads. Compare in half
+        // levels, preserving the centre, west, east, north, south tie order.
+        for (let h = 0; h < offsets.length && dist > 0; h++) {
+          for (let n = head[p + offsets[h]]; n; n = samples[n].next) {
+            const d = 2 * Math.abs(samples[n].key - key) + (h ? 1 : 0);
             if (d < dist) { dist = d; id = n; }
           }
-        }
-        nearest(p, 0);
-        if (dist > 0) {
-          nearest(p - 1, .5); nearest(p + 1, .5); nearest(p - width, .5); nearest(p + width, .5);
         }
         if (!id) continue;
         const s = samples[id], e = energy[id * 3], tint = energy[id * 3 + 1];

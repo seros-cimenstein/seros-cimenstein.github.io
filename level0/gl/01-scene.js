@@ -106,6 +106,84 @@
       return vec3(1.,1.048,1.082)*mix(rim, lens, saturate((edge-.05)/aa+.5));
     }
 
+    // Two-sided opal letter box. Face X is reversed on the opposite side
+    // so that the raised letters always read from left to right.
+    float exitLegend(vec2 p) {
+      p = (p-.5)*vec2(4.9,1.65);
+      if (n.z > .5 || n.x < -.5) p.x = -p.x;
+      vec2 q = abs(p);
+      if (q.y > .5) return 0.;
+      bool e = p.x > -1.88 && p.x < -1.16 && (p.x < -1.71 || q.y < .075 || q.y > .35);
+      bool x = abs(abs(p.x+.54)-q.y*.68) < .099;
+      bool i = abs(p.x-.35) < .092;
+      bool t = abs(p.x-1.33) < (p.y > .34 ? .43 : .09);
+      return e || x || i || t ? 1. : 0.;
+    }
+
+    // Use the wall's actual incident light, contact and height curve on
+    // painted fittings too. Only the sign and frosted sconce emit.
+    vec3 fitting(vec3 light, vec3 paper, float foot, vec3 dir) {
+      vec2 p = lip, d = abs(p-.5);
+      float edge = .5-max(d.x,d.y);
+      vec3 enamel = vec3(.72,.68,.54), steel = vec3(.38,.34,.24);
+      if (mat == 9) {
+        // Recessed non-slip steps in a pressed steel wall ladder.
+        float rung = fract(p.y/.28);
+        if (p.x < .01 || p.x > .99 || abs(n.y) > .5) return steel*light;
+        float bar = 1.-smoothstep(.059,.09,abs(rung-.52));
+        float rib = smoothstep(.405,.43,d.x);
+        float shade = mix(.36,.20,smoothstep(.17,.47,rung));
+        shade = mix(shade,.77+.19*(rung-.52)*12.,bar);
+        shade = mix(shade,.47+.42*smoothstep(.45,.49,d.x),rib);
+        return light*vec3(1.,.95,.77)*shade;
+      }
+      if (mat == 12) {
+        vec3 paint = vec3(.73,.59,.33) * (.92+.11*paper.r);
+        float inset = max(d.x-.412,(d.y-.447)*2.4);
+        paint *= 1.-.24*(1.-smoothstep(.004,.012,abs(inset)));
+        paint *= .72+.28*smoothstep(.0,.022,edge);
+        vec2 lock = vec2(p.x-.88,(p.y-.39)*2.4);
+        if (length(lock)<.043) paint = length(lock)<.029 ? enamel : steel*.55;
+        return light*paint;
+      }
+      if (mat == 13) return steel*light;
+      if (mat == 14) {
+        float rim = min(.5-d.x,.5-d.y);
+        if (rim < .032) return light*steel*(rim < .009 ? .53 : 1.25);
+        // Screen-door transparency writes ordinary depth only on covered
+        // samples. Kept out of the diagnostic linear-depth pass.
+        float threshold = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        float grazing = 1.-abs(dot(dir,n));
+        if (threshold > .08+.27*grazing) discard;
+        float streak = 1.-smoothstep(.03,.19,abs(p.x+.24*p.y-.69));
+        return vec3(.044,.054,.055)+light*vec3(.45,.51,.52)+(.028+.09*grazing)*streak;
+      }
+      if (mat == 15) {
+        float louvre = fract(p.y*13.);
+        float vent = d.x < .45 && d.y < .39 ? mix(.55,.12+.86*louvre,min(1.,.012/foot)) : 1.;
+        return light*enamel*vent*(edge < .02 ? .53 : 1.);
+      }
+      if (mat == 16) {
+        vec2 plug = vec2(d.x,(d.y-.225)*1.3);
+        float socket = length(plug);
+        float paint = socket < .232 ? 1.2 : socket < .25 || edge < .028 ? .63 : 1.;
+        if ((abs(plug.x-.098) < .026 && abs(plug.y-.032) < .059) || length(plug+vec2(0.,.12)) < .038) paint = .1;
+        return light*paint*enamel;
+      }
+      if (mat == 17) {
+        if (edge < .048) return light*steel;
+        float ink = exitLegend(p);
+        return mix(vec3(.46,.43,.31),vec3(.74,.041,.017),ink)+.16*light;
+      }
+      if (mat == 18) {
+        if (edge < .056) return steel*light;
+        float rib = cos(p.x*160.)*min(1.,.005/foot);
+        return vec3(.99,.97,.82)*(.98-.44*dot(d,d)+.032*rib)+.13*light;
+      }
+      if (mat == 19) return vec3(.43,.33,.18)*light*(n.y*.25+1.);
+      return light*enamel*(.78+.2*n.y);
+    }
+
     void main() {
       if (mirrored && ray.y < mirrorY) discard;
       if (fade != 0.) {
@@ -117,7 +195,10 @@
       // away along the plane. Use the winning fragment's plane distance at
       // the true pixel centre for both haze and the linear depth target.
       vec3 dir = normalize(vec3((2.*gl_FragCoord.xy/screen - 1. + vec2(0.,shift))/lens.xy, 1.) * camera);
-      vec3 plane = abs(n.y) > 0. && abs(n.y) < 1. ? normalize(cross(dFdx(ray), dFdy(ray))) : n;
+      // A shallow grade can round to 127 in Y while X or Z still carries
+      // slope. Its quantised normal is not a precise depth plane.
+      bool sloped = n.y != 0. && (n.x != 0. || n.z != 0.);
+      vec3 plane = sloped ? normalize(cross(dFdx(ray), dFdy(ray))) : n;
       float d = abs(dot(plane,ray) / dot(plane,dir));
       if (depth) {
         uint mm = uint(round(d * 1000.));
@@ -126,8 +207,10 @@
       }
       // 0 wall, 1 floor, 2 ceiling, 3 fascia, 4 tread, 5 rise,
       // 6 wall end, 7 cap, 8 underside, 9 fitting, 10 lens, 11 dead/frame.
-      bool carpet = mat == 1 || mat == 4 || mat == 5;
-      bool ceiling = mat == 2 || mat == 8;
+      // 12 leaf, 13 jamb, 14 pane, 15 vent, 16 outlet, 17 sign,
+      // 18 wall lamp, 19 handrail, 20 guard, 21 felt, 22 open plenum.
+      bool carpet = mat == 1 || mat == 4 || mat == 5 || mat == 21;
+      bool ceiling = mat == 2 || mat == 8 || mat == 22;
       float above = local.y - room.x;
       vec3 colour = texture(finish, vec3(uv, ceiling ? 2. : carpet ? 1. : 0.)).rgb;
       if (mat == 0 || mat == 6) {
@@ -169,15 +252,19 @@
       float foot = max(.0001,2.*d/(screen.x*lens.x));
       float stain = texture(finish, vec3(local.xz/8.,3.)).r;
       float side = 1. - .07*abs(n.x);
-      if (ceiling || mat >= 10) {
+      if (ceiling || mat == 10 || mat == 11) {
         // Floor illuminance is a poor estimate of light next to a
         // high diffuser. Blend in the near-panel field, not a height
         // multiplier on the ambient (which would light blackout wings).
         float working = smoothstep(.018,.32,max(light.g,halo));
         vec3 roof = .86*(.024 + .216*working + .67*light) + (.10+.31*tall)*halo;
-        if (ceiling) colour *= vec3(1.,1.055,1.12)*roof;
+        if (mat == 22) {
+          vec2 rib = abs(fract(local.xz*2.)-.5);
+          colour = vec3(.35,.31,.24)*roof*(max(rib.x,rib.y) > .47 ? 1.4 : .84);
+        } else if (ceiling) colour *= vec3(1.,1.055,1.12)*roof;
         else colour = troffer(roof, foot, max(.15,dir.y));
       } else if (carpet) {
+        if (mat == 21) colour *= vec3(.72,.65,.53);
         if (mat == 5) {
           // At the foot of a whole-room stair the upper treads are
           // hidden. Keep a visible folded lip on the risers themselves.
@@ -192,11 +279,16 @@
           }
         }
         colour *= light;
-      } else if (mat == 0 || mat == 6) {
+      } else if (mat == 0 || mat == 6 || mat == 9 || mat >= 12) {
         float v = max(0.,local.y-bounds.x), vf = saturate(v/height);
         float contact = .72 + .28*saturate(v/.35);
         light += tall*.48*halo*smoothstep(.25,1.,vf);
-        colour *= light * (side*(.8+.28*vf)*(1.-.22*stain*(1.-vf))*contact);
+        // The short diffuser sits at the fixed electrical datum. The
+        // bake already clipped its footprint to the incident side.
+        light += .36*halo*(1.-smoothstep(.08,.78,abs(above-1.93)));
+        light *= side*(.8+.28*vf)*(1.-.22*stain*(1.-vf))*contact;
+        if (mat == 0 || mat == 6) colour *= light;
+        else colour = fitting(light,colour,foot,dir);
       } else if (mat == 3) {
         // The carpet edge, structural fascia, recessed channel and
         // plenum stay a fixed size, even when the storey is very tall.
@@ -264,7 +356,7 @@
 
   // The mesher splits each face at every neighbouring vertex. Use connected
   // components rather than an assumed four-corner order to find each lip.
-  function nosing({ mat, idx, pos }) {
+  function nosing({ mat, idx, pos, nrm, origin }, spans) {
     const group = new Uint32Array(mat.length), lip = new Uint16Array(2*mat.length);
     function face(i) {
       while (group[i] !== i) i = group[i] = group[group[i]];
@@ -290,6 +382,29 @@
       const a = mat[i] !== 4 ? 1 : b[3]-b[0] < b[5]-b[2] ? 0 : 2;
       lip[i*2] = Math.round((b[a+3]-pos[3*i+a])*1000);
       lip[i*2+1] = Math.round((pos[3*i+a]-b[a])*1000);
+    }
+    // Fitting faces reuse the two edge distances. Read the *box*, not
+    // the bounds of a quad: a single face may cross several greedy runs.
+    // Fixed-width fittings recover the missing half at a tile cut.
+    const a = spans.parts, width = { 9: 500, 15: 650, 16: 92, 17: 520, 18: 310 };
+    const material = root.WorldMesh.fitting;
+    for (let i=0; i<mat.length; i++) {
+      const m = mat[i];
+      if (nrm[4*i+1] || m !== 9 && (m < 12 || m > 18 || m === 13)) continue;
+      const x = Math.round((origin[0]+pos[3*i])*1000), y = Math.round((origin[1]+pos[3*i+1])*1000);
+      const z = Math.round((origin[2]+pos[3*i+2])*1000), axis = nrm[4*i] ? 3 : 1;
+      for (let j=0; j<a.length; j+=7) {
+        if (material[a[j]] !== m || x<a[j+1] || x>a[j+4] || y<a[j+2] || y>a[j+5] || z<a[j+3] || z>a[j+6]) continue;
+        let lo = a[j+axis], hi = a[j+axis+3];
+        if (hi-lo < a[j+4-axis+3]-a[j+4-axis]) break;
+        if (width[m] && hi-lo < width[m]) {
+          if (lo === origin[axis-1]*1000) lo = hi-width[m];
+          else hi = lo+width[m];
+        }
+        lip[2*i] = Math.round(1000*((axis === 1 ? x : z)-lo)/(hi-lo));
+        lip[2*i+1] = m === 9 ? y-a[j+2] : Math.round(1000*(y-a[j+2])/(a[j+5]-a[j+2]));
+        break;
+      }
     }
     return lip;
   }
@@ -366,7 +481,9 @@
     buffer(nrm, 1, 4, gl.BYTE);
     buffer(mat, 2, 1, gl.UNSIGNED_BYTE);
     buffer(zone, 3, 1, gl.UNSIGNED_SHORT);
-    if (mat.includes(3) || mat.includes(5) || mat.includes(4)) buffer(nosing(mesh), 4, 2, gl.UNSIGNED_SHORT);
+    if (mat.some(id => id >= 3 && id <= 5 || id === 9 || id >= 12 && id <= 20)) {
+      buffer(nosing(mesh,spans), 4, 2, gl.UNSIGNED_SHORT);
+    }
     buffer(mesh.lamp, 5, 1, gl.UNSIGNED_SHORT);
     buffer(idx);
     gl.bindVertexArray(null);
