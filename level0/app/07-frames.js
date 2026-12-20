@@ -207,11 +207,15 @@
       }
       let tape;
       if (state.vhs) {
-        tape = now === undefined ? vhsParams(still, true) : tapeFrame(now, still);
+        // Size the 4:3 window in output pixels. A moving ray frame may
+        // have a different resolution from the GL canvas it feeds.
+        const output = { w: screen.width, h: screen.height };
+        tape = now === undefined ? vhsParams(output, true) : tapeFrame(now, output);
         tape.osd = false;
+        tape.hold = now === undefined;
       }
       GL.frame({ ...cam, fov: 2 * Math.atan(.5 / state.view.kf) / S.DEG, shift: shot.lens / state.view.h,
-        old: target?.img, oldWeight: target ? 1 : 0, vhs: state.vhs, tape });
+        old: target?.img, oldWeight: target ? 1 : 0, sharp: now === undefined, vhs: state.vhs, tape });
       screen.style.transform = shotCss();
       screen.style.display = '';
     }

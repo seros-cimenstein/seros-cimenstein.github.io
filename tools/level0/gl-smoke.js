@@ -24,7 +24,7 @@ async function atPose(page, id, width, height, reach) {
     choose(${JSON.stringify(id)});
     do {
       if (error) throw Error(error.message);
-      Level0GL.stream(camera.eye, ${reach});
+      Level0GL.stream(camera.eye, ${reach}, camera);
       if (!Level0GL.stats().missing) return;
       await new Promise(requestAnimationFrame);
     } while (true);
@@ -55,7 +55,7 @@ async function smoke() {
   const x0 = Math.round((card.width-card.height*4/3)/2);
   VHS.apply({ w:card.width, h:card.height, px:new Uint32Array(cpu.data.buffer) },
     { ...tape, x0, x1:card.width-x0 });
-  for (const old of [card, bitmap]) {
+  for (const old of [card, bitmap, ctx.getImageData(0,0,card.width,card.height)]) {
     api.frame({ old, oldWeight: 1, vhs: false });
     if (pixel(0,0) !== '36,84,115,255' || pixel(0,card.height-1) !== '239,104,16,255') throw Error('Old frame flipped or changed');
     api.frame({ old, oldWeight: 1, vhs: true, tape });
@@ -73,11 +73,17 @@ async function smoke() {
     check();
   }
   bitmap.close();
-  const pose = { ...camera, haze: 32, oldWeight: 0, vhs: false };
+  const automatic = { old:card, vhs:true, tape:{ ...tape,auto:true } };
+  api.frame(automatic);
+  const first = pixel(card.width/2,card.height/4);
+  for (let i=0; i<5; i++) api.frame(automatic);
+  if (pixel(card.width/2,card.height/4) === first) throw Error('Automatic tape gain frozen');
+  check();
+  const pose = { ...camera, haze: 32, oldWeight: 0, vhs: false, time: .13 };
   function scene() {
     api.frame(pose); check();
     const p = pixel(canvas.width/2,canvas.height/2);
-    if (!api.stats().drawn || p === '0,0,0,255' || p === '79,73,50,255') throw Error('No scene');
+    if (!api.stats().drawn || api.stats().lit !== api.stats().drawn || p === '0,0,0,255') throw Error('No fully baked scene');
     return p;
   }
   const before = scene();
@@ -91,12 +97,58 @@ async function smoke() {
   await new Promise(requestAnimationFrame);
   ext.restoreContext(); await restored;
   if (api.lost() || scene() !== before) throw Error('Restore changed the picture');
+  // Find a real, live, unsteady panel above level carpet. Aim at the
+  // glass and test the same geometry before/after the worker's patch.
+  let panel;
+  for (const { key, mesh: { origin:o } } of WorldTiles.values()) {
+    const light = WorldTiles.light(key);
+    if (!light) continue;
+    for (let k=0; k<light.lamps.length; k+=8) {
+      const a = light.lamps;
+      if (!a[k+7] || !a[k+5]) continue;
+      const x = o[0]+a[k], y = o[1]+a[k+1], z = o[2]+a[k+2];
+      const under = WorldTiles.world().support(x,y-.1,z,0);
+      if (!under || under.gradeX || under.gradeZ || under.ceiling-under.floor < 2 ||
+          WorldSpans.finish(under.tile,under.index).floor !== WorldKinds.FLOOR.CARPET) continue;
+      panel = { key, id:light.ids[k/8], eye:[x,under.floor+1.55,z] };
+      break;
+    }
+    if (panel) break;
+  }
+  if (!panel) throw Error('No unsteady lamp for live test');
+  const watch = (pitch,time,gloss) => {
+    api.frame({ ...pose,eye:panel.eye,pitch,time,gloss });
+    const a = new Uint8Array(4);
+    gl.readPixels(canvas.width/2,canvas.height/2,1,1,gl.RGBA,gl.UNSIGNED_BYTE,a);
+    check();
+    return a[1];
+  };
+  const bright = watch(90,0,0), dim = watch(90,4.164,0);
+  if (bright <= dim) throw Error(`Unsteady lamp frozen: ${bright}/${dim} at ${panel.id}`);
+  const dry = watch(-45,0,0);
+  if (api.stats().mirrors) throw Error('Mirror pass on matte carpet');
+  for (const wet of [.7,-1]) {
+    watch(-45,0,wet);
+    if (api.stats().mirrors !== 1) throw Error('Missing mirror pass');
+    const colours = new Uint8Array(4*canvas.width*canvas.height);
+    gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,colours);
+    watch(-45,0,0);
+    const matte = new Uint8Array(colours.length);
+    gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,matte);
+    if (!colours.some((c,i)=>Math.abs(c-matte[i])>2)) throw Error('Mirror pass invisible');
+  }
+  await new Promise(resolve => {
+    const off = WorldTiles.onLight(({ key }) => { if (key === panel.key) { off(); resolve(); } });
+    WorldTiles.killLamp(panel.id);
+  });
+  const dead = watch(90,0,0), after = watch(-45,0,0);
+  if (!(dead < bright && dead > 0 && after <= dry)) throw Error(`Dead lens ${dead}/${bright}, floor ${after}/${dry}`);
   for (let frame = 0; frame < 20; frame++) {
     await new Promise(requestAnimationFrame);
     api.frame({ ...pose, vhs: true, tape: { frame, seed: 42 } });
   }
   check();
-  const result = { ...api.stats(), gpuMs: api.gpuMs(), ...size };
+  const result = { ...api.stats(), gpuMs: api.gpuMs(), ...size, bright, dim, dead, dry, after };
   if (!(result.gpuMs > 0) || !(result.gpuBytes > 0 && result.gpuBytes <= result.limit)) throw Error(JSON.stringify(result));
   api.resize(size.width,size.height,true);
   if (api.stats().budget !== 18 || canvas.width > size.width) throw Error('Touch sizing failed');
@@ -108,7 +160,13 @@ async function smoke() {
     return new Promise(resolve => {
       const [x,,z] = camera.eye;
       const key = WorldTiles.request(Math.floor(x/32), Math.floor(z/32), 0, lod);
-      const off = WorldTiles.onTile(t => { if (t.key === key) { off(); resolve(key); } });
+      const off = WorldTiles.onTile(t => {
+        if (t.key !== key) return;
+        off();
+        if (lod) return resolve(key);
+        const done = WorldTiles.onLight(e => { if (e.key === key) { done(); resolve(key); } });
+        WorldTiles.requestLight(key);
+      });
     });
   }
   const coarse = await request(1);
@@ -131,7 +189,8 @@ async function main() {
   await withPreview(async page => {
     await atPose(page, 'stair', 384, 216, 32);
     const s = await page.evaluate(`(${smoke})()`);
-    console.log(`GL smoke ok: context, shaders, canvas + bitmap, CPU tape card, loss/restore, late fade, release; ${s.drawn} tiles, ${s.tris} triangles, ${s.gpuBytes} GPU bytes`);
+    console.log(`Lens green: ${s.bright}, pulse ${s.dim}, killed ${s.dead}; carpet ${s.dry} to ${s.after}; gloss + water mirror ok`);
+    console.log(`GL smoke ok: context, shaders, canvas + bitmap + ImageData, CPU tape card, loss/restore, late fade, release; ${s.lit} lit tiles, ${s.tris} triangles, ${s.gpuBytes} GPU bytes`);
     console.log(`SwiftShader ${s.width}x${s.height} tape: gpuMs=${s.gpuMs.toFixed(2)} (not a phone measurement)`);
     if (!process.argv.includes('--shots')) return;
     for (const name of await page.evaluate('Object.keys(poses)')) {
@@ -142,7 +201,7 @@ async function main() {
           if (canvas.getContext('webgl2').getError()) throw Error('WebGL error');
           return Level0GL.stats();
         })()`);
-        const file = path.join(OUT, 'phase2', 'gl', `${name}-${tape ? 'vhs' : 'clean'}.png`);
+        const file = path.join(OUT, 'phase3', 'GLLook', `${name}-${tape ? 'vhs' : 'clean'}.png`);
         await page.screenshot(file, '#view');
         console.log(`${file}  ${stats.drawn} tiles, ${stats.tris} triangles, ${stats.gpuBytes} GPU bytes`);
       }

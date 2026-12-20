@@ -1,18 +1,40 @@
 /* Roam's one WebGL2 canvas. attach(canvas) returns false without WebGL2.
    frame({eye:[x,y,z] in metres, yaw, pitch, roll, fov, shift, old, oldWeight,
    vhs, haze, tape}): angles in degrees as in Level0.setRotation, horizontal
-   FOV, optional shift in image heights (+down), haze radius in metres (64
-   by default), false disables it. oldWeight flips 0/1.
+   FOV, optional shift in image heights (+down). haze:'today' (64 m) or 'thin'
+   (160 m, default), false disables it; a number overrides the clip radius.
+   ?haze=today or ?haze=thin sets both frame and stream defaults.
+   oldWeight flips 0/1; upload ImageData before applying the same tape to either.
    Pass tape:{...vhsParams, osd:false} under the existing DOM counter.
    resize(width,height,touch) sizes moving frames; stats() includes gpuBytes.
    Start stream(eye,haze) on entering the Z's first leg. Don't switch in the
    middle leg until it returns true. Keep streaming as you walk; clearStream()
-   drops those requests. Rendering alone never starts generation on the tour. */
+   drops those requests. Rendering alone never starts generation on the tour.
+
+   Look checklist (sources under render/):
+   - 07-lighting.js:429-456,481-498,753-765,804,873,938-976 -> world/55-bake.js:
+     troffer reach & falloff, cut diffusion, floor contact and exposure.
+     01-scene adds area gain and finish fill from the zone, and multiplies
+     the unsteady share and lens together (app/09-roam.js:68-83).
+   - 08-textures.js:22-75,218-231 + 10-raycaster.js:188-201,282-296,309-325,
+     665-714,765-812: wallpaper joints, stain, trim at datum, stair crevices,
+     nosing, and the exposed carpet/slab/plenum section around openings.
+     Wall height follows the local floor/ceiling, not the datum.
+   - 10-raycaster.js:363-438,461-466: cream acoustic tiles, frost, metal rim,
+     prism, tubes, halo. Taller rooms pick up more local spill near the roof.
+   - 10-raycaster.js:204-226: one quarter-size mirror for both gloss and water.
+   - 09-tone.js:9-37 and 10-raycaster.js:130-132,468-489: tint, haze,
+     vignette, static ordered grain and the original 1024-entry tone table.
+   - 02-tape.js: feel/vhs.js:5-241, both scene FBO and ray-caster uploads. */
 'use strict';
 
 window.Level0GL = (function (root) {
   const limit = 96 * 1024 * 1024;
-  const parts = ['01-scene', '02-tape', '03-stream'];
+  const parts = ['04-figures', '01-scene', '02-tape', '03-stream'];
+  const haze = new URLSearchParams(root.location.search).get('haze') === 'today' ? 'today' : 'thin';
+  function range(mode = haze) {
+    return typeof mode === 'number' ? mode : mode === false ? 0 : mode === 'today' ? 64 : 160;
+  }
   let canvas, gl, S, offline = false;
   let scale = 1, budget = 22, lastResize = 0;
   const sample = new Uint8Array(4), times = [];
@@ -61,20 +83,20 @@ window.Level0GL = (function (root) {
     return t;
   }
 
-  function target(unit, depth) {
+  function target(unit, depth, rgba = depth) {
     const t = texture(unit, gl.LINEAR), f = gl.createFramebuffer();
     const d = depth && gl.createRenderbuffer();
     S.cleanup.push(() => { gl.deleteFramebuffer(f); if (d) gl.deleteRenderbuffer(d); });
     let width = 0, height = 0;
-    return (w, h) => {
+    function bind(w, h) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
       gl.viewport(0, 0, w, h);
       if (w === width && h === height) return;
-      S.bytes += (w * h - width * height) * (d ? 8 : 1);
+      S.bytes += (w * h - width * height) * (d ? 8 : rgba ? 4 : 1);
       width = w; height = h;
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, d ? gl.RGBA8 : gl.R8, w, h, 0, d ? gl.RGBA : gl.RED, gl.UNSIGNED_BYTE, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, rgba ? gl.RGBA8 : gl.R8, w, h, 0, rgba ? gl.RGBA : gl.RED, gl.UNSIGNED_BYTE, null);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
       if (d) {
         gl.bindRenderbuffer(gl.RENDERBUFFER, d);
@@ -82,13 +104,15 @@ window.Level0GL = (function (root) {
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
       }
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('GL frame target incomplete');
-    };
+    }
+    bind.texture = t;
+    return bind;
   }
 
   function setup() {
     offline = false;
     times.length = lastResize = 0;
-    S = { gl, bytes: 0, frames: 0, cleanup: [], program, texture, target, quad, gpuBytes };
+    S = { gl, bytes: 0, frames: 0, cleanup: [], program, texture, target, quad, gpuBytes, haze, range };
     gl.disable(gl.DITHER); // includes the millimetre depth read-back
     S.sceneTarget = target(0, true);
     for (const name of parts) {
@@ -167,6 +191,7 @@ window.Level0GL = (function (root) {
     if (lost()) return false;
     const { old, oldWeight = old ? 1 : 0 } = options;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    if (options.eye) S.inView = S.visible(options,w,h);
     if (oldWeight < 1) {
       S.sceneTarget(w, h);
       S.drawScene(options, w, h);
@@ -189,5 +214,6 @@ window.Level0GL = (function (root) {
     return true;
   }
   return { attach, frame, resize, gpuMs, lost, release, stats,
-    stream: (eye, haze) => !lost() && S.stream(eye, haze), clearStream: () => S?.clearStream() };
+    get figures() { return S?.figures; },
+    stream: (eye, haze, camera) => !lost() && S.stream(eye, haze, camera), clearStream: () => S?.clearStream() };
 })(window);

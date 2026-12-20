@@ -117,6 +117,7 @@
         frame: bench ? 0 : vhs.frame,
         seed: hashN(Math.floor(cam.eye[0]), Math.floor(cam.eye[2]), L.seed()),
         wear: vhs.wear, gain: bench || reducedMotion() ? 1 : vhs.gain,
+        auto: !!state.glCanvas && !bench && !reducedMotion(),
         yawRate: bench || resting ? 0 : vhs.yawRate || 0, kf: state.view.kf,
         still: reducedMotion(),
         roll: bench || resting ? 0 : vhs.roll, rollAge: vhs.rollAge,
@@ -280,11 +281,13 @@
         tiles.onError(error => { console.error('WorldTiles:', error.message); closeWays(); });
         // A stopped walker has no frame loop. Refill the streamer's short
         // queue on arrivals and sharpen the view once that batch completes.
-        tiles.onTile(() => {
+        function refresh() {
           if (!streaming || state.raf || !state.visible) return;
           stream(state.roam);
           if (state.inWorld2) scheduleStill(100);
-        });
+        }
+        tiles.onTile(refresh);
+        tiles.onLight(refresh);
       }
     }
     const bodyWorld = S.bodyWorld = state.glCanvas ? win.BodyWorld.router(classic) : classic;

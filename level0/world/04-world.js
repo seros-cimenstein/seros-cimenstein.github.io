@@ -35,13 +35,14 @@
   // volume in absolute coordinates. Only unbounded floors depend on band;
   // the cutter still owns the region mask and the exact vertical clipping.
   function create(seed, { planRegion = Regions.region, planDistrict = () => empty, maxRegions = 9, maxDistricts = 8,
-    maxTiles = 64, revision = 0 } = {}) {
+    maxTiles = 64, revision = 0, districtBand } = {}) {
     const regions = cache(maxRegions), districts = cache(maxDistricts), tiles = cache(maxTiles);
     let last;
     function region(rx, rz) {
       return regions.get(`${rx},${rz}`, () => planRegion(seed, rx, rz));
     }
     function district(r, index, band = 0) {
+      if (districtBand) band = districtBand(r, index, band);
       return districts.get(`${r.rx},${r.rz},${index},${band}`, () => planDistrict(seed, r, index, band));
     }
     function tile(tx, tz, band = 0, rev = revision) {

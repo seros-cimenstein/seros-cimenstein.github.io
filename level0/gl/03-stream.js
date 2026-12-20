@@ -32,8 +32,9 @@
       neighbours.clear();
       S.missing = 0;
     };
-    S.stream = ([x,y,z], haze = 64) => {
-      const full = (typeof haze === 'number' && haze > 0 ? haze : 64) + margin;
+    S.stream = ([x,y,z], haze, camera) => {
+      const full = (S.range(haze) || 64) + margin;
+      const visible = camera ? S.visible(camera,S.gl.drawingBufferWidth,S.gl.drawingBufferHeight) : S.inView;
       const far = full + apron, wanted = [], owned = S.streamState;
       // Reserve an extra tile for the mesher's one-column halo. Planning
       // happens at worker idle, before the first cross-region request.
@@ -47,21 +48,35 @@
             const dx = Math.max(0, Math.abs(i*32+16-x)-16);
             const d = Math.sqrt(dx*dx + dy*dy + dz*dz);
             if (d > far) continue;
+            // The long sightlines are along a floor or up/down a shaft,
+            // not through several storeys of slab. Prefetch a sphere around
+            // the body, then extend just the visible floor and shaft bands.
+            if (d > 64) {
+              if (b !== Math.floor(y/28) && b !== 0 && Math.hypot(dx,dz) > 32) continue;
+              if (!visible || visible([i*32,b*28,j*32]) < 0) continue;
+            }
             const id = `${i},${j},${b}`;
             const pair = owned.get(id) || [];
             pair.wanted = true;
             owned.set(id, pair);
+            let baked = false;
             for (let k = 0; k < 2; k++) {
-              if (!pair[k]) continue;
-              if (!store.has(pair[k])) pair[k] = undefined;
-              else if (!store.get(pair[k])) jobs++;
+              const key = pair[k];
+              if (!key) continue;
+              if (!store.has(key)) { pair[k] = undefined; continue; }
+              const item = store.get(key);
+              if (!item) jobs++;
+              else if (!k) {
+                baked = !item.mesh.idx.length || !!store.light(key);
+                if (!baked) { store.requestLight(key); jobs++; }
+              }
             }
-            if (pair[0] && pair[1] && store.get(pair[0]) && !S.keepCoarse(pair[1])) {
+            if (baked && pair[1] && !S.keepCoarse(pair[1])) {
               store.release(pair[1]); pair[1] = undefined;
             }
             // No downgrade on the way out. Keep full until past the apron.
             const lod = d > full && !pair[0] ? 1 : 0;
-            wanted.push({ i, j, b, d, lod, pair });
+            wanted.push({ i, j, b, d, lod, pair, baked });
           }
         }
       }
@@ -74,14 +89,14 @@
       }
       let ready = true, missing = 0;
       wanted.sort((a,b) => a.d - b.d);
-      for (const { i, j, b, d, lod, pair } of wanted) {
+      for (const { i, j, b, d, lod, pair, baked } of wanted) {
         if (!pair[lod] && jobs < queue) {
           pair[lod] = store.request(i, j, b, lod);
           jobs++;
         }
         const required = d <= core || (b === 0 && y >= 0 && y <= 2.6 && d <= switchRadius);
         if (pair[lod]) store.pin(pair[lod], required);
-        if (d <= full && (!pair[0] || !store.get(pair[0]))) {
+        if (d <= full && !baked) {
           missing++;
           if (required) ready = false;
         }

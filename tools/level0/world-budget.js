@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* node tools/level0/world-budget.js [--tiles]
-   Per tile: 20,000 triangles, 24,000 vertices, 1 MiB (19 bytes/vertex,
-   12 bytes/triangle, plus packed spans). Even 27 at the cap fit the page
+   Per tile: 20,000 triangles, 24,000 vertices, 1 MiB (21 bytes/vertex,
+   12 bytes/triangle, packed spans, lamp records and light maps). Even 27 at the cap fit the page
    store's 48 MiB JS / 40 MiB GPU shares, with room for replacement tiles.
    That leaves 72 of 120 MiB JS for the worker and both worlds' other data,
    56 of 96 MiB GPU for render targets, textures and the classic picture.
@@ -14,6 +14,7 @@ const { scenes } = require('./world-mesh-check.js');
 const Gen = require('../../level0/world/20-generate.js');
 const Mesh = require('../../level0/world/50-mesh.js');
 const Tiles = require('../../level0/world/61-tiles.js');
+const Bake = require('../../level0/world/55-bake.js');
 const MiB = 1024 ** 2, phone = 4, farMs = 300;
 const bytes = object => Object.values(object).reduce((sum, a) => sum + (ArrayBuffer.isView(a) ? a.byteLength : 0), 0);
 const samples = [[], []], resident = [[], []];
@@ -32,11 +33,17 @@ function measure(seed, locations, lod) {
       const mesh = Mesh.build(world, x, z, b, 0, lod), spans = world.tile(x, z, b);
       world.releaseTile(x, z, b);
       const ms = performance.now() - start;
-      const gpu = bytes(mesh), js = gpu + bytes(spans), { tris, verts } = mesh.counts;
+      // A far mesh may stay unbaked. Include both RGBA8 layers and lamp
+      // records in every near-tile allocation, even off the walker's floor.
+      const light = lod ? null : Bake.bake(world, x, z, b);
+      const lightGPU = light ? Tiles.lightBytes(light, true) : 0;
+      const lighting = light ? Tiles.lightBytes(light) : 0;
+      const texels = light ? 2 * 66 * 66 * light.levels.length : 0;
+      const gpu = Tiles.meshGPU(mesh, spans) + lightGPU, js = bytes(mesh) + bytes(spans) + lighting, { tris, verts } = mesh.counts;
       set.js += js; set.gpu += gpu;
       const key = `${seed} ${kind} ${x},${z},${b},0,${lod}`;
-      samples[lod].push({ key, tris, verts, js, gpu, ms });
-      if (process.argv.includes('--tiles')) console.log(`${key}: ${tris} tris ${verts} verts ${js} B JS ${gpu} B GPU ${fixed(ms)} ms`);
+      samples[lod].push({ key, tris, verts, js, gpu, ms, lighting, texels });
+      if (process.argv.includes('--tiles')) console.log(`${key}: ${tris} tris ${verts} verts ${texels} texels ${lighting} B light ${js} B JS ${gpu} B GPU ${fixed(ms)} ms`);
       assert(tris <= 20000 && verts <= 24000 && js <= MiB, `${key}: ${tris} tris ${verts} verts ${js} B`);
     }
     resident[lod].push(set);
@@ -53,6 +60,7 @@ for (const lod of [0, 1]) {
   const median = percentile(rows, 'ms', 0.5), p95 = percentile(rows, 'ms', 0.95);
   const slowest = rows.find(r => r.ms === peak('ms'));
   console.log(`LOD${lod}: ${rows.length} tiles; max ${peak('tris')} tris ${peak('verts')} verts ${peak('js')} B JS ${peak('gpu')} B GPU`);
+  console.log(`  light: max ${peak('texels')} texels; median/peak ${percentile(rows, 'lighting', .5)}/${peak('lighting')} B per tile`);
   console.log(`  peak 3x3 bands -1,0,1: ${fixed(percentile(sets, 'js', 1) / MiB)} MiB JS, ${fixed(percentile(sets, 'gpu', 1) / MiB)} MiB GPU`);
   console.log(`  Node median/p95 ${fixed(median)}/${fixed(p95)} ms; phone estimate x4 ${fixed(median * phone)}/${fixed(p95 * phone)} ms`);
   console.log(`  max incl. cold region: ${slowest.key} ${fixed(slowest.ms)} ms; x4 ${fixed(slowest.ms * phone)} ms`);

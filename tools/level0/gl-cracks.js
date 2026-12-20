@@ -32,6 +32,11 @@ async function main() {
     }
     for (const name of ['stair','dense','sparse']) {
       await atPose(page,name,640,360,64);
+      const panels = await page.evaluate(`Array.from(WorldTiles.values()).reduce((count,item) => {
+        if (!item.mesh.mat.includes(10)) return count;
+        return count + (WorldTiles.light(item.key)?.ids.length || 0);
+      },0)`);
+      if (!panels) throw Error(name+': no baked live fixtures');
       // Enclosed views, not the open 93 m return corridor behind the stair.
       report(name, await page.evaluate(`(${count})(camera, [0,37,137,-40])`));
     }
@@ -53,7 +58,7 @@ async function main() {
     })()`);
     switches.forEach((a,i) => report(`switch ${i+1}`, a));
     if (errors) throw Error(`GL cracks: ${errors} uncovered pixels`);
-    console.log('GL cracks ok: 0 marker pixels, haze off');
+    console.log('GL cracks ok: 0 marker pixels, haze off, lamps on');
   });
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1; });

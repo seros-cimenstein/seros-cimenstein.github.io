@@ -8,18 +8,23 @@
     layout(location=1) in vec4 normal;
     layout(location=2) in uint material;
     layout(location=3) in uint zone;
-    layout(location=4) in float lip;
-    uniform highp sampler2D zones;
+    layout(location=4) in vec2 edges;
+    layout(location=5) in uint lamp;
+    uniform highp sampler2D zones, fixtures;
     uniform mat3 camera;
     uniform vec3 tile, eye;
     uniform vec4 lens;
     uniform float shift;
     out vec3 ray;
     out vec2 uv;
-    out float above;
+    out vec3 local;
+    out vec2 lip;
     flat out vec3 n;
     flat out int mat;
-    flat out float room;
+    flat out vec4 room;
+    flat out vec4 panel;
+    flat out vec3 circuit;
+    flat out float fill;
     void main() {
       // Add the exact whole-tile displacement BEFORE subtracting the
       // fractional eye so both copies of a seam produce the same clip point.
@@ -34,35 +39,75 @@
       mat = int(material);
       n = normal.xyz;
       vec4 z = texelFetch(zones, ivec2(0, zone), 0);
-      above = mat == 5 ? lip : pos.y - z.x;
-      room = z.w;
+      local = pos;
+      lip = edges * .001;
+      vec4 detail = texelFetch(zones, ivec2(1, zone), 0);
+      room = vec4(z.x, z.w, round(normal.w*127.), detail.z);
+      fill = detail.w;
+      panel = vec4(0.);
+      circuit = vec3(0.);
+      if (lamp > 0u && lamp <= uint(textureSize(fixtures,0).y)) {
+        vec4 a = texelFetch(fixtures, ivec2(0, lamp-1u), 0);
+        vec4 b = texelFetch(fixtures, ivec2(1, lamp-1u), 0);
+        panel = vec4(a.xz, a.w, b.x);
+        circuit = b.yzw;
+      }
       // Wallpaper and carpet repeat every half metre; all tile and band
       // origins are exact multiples. Acoustic tile phase comes from the zone.
-      if (mat == 2 || mat == 8) uv = room < .5 ? pos.xz * 2. : pos.xz / z.yz + texelFetch(zones, ivec2(1, zone), 0).xy;
+      if (mat == 2 || mat == 8) uv = room.y < .5 ? pos.xz * 2. : pos.xz / z.yz + detail.xy;
       else if (abs(n.y) > .5) uv = pos.xz * 2.;
       else uv = vec2(abs(n.x) > .5 ? pos.z : pos.x, -pos.y) * 2.;
     }`;
 
-  const fragment = `#version 300 es
+  const fragment = S => `#version 300 es
     precision highp float;
     precision highp int;
-    uniform highp sampler2DArray finish;
+    uniform highp sampler2DArray finish, fields;
+    uniform highp sampler2D tone, reflection;
     uniform vec4 skirt;
-    uniform vec3 fog;
+    uniform vec3 fog, tint;
     uniform vec2 screen;
     uniform mat3 camera;
     uniform vec4 lens;
     uniform float shift;
-    uniform float reach, fade;
-    uniform bool depth;
-    in vec3 ray;
-    in vec2 uv;
-    in float above;
+    uniform float hazeDensity, fade, pulse, mirrorY, gloss, developed;
+    uniform bool depth, mirrored, preview;
+    in vec3 ray, local;
+    in vec2 uv, lip;
     flat in vec3 n;
     flat in int mat;
-    flat in float room;
+    flat in vec4 room, panel;
+    flat in vec3 circuit;
+    flat in float fill;
     out vec4 pixel;
+    ${S.figureShadow}
+
+    float saturate(float x) { return clamp(x,0.,1.); }
+    float grade(float x) { return texelFetch(tone, ivec2(clamp(int(x*256.),0,1023),0), 0).r; }
+
+    // All lamps, including dead ones, have a painted metal rebate and
+    // frosted glass. A killed fixture has zero emission but keeps its mesh.
+    vec3 troffer(vec3 ambient, float foot, float facing) {
+      vec2 rel = (local.xz - panel.xy) / max(panel.zw,vec2(.1));
+      vec2 a = abs(rel) * vec2(.54,.94);
+      float edge = min((.5-abs(rel.x))*panel.z, (.5-abs(rel.y))*panel.w);
+      float detail = min(1.,facing/(70.*foot));
+      float prism = .045*detail*cos(185.*a.x)*cos(220.*a.y);
+      float glass = 1. - 1.3*a.x*a.x - .36*a.y*a.y + prism;
+      float tubes = 1. - 18.*(a.x-.105)*(a.x-.105) - .94*a.y*a.y;
+      float emit = circuit.y == 2. ? .31 : .74*min(1.25,circuit.x);
+      emit *= (1. - pulse*circuit.z) * (tubes + .65*prism);
+      vec3 white = circuit.y == 3. ? vec3(.89,1.,1.13) : vec3(1.);
+      vec3 lens = (.09 + .64*ambient)*glass + emit*white;
+      vec3 rim = .09 + .73*ambient;
+      float aa = max(.001,foot/facing);
+      float grooves = saturate((.006-edge)/aa+.5) + saturate((edge-.041)/aa+.5);
+      rim -= min(1.,.01/aa)*grooves*(.09 + .32*ambient);
+      return vec3(1.,1.048,1.082)*mix(rim, lens, saturate((edge-.05)/aa+.5));
+    }
+
     void main() {
+      if (mirrored && ray.y < mirrorY) discard;
       if (fade != 0.) {
         float threshold = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
         if (fade > 0. ? threshold >= fade : threshold < -fade) discard;
@@ -79,55 +124,123 @@
         pixel = vec4(uvec3(mm, mm >> 8, mm >> 16) & 255u, 255u) / 255.;
         return;
       }
+      // 0 wall, 1 floor, 2 ceiling, 3 fascia, 4 tread, 5 rise,
+      // 6 wall end, 7 cap, 8 underside, 9 fitting, 10 lens, 11 dead/frame.
       bool carpet = mat == 1 || mat == 4 || mat == 5;
-      float layer = mat == 2 || mat == 8 ? 2. : carpet ? 1. : 0.;
-      vec3 colour = texture(finish, vec3(uv, layer)).rgb;
-      float light = .91 - .14 * abs(n.x) + .045 * n.z + .035 * n.x;
-      if (mat == 2) {
-        light = .87;
-        // A flush lens in the suspended grid. No spill or bake in this phase.
-        if (room > .5 && all(equal(mod(floor(uv), vec2(4., 5.)), vec2(0.)))) {
-          vec2 a = abs(fract(uv) - .5);
-          if (a.x < .29 && a.y < .46) {
-            colour = (a.x < .255 && a.y < .425) ? vec3(.97, .97, .88) : vec3(.47, .45, .38);
-            light = 1.;
-          }
-        }
-      } else if (carpet) {
-        // The carpet folds round the top of each riser. Without the lip
-        // all steps above eye level merge into one vertical brown face.
-        light = mat == 5 ? .73 + .26 * clamp(.5 + (22. - above)/max(1.,fwidth(above)), 0., 1.) : 1.02;
-      } else if (mat == 0 || mat == 6) {
+      bool ceiling = mat == 2 || mat == 8;
+      float above = local.y - room.x;
+      vec3 colour = texture(finish, vec3(uv, ceiling ? 2. : carpet ? 1. : 0.)).rgb;
+      if (mat == 0 || mat == 6) {
         float aa = max(.0001, fwidth(above));
         float base = abs(above - .5 * skirt.w) - .5 * skirt.w;
-        colour = mix(colour, skirt.rgb, clamp(.5 - base / aa, 0., 1.));
-        colour *= 1. - .32 * clamp(.5 - (abs(above - skirt.w) - .008) / aa, 0., 1.);
-      } else if (mat == 3 || mat == 8) light *= .68;
-      else colour = vec3(.51, .45, .31);
-      if (room < .5) {
+        colour = mix(colour, skirt.rgb, saturate(.5 - base / aa));
+        colour *= 1. - .32 * saturate(.5 - (abs(above - skirt.w) - .008) / aa);
+      }
+      vec2 q = 2.*gl_FragCoord.xy/screen - 1.;
+      float vig = (1.-.2*q.x*q.x)*(1.-.28*q.y*q.y);
+      if (room.y < .5) {
         // The shared Z is the classic camera's ambient-only room. Match its
         // brighter ceiling, fixed haze, vignette and tone, without a bake.
-        float ambient = mat == 2 || mat == 8 ? .27 + .5*room :
-          carpet ? room : room * (1.16 + .18 * above);
+        float ambient = ceiling ? .27 + .5*room.y : carpet ? room.y : room.y * (1.16 + .18 * above);
         vec3 linear = colour * ambient * vec3(1.,.985,.9);
         linear = mix(vec3(.17,.14,.065), linear, exp(-.055*d));
-        vec2 q = 2.*gl_FragCoord.xy/screen - 1.;
-        linear *= (1.-.2*q.x*q.x)*(1.-.28*q.y*q.y);
-        pixel = vec4(pow(1.-exp(-1.9*linear), vec3(.92)),1.);
-      } else {
-        float mist = reach > 0. ? smoothstep(0., reach, d) : 0.;
-        pixel = vec4(mix(colour * light, fog, mist), 1.);
+        pixel = vec4(pow(1.-exp(-1.9*linear*vig), vec3(.92)),1.);
+        return;
       }
+      // Coarse geometry which has outrun the streamer is still an occluder;
+      // no guessed light or invented fixtures while the worker catches up.
+      if (preview) {
+        pixel = vec4(grade(fog.r*vig),grade(fog.g*vig),grade(fog.b*vig),1.);
+        return;
+      }
+      // Sample just inside the room for walls. Do not drag a lamp
+      // through a half-metre partition to light its unlit back.
+      vec2 p = local.xz + (abs(n.y) < .5 ? .3*n.xz : vec2(0.));
+      vec2 tc = (2.*p+1.)/66.;
+      float layer = room.z*2.;
+      vec4 energy = texture(fields,vec3(tc,layer));
+      vec4 heights = texture(fields,vec3(tc,layer+1.));
+      vec3 light = energy.rgb * (2.*room.y*(1.-pulse*energy.a));
+      light += fill/(1.+4.*light);
+      float halo = heights.r * (1.-pulse*heights.g);
+      vec2 bounds = heights.ba*51.-10.;
+      float height = max(1.,bounds.y-bounds.x);
+      float tall = smoothstep(2.6,9.,height);
+      float foot = max(.0001,2.*d/(screen.x*lens.x));
+      float stain = texture(finish, vec3(local.xz/8.,3.)).r;
+      float side = 1. - .07*abs(n.x);
+      if (ceiling || mat >= 10) {
+        // Floor illuminance is a poor estimate of light next to a
+        // high diffuser. Blend in the near-panel field, not a height
+        // multiplier on the ambient (which would light blackout wings).
+        float working = smoothstep(.018,.32,max(light.g,halo));
+        vec3 roof = .86*(.024 + .216*working + .67*light) + (.10+.31*tall)*halo;
+        if (ceiling) colour *= vec3(1.,1.055,1.12)*roof;
+        else colour = troffer(roof, foot, max(.15,dir.y));
+      } else if (carpet) {
+        if (mat == 5) {
+          // At the foot of a whole-room stair the upper treads are
+          // hidden. Keep a visible folded lip on the risers themselves.
+          float nose = saturate(.5 + (.022-lip.x)/foot)*min(1.,.022/foot);
+          float back = 1.-saturate(lip.y/.025);
+          light *= side*(1.-.12*stain)*(.88+.17*nose-.12*back);
+        } else {
+          light *= (1.-.14*stain)*figureFloor(ray);
+          if (mat == 4) {
+            vec2 crevice = clamp(1.-lip/.04,0.,1.);
+            light *= 1. - dot(crevice,vec2(.26,.20))*min(1.,.04/foot);
+          }
+        }
+        colour *= light;
+      } else if (mat == 0 || mat == 6) {
+        float v = max(0.,local.y-bounds.x), vf = saturate(v/height);
+        float contact = .72 + .28*saturate(v/.35);
+        light += tall*.48*halo*smoothstep(.25,1.,vf);
+        colour *= light * (side*(.8+.28*vf)*(1.-.22*stain*(1.-vf))*contact);
+      } else if (mat == 3) {
+        // The carpet edge, structural fascia, recessed channel and
+        // plenum stay a fixed size, even when the storey is very tall.
+        float along = abs(n.x) > .5 ? local.z : local.x;
+        if (lip.x < .055) colour = vec3(.52,.41,.21);
+        else if (lip.x < .34) {
+          float seam = abs(fract(along*.5+.5)-.5) < .015 ? .93 : 1.;
+          colour = vec3(.82,.76,.56)*seam*(.82+.18*saturate((lip.x-.055)/.05));
+        } else if (lip.x < .38) colour = vec3(.20,.18,.15);
+        else if (lip.y < .045) colour = vec3(.68,.67,.62);
+        else colour = vec3(.24,.22,.19)*(fract(along/1.2)<.09 ? 1.35 : 1.);
+        colour *= light*side;
+      } else {
+        colour = (mat == 7 ? colour : vec3(.51,.45,.31))*light*side;
+      }
+      colour *= tint;
+      float amount = gloss != 0. ? gloss : room.w;
+      if (!mirrored && mat == 1 && amount != 0. && abs(ray.y-mirrorY) < .002 && d < 14.) {
+        float g = 1. - abs(dir.y);
+        float weight = amount < 0. ? .03+.94*g*g : amount*(.25+.75*g*g*g);
+        vec3 reflected = texture(reflection, gl_FragCoord.xy/screen).rgb*4.;
+        colour = mix(colour,reflected,weight*saturate((14.-d)/4.));
+      }
+      float distance = mirrored ? max(0.,d-mirrorY/max(.001,dir.y)) : d;
+      colour = mix(fog,colour,developed*exp(-hazeDensity*floor(distance*32.)/32.));
+      if (mirrored) { pixel = vec4(.25*colour,1.); return; }
+      int x = int(gl_FragCoord.x), y = int(screen.y-gl_FragCoord.y);
+      float grain = float(((x*73+y*151)^(x*y))&7)*.004-.014;
+      colour = colour*vig + grain;
+      pixel = vec4(grade(colour.r),grade(colour.g),grade(colour.b),1.);
     }`;
 
   function materials(S) {
     const { gl } = S;
-    const src = { Arch: root.Arch, rng: root.Arch.rng };
+    const src = { Arch: root.Arch, rng: root.Arch.rng, MAX_DIST: 36 };
     root.Level0Parts['08-textures'](src);
+    root.Level0Parts['09-tone'](src);
+    S.texture(8);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1024, 1, 0, gl.RED, gl.UNSIGNED_BYTE, src.TONE);
+    S.bytes += src.TONE.byteLength;
     const t = gl.createTexture(), target = gl.TEXTURE_2D_ARRAY;
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(target, t);
-    gl.texStorage3D(target, 7, gl.RGBA8, 64, 64, 3);
+    gl.texStorage3D(target, 7, gl.RGBA8, 64, 64, 4);
     const rgba = new Uint8ClampedArray(64 * 64 * 4);
     [src.WALL, src.CARPET, src.CEILING].forEach(({ size, tex }, layer) => {
       for (let y = 0, i = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
@@ -137,34 +250,101 @@
       }
       gl.texSubImage3D(target, 0, 0, 0, layer, 64, 64, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     });
+    for (let i = 0; i < src.stain.length; i++) rgba[4*i] = 255 * src.stain[i];
+    gl.texSubImage3D(target, 0, 0, 0, 3, 64, 64, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     gl.generateMipmap(target);
     gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const ext = gl.getExtension('EXT_texture_filter_anisotropic');
     if (ext) gl.texParameterf(target, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-    S.bytes += 3 * 4 * (64 * 64 * 4 - 1) / 3;
+    S.bytes += 4 * 4 * (64 * 64 * 4 - 1) / 3;
     S.cleanup.push(() => gl.deleteTexture(t));
-    return [...src.SKIRT_RGB.subarray(0, 3), src.SKIRT_H[0]];
+    const row = src.TINT_LUT[2];
+    return { skirt: [...src.SKIRT_RGB.subarray(0, 3), src.SKIRT_H[0]], tint: row.slice(0,3), fog: row.slice(3) };
   }
 
-  // Each face owns its indices. Join the triangles of each riser to find
-  // its true top edge, even on irregular flights and split tile seams.
+  // The mesher splits each face at every neighbouring vertex. Use connected
+  // components rather than an assumed four-corner order to find each lip.
   function nosing({ mat, idx, pos }) {
-    const group = new Uint32Array(mat.length), lip = new Uint8Array(mat.length);
-    function highest(i) {
+    const group = new Uint32Array(mat.length), lip = new Uint16Array(2*mat.length);
+    function face(i) {
       while (group[i] !== i) i = group[i] = group[group[i]];
       return i;
     }
     for (let i = 0; i < group.length; i++) group[i] = i;
-    for (let j = 0; j < idx.length; j += 3) if (mat[idx[j]] === 5) {
-      const a = highest(idx[j]), b = highest(idx[j+1]), c = highest(idx[j+2]);
-      const hi = pos[a*3+1] > pos[b*3+1] ? a : b;
-      group[a] = group[b] = group[c] = pos[c*3+1] > pos[hi*3+1] ? c : hi;
+    const profiled = i => mat[i] >= 3 && mat[i] <= 5;
+    for (let j = 0; j < idx.length; j += 3) if (profiled(idx[j])) {
+      group[face(idx[j+1])] = face(idx[j]);
+      group[face(idx[j+2])] = face(idx[j]);
     }
-    for (let i = 0; i < group.length; i++) if (mat[i] === 5) {
-      lip[i] = Math.min(255, Math.round((pos[highest(i)*3+1] - pos[i*3+1])*1000));
+    const bounds = new Map();
+    for (let i = 0; i < mat.length; i++) if (profiled(i)) {
+      const id = face(i);
+      if (!bounds.has(id)) bounds.set(id, [32,32,32,0,0,0]);
+      const b = bounds.get(id);
+      for (let a = 0; a < 3; a++) {
+        b[a] = Math.min(b[a],pos[3*i+a]); b[a+3] = Math.max(b[a+3],pos[3*i+a]);
+      }
+    }
+    for (let i = 0; i < mat.length; i++) if (profiled(i)) {
+      const b = bounds.get(face(i));
+      const a = mat[i] !== 4 ? 1 : b[3]-b[0] < b[5]-b[2] ? 0 : 2;
+      lip[i*2] = Math.round((b[a+3]-pos[3*i+a])*1000);
+      lip[i*2+1] = Math.round((pos[3*i+a]-b[a])*1000);
     }
     return lip;
   }
+
+  // Two RGBA8 array slices per floor level, plus the small table of
+  // fixture parameters. Never upload irradiance to a float texture.
+  function lighting(S, { levels, lamps }) {
+    const { gl } = S, target = gl.TEXTURE_2D_ARRAY;
+    const field = gl.createTexture(), list = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(target,field);
+    gl.texStorage3D(target,1,gl.RGBA8,66,66,levels.length*2);
+    for (let i = 0; i < levels.length; i++) {
+      const { map, ceil } = levels[i];
+      gl.texSubImage3D(target,0,0,0,2*i,66,66,1,gl.RGBA,gl.UNSIGNED_BYTE,map);
+      gl.texSubImage3D(target,0,0,0,2*i+1,66,66,1,gl.RGBA,gl.UNSIGNED_BYTE,ceil);
+    }
+    gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(target,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(target,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_2D,list);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,2,Math.max(1,lamps.length/8));
+    if (lamps.length) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,2,lamps.length/8,gl.RGBA,gl.FLOAT,lamps);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    const bytes = 66*66*8*levels.length + Math.max(32,lamps.byteLength);
+    S.bytes += bytes;
+    return {
+      bind() {
+        gl.activeTexture(gl.TEXTURE7); gl.bindTexture(target,field);
+        gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D,list);
+      },
+      patch({ levels, lamps }, { x,z,w,h }) {
+        gl.activeTexture(gl.TEXTURE7); gl.bindTexture(target,field);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH,66);
+        for (let i = 0; i < levels.length; i++) {
+          const offset = (z*66+x)*4;
+          gl.texSubImage3D(target,0,x,z,i*2,w,h,1,gl.RGBA,gl.UNSIGNED_BYTE,levels[i].map,offset);
+          gl.texSubImage3D(target,0,x,z,i*2+1,w,h,1,gl.RGBA,gl.UNSIGNED_BYTE,levels[i].ceil,offset);
+        }
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);
+        gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D,list);
+        if (lamps.length) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,2,lamps.length/8,gl.RGBA,gl.FLOAT,lamps);
+      },
+      free() { gl.deleteTexture(field); gl.deleteTexture(list); S.bytes -= bytes; },
+    };
+  }
+
+  // The ceiling finish selects the room's light recipe, not the floor
+  // override (stair, chute, water). Match the classic exposure with the
+  // extra energy retained by thin haze. The collar has its own ambient.
+  const look = z => root.Arch.BIOMES[z.ceiling] || root.Arch.BIOMES[0];
+  const exposure = z => z.circuit === -1 ? .02 : .86*(look(z).light.mood ?? root.Arch.ZONE.common.light.mood);
+  const glossOf = z => z.floor === root.WorldKinds.FLOOR.WATER ? -1 : look(z).gloss;
 
   function upload(S, { mesh, spans }) {
     const { pos, nrm, mat, zone, idx, origin } = mesh;
@@ -186,7 +366,8 @@
     buffer(nrm, 1, 4, gl.BYTE);
     buffer(mat, 2, 1, gl.UNSIGNED_BYTE);
     buffer(zone, 3, 1, gl.UNSIGNED_SHORT);
-    if (mat.includes(5)) buffer(nosing(mesh), 4, 1, gl.UNSIGNED_BYTE);
+    if (mat.includes(3) || mat.includes(5) || mat.includes(4)) buffer(nosing(mesh), 4, 2, gl.UNSIGNED_SHORT);
+    buffer(mesh.lamp, 5, 1, gl.UNSIGNED_SHORT);
     buffer(idx);
     gl.bindVertexArray(null);
     // Two RGBA texels per tile-local zone. Reduce the ceiling grid in whole
@@ -199,8 +380,9 @@
     }
     for (let i = 0; i < rows; i++) {
       root.WorldSpans.zone(spans, i, z);
-      data.set([z.datum - origin[1], z.tileX, z.tileZ, z.circuit === -1 ? .02 : 1,
-        phase(origin[0], z.offsetX, z.tileX, 4), phase(origin[2], z.offsetZ, z.tileZ, 5)], i * 8);
+      data.set([z.datum - origin[1], z.tileX, z.tileZ, exposure(z),
+        phase(origin[0], z.offsetX, z.tileX, 4), phase(origin[2], z.offsetZ, z.tileZ, 5),
+        glossOf(z), look(z).light.fill || 0], i * 8);
     }
     const zones = gl.createTexture();
     gl.activeTexture(gl.TEXTURE6);
@@ -246,27 +428,159 @@
     };
   }
 
+  // Long lanes need the 160 m far plane but most of the floor is behind
+  // a wall. Only an *empty stack*, solid through the entire height band,
+  // may hide another tile. Merge adjacent identical rows once at upload.
+  const blockers = new WeakMap();
+  function solids(t) {
+    if (blockers.has(t)) return blockers.get(t);
+    const boxes = [], side = t.x1-t.x0;
+    let last = new Map();
+    for (let row=0; row<t.z1-t.z0; row++) {
+      const next = new Map(), z = (t.z0+row)*.25;
+      for (let x=0; x<side;) {
+        if (t.columns[row*side+x]) { x++; continue; }
+        const left = x++;
+        while (x<side && !t.columns[row*side+x]) x++;
+        const id = left*side+x;
+        let box = last.get(id);
+        if (box) box[3] = z+.25;
+        else boxes.push(box = [(t.x0+left)*.25,z,(t.x0+x)*.25,z+.25]);
+        next.set(id,box);
+      }
+      last = next;
+    }
+    blockers.set(t,boxes);
+    return boxes;
+  }
+
+  // A conservative 1D depth buffer in horizontal ray slope. Occluders
+  // write only completely covered bins at their FARTHEST corner depth.
+  // Reject a tile only if even its NEAREST corner is behind every bin it
+  // touches. Pitch, stairs and openings can't cross into a different band
+  // between two points in the same band. Never cull the adjacent bands.
+  function occlusion(eye,yaw) {
+    const ca = Math.cos(yaw*Math.PI/180), sa = Math.sin(yaw*Math.PI/180);
+    const bins = new Float32Array(768).fill(Infinity);
+    function project(x,z,X,Z,write) {
+      x -= eye[0]; X -= eye[0]; z -= eye[2]; Z -= eye[2];
+      const a = x*sa+z*ca, b = X*sa+z*ca, c = X*sa+Z*ca, d = x*sa+Z*ca;
+      const near = Math.min(a,b,c,d);
+      if (near < .1) return false;
+      const p = (x*ca-z*sa)/a, q = (X*ca-z*sa)/b, r = (X*ca-Z*sa)/c, s = (x*ca-Z*sa)/d;
+      const lo = 384+128*Math.min(p,q,r,s), hi = 384+128*Math.max(p,q,r,s);
+      if (write) {
+        const far = Math.max(a,b,c,d)+.01;
+        for (let i=Math.max(0,Math.ceil(lo+.001)); i<Math.min(768,Math.floor(hi-.001)); i++) {
+          if (far < bins[i]) bins[i] = far;
+        }
+      } else {
+        if (lo <= 0 || hi >= 768) return false;
+        for (let i=Math.floor(lo); i<hi; i++) if (near <= bins[i]) return false;
+        return true;
+      }
+    }
+    return ({ mesh, spans }) => {
+      const [x,y,z] = mesh.origin;
+      if (!mesh.idx.length || eye[1] <= y || eye[1] >= y+28) return false;
+      if (project(x,z,x+32,z+32,false)) return true;
+      for (const box of solids(spans)) project(box[0],box[1],box[2],box[3],true);
+      return false;
+    };
+  }
+
+  // Same two short dips and isolated third one as app/09-roam.js.
+  // Never exceed its 14% maximum or animate under reduced motion.
+  function flicker(seconds) {
+    const ms = (seconds*1000)%6700;
+    const dip = (start,length) => Math.max(0,Math.min(1,(ms-start)/4,(start+length-ms)/6));
+    return .14*(dip(4154,38)+.6*dip(4232,26)+.75*dip(5923,30));
+  }
+
   function install(S) {
     const { gl } = S, tiles = root.WorldTiles;
-    const use = S.program(vertex, fragment), skirt = materials(S);
+    const use = S.program(vertex, fragment(S)), { skirt, tint, fog } = materials(S);
+    const mirror = S.target(10,true);
+    const reduced = root.matchMedia('(prefers-reduced-motion: reduce)');
+    const bench = new URLSearchParams(root.location.search).has('bench');
     const gpu = new Map(), fading = new Map();
-    const fog = [.31, .285, .195];
-    let drawn = 0, tris = 0, late = 0;
+    let drawn = 0, tris = 0, late = 0, lit = 0, pulse = 0, mirrors = 0;
+    function update({ key,dirty,light }) {
+      const item = gpu.get(key);
+      if (!item) return;
+      if (dirty && item.light) item.light.patch(light,dirty);
+      else {
+        item.light?.free();
+        item.light = null;
+        item.arrived = performance.now();
+      }
+    }
     function drop(key) {
+      gpu.get(key)?.light?.free();
       gpu.get(key)?.free();
       gpu.delete(key);
       fading.delete(key);
     }
-    S.unsubscribe = tiles.onRelease(drop);
+    const release = tiles.onRelease(drop), rebake = tiles.onLight(update);
+    S.unsubscribe = () => { release(); rebake(); };
     S.cleanup.push(() => { for (const key of gpu.keys()) drop(key); });
-    S.sceneStats = () => ({ uploaded: gpu.size, drawn, tris, lateFades: late });
+    S.sceneStats = () => ({ uploaded: gpu.size, drawn, tris, lit, mirrors, lateFades: late });
     S.keepCoarse = key => fading.has(key) || gpu.get(key)?.last === S.frames - 1;
 
-    S.drawScene = ({ eye, yaw = 0, pitch = 0, roll = 0, fov = 90, shift = 0, haze = 64, depth = false, clear }, w, h) => {
+    S.visible = ({ eye, yaw = 0, pitch = 0, roll = 0, fov = 90, shift = 0 }, w, h) => {
+      const sx = 1/Math.tan(fov*Math.PI/360);
+      return frustum(eye, view(yaw,pitch,roll), sx, sx*w/h/(1+2*Math.abs(shift)), Infinity);
+    };
+
+    // Figure samples use the same floor maps and pulse as the floor below.
+    S.lightAt = ([x,y,z]) => {
+      for (const { key, mesh: { origin: [ox,oy,oz] } } of tiles.values()) {
+        const a = x-ox, b = y-oy, c = z-oz;
+        if (a < 0 || a >= 32 || c < 0 || c >= 32 || b < 0 || b >= 28) continue;
+        const support = tiles.world().support(x,y,z,0);
+        if (!support) continue;
+        const zone = root.WorldSpans.zone(support.tile,support.zone);
+        const floor = root.WorldLights.level(support.tile,support.index)*3-oy;
+        const level = tiles.light(key)?.levels.find(l => floor >= l.y0 && floor < l.y1);
+        if (!level) continue;
+        const u = a*2+.5, v = c*2+.5, i = Math.floor(u), j = Math.floor(v), rgb = [0,0,0];
+        for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) {
+          const k = 4*((j+dz)*66+i+dx);
+          const w = (1-Math.abs(u-i-dx))*(1-Math.abs(v-j-dz))*(1-pulse*level.map[k+3]/255);
+          for (let n = 0; n < 3; n++) rgb[n] += level.map[k+n]*w*2/255;
+        }
+        const gain = exposure(zone), fill = look(zone).light.fill || 0;
+        return rgb.map(e => e*gain+fill/(1+4*e*gain));
+      }
+      return [.02,.02,.02];
+    };
+
+    S.drawScene = ({ eye, yaw = 0, pitch = 0, roll = 0, fov = 90, shift = 0, haze = S.haze,
+      depth = false, clear, time, sharp = false, gloss = 0 }, w, h) => {
       const R = view(yaw, pitch, roll);
       const sx = 1 / Math.tan(fov * Math.PI / 360), sy = sx * w / h;
-      const reach = haze === true ? 64 : Number(haze);
-      const far = reach || 256, near = .025;
+      const reach = S.range(haze), far = reach || 256, near = .025;
+      const hazeDensity = !reach ? 0 : haze === 'today' ? .055 : .018;
+      const under = !depth && tiles.world().support(...eye,0);
+      const mirrorY = under && !under.gradeX && !under.gradeZ ? under.floor : -Infinity;
+      const surface = under && root.WorldSpans.zone(under.tile,under.zone);
+      pulse = flicker(time ?? (bench || reduced.matches || sharp ? 0 : performance.now()/1000));
+      mirrors = 0;
+      const camera = { eye,yaw,R,sx,sy,near,far,shift,reach,hazeDensity,fog,tint,mirrorY,depth,clear,gloss,sharp };
+      if (Number.isFinite(mirrorY) && (gloss || glossOf(surface))) {
+        const reflected = R.slice();
+        for (let i = 3; i < 6; i++) reflected[i] *= -1;
+        const mw = Math.ceil(w/4), mh = Math.ceil(h/4);
+        mirror(mw,mh);
+        pass({ ...camera, eye:[eye[0], 2*mirrorY-eye[1], eye[2]], R:reflected },mw,mh,true);
+        S.sceneTarget(w,h);
+        mirrors++;
+      }
+      pass(camera,w,h,false);
+      if (!depth) S.drawFigures(camera,w,h);
+    };
+
+    function pass({ eye,yaw,R,sx,sy,near,far,shift,hazeDensity,mirrorY,depth,clear,gloss,sharp },w,h,mirrored) {
       // Principal-point shift is measured in image heights, positive down.
       // Keep both sides of the shifted view inside the culling planes.
       const distance = frustum(eye, R, sx, sy / (1 + 2*Math.abs(shift)), far);
@@ -291,15 +605,21 @@
       gl.uniform1f(u.shift, 2*shift);
       gl.uniform1i(u.finish, 5); gl.uniform1i(u.zones, 6);
       gl.uniform4fv(u.skirt, skirt);
-      gl.uniform3fv(u.fog, fog); gl.uniform1f(u.reach, reach);
+      gl.uniform3fv(u.fog, fog); gl.uniform3fv(u.tint,tint);
+      gl.uniform1f(u.hazeDensity,hazeDensity); gl.uniform1f(u.pulse,pulse);
+      gl.uniform1i(u.tone,8); gl.uniform1i(u.reflection, mirrored || !mirrors ? 8 : 10);
+      gl.uniform1i(u.mirrored,mirrored);
+      gl.uniform1f(u.mirrorY,mirrored || mirrors ? mirrorY-eye[1] : -1e6);
+      gl.uniform1f(u.gloss,gloss);
+      S.bindFigures(u,eye);
       gl.uniform1i(u.depth, depth);
       gl.uniform2f(u.screen, w, h);
-      gl.clearColor(...(clear || (depth ? [0,0,0] : fog)), 1);
+      gl.clearColor(...(clear || (depth ? [0,0,0] : fog.map(x => mirrored ? .25*x : (1-Math.exp(-1.9*x))**.92))), 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
-      gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW);
-      gl.activeTexture(gl.TEXTURE6);
-      drawn = tris = 0;
+      gl.enable(gl.CULL_FACE); gl.frontFace(mirrored ? gl.CCW : gl.CW);
+      drawn = tris = lit = 0;
+      const now = performance.now();
       function draw({ key, mesh }, fade = 0) {
         if (!mesh.idx.length) return;
         let record = gpu.get(key);
@@ -307,6 +627,18 @@
           record = upload(S, { mesh, spans: tiles.spansFor(key) });
           gpu.set(key, record);
         }
+        if (!record.light) {
+          const light = tiles.light(key);
+          if (light?.levels.length) record.light = lighting(S,light);
+        }
+        gl.uniform1i(u.preview,!record.light);
+        // A late light map replaces only previously visible provisional
+        // geometry, never the whole view or a lamp-kill patch.
+        gl.uniform1f(u.developed,record.arrived && !sharp ? Math.min(1,(now-record.arrived)/1000) : 1);
+        gl.uniform1i(u.fields,record.light ? 7 : 5);
+        gl.uniform1i(u.fixtures,record.light ? 9 : 6);
+        if (record.light) { record.light.bind(); lit++; }
+        gl.activeTexture(gl.TEXTURE6);
         record.last = S.frames;
         const o = mesh.origin;
         gl.uniform3f(u.tile, o[0]-base[0], o[1]-base[1], o[2]-base[2]);
@@ -316,9 +648,10 @@
         gl.drawElements(gl.TRIANGLES, mesh.idx.length, gl.UNSIGNED_INT, 0);
         drawn++; tris += mesh.counts.tris;
       }
-      const now = performance.now();
+      const hidden = occlusion(eye,yaw);
       for (const pair of Array.from(selected.values()).sort((a, b) => a.d - b.d)) {
         const full = pair[0], coarse = pair[1];
+        if (!mirrored && hidden(full || coarse)) continue;
         if (full && coarse && !depth && S.keepCoarse(coarse.key)) {
           if (!fading.has(coarse.key)) { fading.set(coarse.key, now); late++; }
           const t = Math.max(.0001, (now - fading.get(coarse.key)) / 1000);
@@ -330,7 +663,7 @@
       for (const key of fading.keys()) if (gpu.get(key)?.last !== S.frames) fading.delete(key);
       gl.bindVertexArray(null);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-    };
+    }
   }
   (root.Level0GLParts || (root.Level0GLParts = {}))['01-scene'] = install;
 })(window);

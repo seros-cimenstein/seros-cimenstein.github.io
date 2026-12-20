@@ -6,48 +6,76 @@
   const source = `#version 300 es
     precision highp float;
     precision highp int;
-    uniform sampler2D picture;
+    uniform highp sampler2D picture;
     uniform ivec2 size;
     uniform bool old;
-    uniform int left;
+    uniform int left, last;
     out vec4 pixel;
     vec3 readAt(ivec2 q) {
-      q.x = clamp(q.x, left, size.x - left - 1);
+      q.x = clamp(q.x, left, last);
       if (!old) q.y = size.y - 1 - q.y;
       return texture(picture, (vec2(q) + .5) / vec2(size)).rgb;
     }
-    float luma(vec3 c) { return floor(dot(round(c * 255.), vec3(77.,150.,29.)) / 256.); }
+    int luma(ivec3 c) { return (77*c.r+150*c.g+29*c.b) >> 8; }
   `;
-  // Same 4x4 highlight cells as feel/vhs.js. Accumulate positive luma first,
-  // then two seven-wide boxes horizontally and two three-wide vertically.
-  const collect = source + `
+  // Sum the four box passes in integers. The largest value is
+  // 16*55*7*7*3*3; R8 at each pass used to clip low-level glare.
+  const packed = `
+    vec3 packSum(int a) { return vec3(ivec3(a,a>>8,a>>16)&255)/255.; }
+    int unpackSum(highp sampler2D t, ivec2 at) {
+      ivec2 q = clamp(at,ivec2(0),textureSize(t,0)-1);
+      ivec3 c = ivec3(round(texelFetch(t,q,0).rgb*255.));
+      return c.r + 256*c.g + 65536*c.b;
+    }`;
+  const collect = source + packed + `
     void main() {
-      ivec2 start = ivec2(gl_FragCoord.xy) * 4 + ivec2(left, 0);
-      float glow = 0.;
+      ivec2 start = ivec2(gl_FragCoord.xy)*4 + ivec2(left,0);
+      int glow = 0, meter = 0;
       for (int y=0; y<4; y++) for (int x=0; x<4; x++) {
         ivec2 q = start + ivec2(x,y);
-        if (q.x < size.x - left && q.y < size.y) glow += max(0., luma(readAt(q)) - 200.);
+        if (q.x > last || q.y >= size.y) continue;
+        int value = luma(ivec3(round(255.*readAt(q))));
+        if (x+y == 0) meter = value;
+        glow += max(0, value - 200);
       }
-      pixel = vec4(glow / (16. * 55.));
+      pixel = vec4(packSum(glow),float(meter)/255.);
     }`;
   const blur = `#version 300 es
     precision highp float;
-    uniform sampler2D cells;
-    uniform vec2 axis;
+    precision highp int;
+    uniform highp sampler2D cells;
+    uniform ivec2 axis;
     uniform int radius;
+    out vec4 pixel;
+    ${packed}
+    void main() {
+      int sum = 0;
+      for (int i=-radius; i<=radius; i++) sum += unpackSum(cells,ivec2(gl_FragCoord.xy)+axis*i);
+      pixel = vec4(packSum(sum),1.);
+    }`;
+
+  // Mirror app/09-roam.js's automatic gain without a frame-sized readback.
+  // Sample a stratified subset of the meter cells, update one R8 texel.
+  const meter = `#version 300 es
+    precision highp float;
+    uniform highp sampler2D cells, previous;
     out vec4 pixel;
     void main() {
       float sum = 0.;
-      for (int i=-radius; i<=radius; i++)
-        sum += texture(cells, (gl_FragCoord.xy + axis * float(i)) / vec2(textureSize(cells, 0))).r;
-      pixel = vec4(sum / float(2*radius+1));
+      for (int i=0; i<384; i++) {
+        vec2 q = (vec2(i%24,i/24)+.5)/vec2(24.,16.);
+        sum += texture(cells,q).a;
+      }
+      float target = clamp(.32 / max(.05,sum/384.),.8,1.15);
+      float old = .75 + .5*texelFetch(previous,ivec2(0),0).r;
+      pixel = vec4((mix(old,target,.12)-.75)*2.);
     }`;
 
   // 4x6 camera display glyphs, one hexadecimal nibble per row. Drawn after
   // the grade. The app can keep its safe-area-aware DOM display instead.
-  const signal = source + `
-    uniform bool tape, osd;
-    uniform sampler2D bloom;
+  const signal = source + packed + `
+    uniform bool tape, osd, autoGain;
+    uniform highp sampler2D bloom, exposure;
     uniform highp usampler2D noiseTable;
     uniform uint seed, frame;
     uniform float gain, wear, jitter;
@@ -60,6 +88,22 @@
     }
     uint noiseAt(uint index) {
       return texelFetch(noiseTable, ivec2(index & 127u, (index >> 7) & 63u), 0).r;
+    }
+    // Fixed point at four fractional bits, including the order of
+    // rounding: interpolate down, round, then advance 1/4 cell in X.
+    int columnLight(ivec2 cell, float fy) {
+      float a = float(unpackSum(bloom,cell)), b = float(unpackSum(bloom,cell+ivec2(0,1)));
+      return int(mix(a,b,fy)*(3468./388080.)+.5);
+    }
+    ivec3 decode(int x, int y, int off, int scale) {
+      x = clamp(x,left,last);
+      ivec3 c = ivec3(round(readAt(ivec2(x-off,y))*255.));
+      int l = luma(c);
+      vec2 uv = (vec2(x-left,y)-1.5)*.25;
+      ivec2 cell = ivec2(floor(uv));
+      int a = columnLight(cell,fract(uv.y)), b = columnLight(cell+ivec2(1,0),fract(uv.y));
+      int glow = a + int(floor(float(b-a)*fract(uv.x)));
+      return ivec3(((l*scale)>>8)+glow,16*(c.b-l)-((225*glow)>>10),16*(c.r-l)+((102*glow)>>10));
     }
     bool glyph(ivec2 p, int h) {
       if (p.x < 0 || p.y < 0) return false;
@@ -84,36 +128,42 @@
       ivec2 p = ivec2(gl_FragCoord.xy);
       p.y = size.y - p.y - 1;
       if (!tape) { pixel = vec4(readAt(p), 1.); return; }
-      if (p.x < left || p.x >= size.x - left) { pixel = vec4(0.,0.,0.,1.); return; }
+      if (p.x < left || p.x > last) { pixel = vec4(0.,0.,0.,1.); return; }
       uint key = hash(hash(seed ^ (frame * 0x9e3779b1u)) ^ (uint(p.y) * 0x632be59bu));
       int off = int(floor(.5 + (float(key)/4294967296. - .5) * jitter)) + (p.y & 1) * comb;
       if (p.y >= head) off += 6 + int(key & 7u);
       float snow = 0.;
       if (p.y >= roll.x && p.y < roll.y) { off += 10 + int((key >> 3) & 31u); snow = .35; }
-      int x = p.x - left;
-      float glow = texture(bloom, (vec2(x,p.y) + .5) / (4. * vec2(textureSize(bloom,0)))).r * 255. * .85;
-      ivec2 at = p - ivec2(off,0);
-      float y = .25 * (luma(readAt(at - ivec2(1,0))) + 2. * luma(readAt(at)) + luma(readAt(at + ivec2(1,0))));
-      y = y * gain + glow;
-      // Delayed chroma box, with a fractional K/3 delay at the two ends.
-      vec2 chroma = vec2(0.);
-      int start = max(left, p.x - k/3) - k/2 - 1;
-      float fraction = p.x - k/3 > left ? float(k%3) / 3. : 0.;
+      int x = p.x-left;
+      float amp = autoGain ? .75+.5*texelFetch(exposure,ivec2(0),0).r : gain;
+      int scale = int(amp*4096.+.5);
+      int y = (decode(p.x-1,p.y,off,scale).x + 2*decode(p.x,p.y,off,scale).x +
+               decode(p.x+1,p.y,off,scale).x) >> 2;
+      // Interpolate the two delayed K-wide boxes in integer thirds.
+      int start = max(left,p.x-k/3)-k/2-1;
+      int fraction = p.x-k/3 > left ? k%3 : 0;
+      ivec2 sum = ivec2(0);
       for (int i=0; i<=k; i++) {
-        vec3 c = readAt(ivec2(max(left,start+i) - off, p.y));
-        float weight = i == 0 ? fraction : i == k ? 1. - fraction : 1.;
-        chroma += (c.br*255. - luma(c)) * weight;
+        int weight = i == 0 ? fraction : i == k ? 3-fraction : 3;
+        sum += weight * decode(start+i,p.y,off,scale).yz;
       }
-      float u = 2. * float(x) / float(max(1,size.x-2*left-1)) - 1.;
-      chroma = .86 * (chroma/float(k) + vec2(-.22,.10)*glow + vec2(-1.,1.)*floor(1.5*u*abs(u)+.5));
+      ivec2 chroma = (sum*int(32768./float(3*k)+.5)+16384) >> 15;
+      float u = 2.*float(x)/float(max(1,last-left))-1.;
+      float kept = 1.-snow;
+      int edge = int(floor(1.5*u*abs(u)+.5))*int(256.*.86*kept+.5);
       uint base = key >> 13;
       uint n = noiseAt(base + uint(p.x));
       uint group = noiseAt(base + uint(p.x - (x & 7)));
-      chroma += (vec2((group>>8)&1u, (group>>9)&1u)*2. - 1.) * (1. + 3.*wear);
-      float grain = (.35 + .9*wear) * (.5 + .5*gain) * (float(n & 15u) - 7.5);
-      y += grain * (358. - min(255.,floor(y))) / 256.;
-      vec3 rgb = vec3(chroma.y, -dot(chroma, vec2(29.,77.))/150., chroma.x) + y;
-      rgb = clamp(round(mix(rgb, vec3(float((n>>16)&255u)), snow))/255., 0., 1.);
+      ivec2 signs = ivec2((group>>8)&1u,(group>>9)&1u)*2-1;
+      chroma = ((chroma*int(4096.*.86*kept+.5)) >> 8) + ivec2(-edge,edge)
+        + signs*int(256.*(1.+3.*wear)*kept+.5);
+      float noiseY = (.35+.9*wear)*(.5+.5*amp);
+      int grain = (int(n&15u)*2-15)*int(128.*noiseY*kept+.5);
+      int headroom = 358-min(255,y>>4);
+      int Y = ((y*int(4096.*kept+.5))>>8) + ((grain*headroom)>>8)
+        + int((n>>16)&255u)*int(256.*snow+.5) + 128;
+      int green = -(((77*chroma.y+29*chroma.x)*437)>>16);
+      vec3 rgb = vec3(clamp((Y+ivec3(chroma.y,green,chroma.x))>>8,0,255))/255.;
       rgb = .018 + .962 * pow(rgb, vec3(1.18));
       rgb = vec3(1.02,1.,.95) * pow(rgb, vec3(.96,1.,1.10));
       if (osd) {
@@ -143,8 +193,12 @@
     const words = Uint32Array.from({ length: 8192 }, (_, i) => noise(i));
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, 128, 64, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, words);
     S.bytes += words.byteLength;
-    const glow = [S.target(3), S.target(4)];
-    let bytes = 0, frame = 0, start;
+    const glow = [S.target(3,false,true), S.target(4,false,true)];
+    const adjust = S.program(S.quad,meter), exposure = [S.target(11), S.target(12)];
+    let bytes = 0, frame = 0, start, current = 0;
+    exposure[0](1,1);
+    gl.clearColor(.5,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
     S.display = ({ vhs = true, tape = {} }, old, w, h) => {
       if (old) {
@@ -154,12 +208,14 @@
         S.bytes += old.width * old.height * 4 - bytes;
         bytes = old.width * old.height * 4;
       }
-      const x0 = vhs ? Math.max(0, Math.round((w - h * 4/3) / 2)) : 0;
-      const vis = w - 2*x0;
+      const x0 = vhs ? Math.max(0, Math.ceil(tape.x0 ?? Math.round((w-h*4/3)/2))) : 0;
+      const x1 = vhs ? Math.min(w, Math.ceil(tape.x1 ?? w-x0)) : w;
+      const vis = x1-x0;
       function sourceUniforms(u) {
         gl.uniform1i(u.picture, old ? 1 : 0);
         gl.uniform1i(u.old, !!old);
         gl.uniform1i(u.left, x0);
+        gl.uniform1i(u.last, x1-1);
         gl.uniform2i(u.size, w, h);
       }
       if (vhs) {
@@ -167,11 +223,17 @@
         glow[0](gw, gh);
         sourceUniforms(highlights());
         draw();
+        if (tape.auto && !tape.hold) {
+          exposure[1-current](1,1);
+          const m = adjust();
+          gl.uniform1i(m.cells,3); gl.uniform1i(m.previous,11+current);
+          draw();
+        }
         const u = smooth();
         for (let i = 0; i < 4; i++) {
           glow[1-(i&1)](gw, gh);
           gl.uniform1i(u.cells, 3 + (i&1));
-          gl.uniform2f(u.axis, i < 2 ? 1 : 0, i < 2 ? 0 : 1);
+          gl.uniform2i(u.axis, i < 2 ? 1 : 0, i < 2 ? 0 : 1);
           gl.uniform1i(u.radius, i < 2 ? 3 : 1);
           draw();
         }
@@ -183,6 +245,8 @@
       gl.uniform1i(u.tape, vhs);
       gl.uniform1i(u.noiseTable, 2);
       gl.uniform1i(u.bloom, 3);
+      gl.uniform1i(u.exposure,11+current);
+      gl.uniform1i(u.autoGain,!!tape.auto);
       if (vhs) {
         start ??= performance.now();
         const { still, seed = 0, gain = 1, wear = .08, yawRate = 0, kf = .5 } = tape;
@@ -202,6 +266,7 @@
         gl.uniform1i(u.k, Math.max(3, Math.round(vis/48)|1));
       }
       draw();
+      if (vhs && tape.auto && !tape.hold) current = 1-current;
     };
   }
   (root.Level0GLParts || (root.Level0GLParts = {}))['02-tape'] = install;

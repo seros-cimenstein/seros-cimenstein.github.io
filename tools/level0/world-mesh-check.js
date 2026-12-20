@@ -9,6 +9,7 @@ const { SNAP, TILE, BAND } = require('../../level0/world/01-base.js');
 const S = require('../../level0/world/03-spans.js');
 const Gen = require('../../level0/world/20-generate.js');
 const Mesh = require('../../level0/world/50-mesh.js');
+const Lights = require('../../level0/world/17-lights.js');
 const W = TILE * SNAP, H = BAND * SNAP;
 const sub = (a, b) => a.map((v, j) => v - b[j]);
 const dot = (a, b) => a.reduce((v, k, i) => v + k * b[i], 0);
@@ -101,21 +102,39 @@ function inspect(world, scene, lod, totals) {
     totals.tiles++; totals.tris += m.counts.tris;
     assert.deepEqual(m.origin, [tx * W, band * H, tz * W]);
     assert(m.pos instanceof Float32Array && m.nrm instanceof Int8Array && m.mat instanceof Uint8Array &&
-      m.zone instanceof Uint16Array && m.idx instanceof Uint32Array);
+      m.zone instanceof Uint16Array && m.lamp instanceof Uint16Array && m.idx instanceof Uint32Array);
+    const fixtures = Lights.tile(world, tile), layers = Lights.levels(tile);
+    const housing = new Float64Array(fixtures.length), lens = new Float64Array(fixtures.length);
+    assert.equal(m.lamp.length, m.mat.length);
     assert.equal(m.pos.length, m.counts.verts * 3); assert.equal(m.idx.length, m.counts.tris * 3);
     assert.equal(m.mat.length, m.zone.length); assert.equal(m.nrm.length, m.mat.length * 4);
     const points = [], keys = [];
     for (let i = 0; i < m.mat.length; i++) {
       const a = m.origin.map((v, j) => v + m.pos[i * 3 + j]);
       points.push(a); keys.push(a.map(v => Math.round(v * 1e5)).join(','));
-      assert(m.zone[i] < tile.zones.length / 13 && m.mat[i] <= 9 && m.nrm[4 * i + 3] === 0);
+      const level = m.nrm[4 * i + 3];
+      assert(m.zone[i] < tile.zones.length / 13 && m.mat[i] <= 11 && level >= 0 && level < layers.length);
+      assert.equal(m.lamp[i] > 0, m.mat[i] >= 10);
+      if (m.lamp[i]) {
+        const l = fixtures[m.lamp[i] - 1];
+        assert(l && Math.abs(a[1] - l.y / 1000) < .00001);
+        assert(Math.abs(a[0] - l.x / 1000) <= l.w / 2000 + .00001 && Math.abs(a[2] - l.z / 1000) <= l.h / 2000 + .00001);
+        assert(m.mat[i] === 11 || l.state !== 0);
+      }
       material.add(m.mat[i]);
     }
     for (let i = 0; i < m.idx.length; i += 3) {
       const u = m.idx[i], v = m.idx[i + 1], w = m.idx[i + 2];
       const a = points[u], b = points[v], c = points[w];
+      assert(m.lamp[u] === m.lamp[v] && m.lamp[u] === m.lamp[w]);
+      assert(m.nrm[u * 4 + 3] === m.nrm[v * 4 + 3] && m.nrm[u * 4 + 3] === m.nrm[w * 4 + 3]);
       edge(a, b, keys[u], keys[v], c); edge(b, c, keys[v], keys[w], a); edge(c, a, keys[w], keys[u], b);
       const normal = cross(sub(b, a), sub(c, a)), area = Math.hypot(...normal);
+      if (m.lamp[u]) {
+        const row = m.lamp[u] - 1;
+        housing[row] += area / 2;
+        if (m.mat[u] === 10) lens[row] += area / 2;
+      }
       const centre = a.map((p, j) => (p + b[j] + c[j]) / 3);
       if (area < 1e-10) error('degenerate', [a, b, c]);
       if (dot(normal, m.nrm.subarray(u * 4, u * 4 + 3)) < 125 * area) error('winding', [a, b, c]);
@@ -124,6 +143,13 @@ function inspect(world, scene, lod, totals) {
         if (!air(world, ...offset(0.00001))) error('hidden', [centre, m.mat[u], normal]);
         if (air(world, ...offset(-0.00001))) error('floating', [centre, m.mat[u], normal]);
       }
+    }
+    for (let i = 0; i < fixtures.length; i++) {
+      const l = fixtures[i], x = l.x / 1000 - m.origin[0], z = l.z / 1000 - m.origin[2];
+      const size = (u, half) => Math.max(0, Math.min(W, u + half) - Math.max(0, u - half));
+      const surface = inset => size(x, l.w / 2000 - inset) * size(z, l.h / 2000 - inset);
+      assert(Math.abs(housing[i] - surface(0)) < .00001, `housing area ${l.id}`);
+      assert(Math.abs(lens[i] - (l.state ? surface(.05) : 0)) < .00001, `lens area ${l.id}`);
     }
   }
   if (lod) assert(!material.has(4) && !material.has(5));
@@ -205,8 +231,8 @@ async function workerCheck() {
       } finally { worker.terminate(); }
     })()`);
     assert.deepEqual(page.errors, []);
-    assert.deepEqual(result, jobs.map(args => [args.join(','), digest(Mesh.build(world, ...args)), digest(world.tile(...args)), 16]));
-    console.log('ok Chromium worker: Node-identical meshes + packed spans, 16 buffers per tile, FIFO and queued cancel');
+    assert.deepEqual(result, jobs.map(args => [args.join(','), digest(Mesh.build(world, ...args)), digest(world.tile(...args)), 17]));
+    console.log('ok Chromium worker: Node-identical meshes + packed spans, 17 buffers per tile, FIFO and queued cancel');
     const store = await page.evaluate(`(async () => {
       const T = WorldTiles, dropped = [], received = [];
       const off = T.onRelease(k => dropped.push(k));

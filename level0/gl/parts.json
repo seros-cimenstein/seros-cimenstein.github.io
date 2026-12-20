@@ -1,4 +1,5 @@
 [
+  "04-figures.js",
   "01-scene.js",
   "02-tape.js",
   "03-stream.js",

@@ -1,0 +1,280 @@
+/* WorldBake.bake(world, tx, tz, band, rev[, killed, dirty]) -> light.
+   Worker message {op:'light', key, ms, light}; WorldTiles.onLight receives it.
+   light = { levels:[{ y0, y1, map, ceil }], lamps, ids }. Tile-local metres.
+   y0..y1 are the floor address interval, not ceiling bounds. mesh.nrm.w is
+   the zero-based layer index (round(normal.w * 127) after SNORM conversion).
+   Both textures are RGBA8, 66 x 66, x-fast, UV=(pos.xz * 2 + 1) / 66:
+     map.rgb * 2 = exposed floor irradiance including fill and contact;
+     map.a = unsteady fraction. ceil.r = halo, ceil.g = its unsteady fraction;
+     ceil.ba * 51 - 10 = floor and ceiling height in metres, 20 cm steps.
+   mesh.lamp is Uint16, one-based into light.lamps (0 for non-fixtures).
+   lamps is Float32 [centre x,y,z, grid width, depth, intensity, state,
+   unsteady] per fixture; state 0 dead / 1 on / 2 dim / 3 tinted. Material
+   10 is a live lens; 11 is dead glass or the 5 cm frame. Both replace the
+   ceiling exactly. A killed lens keeps its mesh, changes to state 0. Pass
+   ids[row] (absolute x,y,z in mm) to WorldTiles.killLamp. On a kill only
+   the affected texels travel; the store merges them before notifying GL. */
+'use strict';
+
+(function (root, factory) {
+  const node = typeof module === 'object' && module.exports;
+  const api = factory(node ? require('./17-lights.js') : root.WorldLights,
+    node ? require('./03-spans.js') : root.WorldSpans);
+  root.WorldBake = api;
+  if (node) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Lights, S) {
+  // Forty old quarter-metre Jacobi passes have the variance of ten at
+  // half-metre pitch. A full stencil apron (not a sampled neighbouring bake)
+  // makes both overlapping rows identical even with cold neighbours.
+  const N = 66, passes = 10, pad = passes + 2, reach = 8;
+  const byte = x => Math.min(255, Math.max(0, Math.round(x)));
+  function exposure(raw) {
+    const t = Math.min(1, 3.5 * raw);
+    const light = .011 + .032 * t * t * (3 - 2 * t) + raw, over = light - .79;
+    return over > 0 ? .79 + over / (1 + .9 * over) : light;
+  }
+  function falloff(d2, height) {
+    const h2 = height * height, q = d2 + h2 + 1.25, tail = Math.min(1, (64 - d2) / 28);
+    // Same finite diffuser and two cosines as the deep bake. Large halls
+    // use high-output ballasts, not a larger ceiling cell or a larger sun.
+    const ballast = 1 + .52 * Math.max(0, Math.min(height, 10) - 2.6);
+    return ballast * 1.08 * 2.6 * 2.6 * h2 / (q * q) * tail * tail * (3 - 2 * tail);
+  }
+
+  // A compact index into the actual quarter-metre stacks. Fast-path a flat
+  // first span, but clip rays against both ends of every sloping interval.
+  function field(world, band, x0, z0, width, depth, killed) {
+    const cells = new Array(width * depth), lamps = [];
+    const x1 = x0 + width, z1 = z0 + depth;
+    Lights.visit(world, x0, z0, x1, z1, band, (t, r, sources) => {
+      for (const l of sources) {
+        if (!l.intensity || killed?.has(l.id) || l.x < x0 * 250 || l.x >= x1 * 250 || l.z < z0 * 250 || l.z >= z1 * 250) continue;
+        lamps.push(l);
+      }
+      const stacks = [null];
+      const ax = Math.max(x0, r.x0, t.x0), az = Math.max(z0, r.z0, t.z0);
+      const bx = Math.min(x1, r.x1, t.x1), bz = Math.min(z1, r.z1, t.z1);
+      for (let z = az; z < bz; z++) {
+        let dest = (z - z0) * width + ax - x0, src = (z - t.z0) * (t.x1 - t.x0) + ax - t.x0;
+        for (let x = ax; x < bx; x++, src++, dest++) {
+          const k = t.columns[src];
+          if (!k) continue;
+          if (!stacks[k]) {
+            let row = null;
+            for (let i = t.offsets[k + 1] - 1; i >= t.offsets[k]; i--) {
+              const f = t.floor[i] * 6, c = t.ceiling[i] * 6, p = t.planes;
+              const slope = !!(p[f + 3] || p[f + 4] || p[c + 3] || p[c + 4]);
+              row = { f: S.floor(t, i, 0, 0), c: S.ceiling(t, i, 0, 0), t, i, slope,
+                key: Lights.level(t, i), dark: t.zones[t.zone[i] * 13 + 5] === -1, next: row };
+            }
+            stacks[k] = row;
+          }
+          cells[dest] = stacks[k];
+        }
+      }
+    });
+    // Canonical addition order, independent of tile and clipped patch size.
+    lamps.sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
+    // Run-length the occlusion grid in two dimensions. A ray then visits
+    // each constant stack once, instead of up to 46 identical columns.
+    // These are exact span runs, not a coarser shadow mask.
+    const blocks = new Array(cells.length);
+    for (let z = 0; z < depth; z++) {
+      const row = z * width;
+      for (let x = 0; x < width;) {
+        const k = row + x, s = cells[k];
+        if (!s) { x++; continue; }
+        let end = x + 1;
+        while (end < width && cells[row + end] === s) end++;
+        let block = z && blocks[k - width];
+        if (!block || block.s !== s || block.x0 !== x || block.x1 !== end) block = { s, x0: x, x1: end, z0: z, z1: z + 1 };
+        else block.z1++;
+        for (; x < end; x++) blocks[row + x] = block;
+      }
+    }
+    return { cells, blocks, width, x0, z0, lamps };
+  }
+  function through(s, x, z, y, dx, dz, dy, lo, hi) {
+    const low = y + dy * lo, high = y + dy * hi;
+    for (; s; s = s.next) {
+      if (s.dark) continue;
+      if (!s.slope) {
+        if (s.f <= Math.min(low, high) && s.c >= Math.max(low, high)) return true;
+      } else {
+        const { t, i } = s;
+        if (S.floor(t, i, x + lo * dx, z + lo * dz) <= low && S.ceiling(t, i, x + lo * dx, z + lo * dz) >= low &&
+            S.floor(t, i, x + hi * dx, z + hi * dz) <= high && S.ceiling(t, i, x + hi * dx, z + hi * dz) >= high) return true;
+      }
+    }
+    return false;
+  }
+  function visible(g, k, x, z, y, dx, dz, dy) {
+    // Clip against stack rectangles. Probe centres sit on quarter-metre
+    // lattice points. Bias only the *choice* of cell beyond a crossed edge;
+    // height tests use the exact interval and the true floor/ceiling planes.
+    const u = x * 4 - g.x0, v = z * 4 - g.z0, du = dx * 4, dv = dz * 4;
+    const ix = 1 / du, iz = 1 / dv;
+    if (dx < 0) k--;
+    if (dz < 0) k -= g.width;
+    let lo = 0;
+    for (;;) {
+      const block = g.blocks[k];
+      if (!block) return false;
+      const nx = ((du >= 0 ? block.x1 : block.x0) - u) * ix;
+      const nz = ((dv >= 0 ? block.z1 : block.z0) - v) * iz;
+      const hi = Math.min(1, nx, nz), s = block.s;
+      if (s.slope || s.dark || s.f > y + dy * lo || s.c < y + dy * hi || dy < 0) {
+        if (!through(s, x, z, y, dx, dz, dy, lo, hi)) return false;
+      }
+      if (hi >= 1 - 1e-10) return true;
+      const next = hi + 1e-8;
+      k = Math.floor(v + dv * next) * g.width + Math.floor(u + du * next);
+      lo = hi;
+    }
+  }
+
+  function probes(g, band, width, depth) {
+    const head = new Int32Array(width * depth), samples = [null];
+    const cells = g.cells, step = g.width;
+    for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
+      const u = 32 + i * 2, v = 32 + j * 2, k = v * step + u;
+      const x = (u + g.x0) / 4, z = (v + g.z0) / 4, p = j * width + i;
+      for (let s = cells[k]; s; s = s.next) {
+        const floor = s.slope ? S.floor(s.t, s.i, x, z) : s.f;
+        const roof = s.slope ? S.ceiling(s.t, s.i, x, z) : s.c;
+        if (floor >= (band + 1) * 28 + 4 || roof <= band * 28 - 4 || !Number.isFinite(floor)) continue;
+        const sample = { k, x, z, floor, roof, key: s.key, dark: s.dark, next: head[p], p,
+          west: 0, east: 0, north: 0, south: 0, divisor: 0, halo: 0, pulse: 0 };
+        head[p] = samples.push(sample) - 1;
+      }
+    }
+    // Neighbours must share actual air, including the intervening quarter
+    // column. Allow a step, not a slab, to carry diffuse light.
+    function neighbour(a, p, d) {
+      for (let n = head[p]; n; n = samples[n].next) {
+        const b = samples[n];
+        if (b.dark || Math.abs(a.floor - b.floor) > .64) continue;
+        const y = Math.max(a.floor, b.floor) + .12;
+        if (y >= Math.min(a.roof, b.roof)) continue;
+        const s = cells[a.k + d];
+        if (s && !s.dark && !s.slope && s.f < y && s.c > y ||
+            through(s, (a.x + b.x) / 2, (a.z + b.z) / 2, y, 0, 0, 0, 0, 1)) return n;
+      }
+      return 0;
+    }
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i];
+      if (a.dark) continue;
+      if (a.p % width < width - 1) {
+        const east = neighbour(a, a.p + 1, 1);
+        if (east) { a.east = east; samples[east].west = i; }
+      }
+      if (a.p < head.length - width) {
+        const south = neighbour(a, a.p + width, step);
+        if (south) { a.south = south; samples[south].north = i; }
+      }
+    }
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i];
+      a.divisor = 1 / (2 + !!a.west + !!a.east + !!a.north + !!a.south);
+    }
+    return { samples, head };
+  }
+  function irradiance(g, width, depth, samples, head) {
+    // Scratch only. Diffuse a white base, the fraction from tinted circuits,
+    // and the unsteady contribution. Only quantised RGBA leaves the bake.
+    const direct = new Float32Array(samples.length * 3);
+    for (const lamp of g.lamps) {
+      const x = lamp.x / 1000, z = lamp.z / 1000, y = lamp.y / 1000;
+      const cx = (lamp.x - g.x0 * 250) / 500 - 16, cz = (lamp.z - g.z0 * 250) / 500 - 16;
+      const i0 = Math.max(0, Math.ceil(cx - 16)), i1 = Math.min(width, Math.ceil(cx + 16));
+      const j0 = Math.max(0, Math.ceil(cz - 16)), j1 = Math.min(depth, Math.ceil(cz + 16));
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+        for (let n = head[j * width + i]; n; n = samples[n].next) {
+          const a = samples[n], height = y - a.floor;
+          if (a.dark || height <= .035 || height > 20) continue;
+          const dx = x - a.x, dz = z - a.z, d2 = dx * dx + dz * dz;
+          if (d2 >= reach * reach) continue;
+          if (d2 < 6.25 && Math.abs(a.roof - y) < .15 && visible(g, a.k, a.x, a.z, a.roof - .02, dx, dz, y - a.roof)) {
+            const halo = lamp.intensity * Math.min(1, (6.25 - d2) / 2.25) / (1 + d2 * 2);
+            a.halo += halo; a.pulse += halo * lamp.unsteady;
+          }
+          if (!visible(g, a.k, a.x, a.z, a.floor + .015, dx, dz, height - .035)) continue;
+          const e = lamp.intensity * falloff(d2, height);
+          direct[n * 3] += e;
+          if (lamp.state === 3) direct[n * 3 + 1] += e;
+          if (lamp.unsteady) direct[n * 3 + 2] += e;
+        }
+      }
+    }
+    let a = direct, b = new Float32Array(a.length), spare = new Float32Array(a.length);
+    for (let pass = 0; pass < passes; pass++) {
+      for (let i = 1; i < samples.length; i++) {
+        const s = samples[i], w = 3 * s.west, e = 3 * s.east, n = 3 * s.north, h = 3 * s.south;
+        for (let c = 0; c < 3; c++) {
+          const k = 3 * i + c;
+          b[k] = (2 * a[k] + a[w + c] + a[e + c] + a[n + c] + a[h + c]) * s.divisor;
+        }
+      }
+      const tmp = a === direct ? spare : a;
+      a = b; b = tmp;
+    }
+    for (let i = 3; i < a.length; i++) a[i] = .23 * direct[i] + .61 * a[i];
+    return a;
+  }
+
+  function pack(keys, band, rect, samples, head, energy, width) {
+    const size = rect.w * rect.h * 4;
+    return keys.map(key => {
+      const map = new Uint8Array(size), ceil = new Uint8Array(size), base = band * 28;
+      const y0 = key * 3 - 1.5 - base, y1 = y0 + 3;
+      for (let j = 0, k = 0; j < rect.h; j++) for (let i = 0; i < rect.w; i++, k += 4) {
+        const p = (j + pad) * width + i + pad;
+        let id = 0, dist = Infinity;
+        // A wall samples just inside its air span. Extend by one texel for
+        // linear filtering, preferring the correct side of a level change.
+        function nearest(q, bias) {
+          for (let n = head[q]; n; n = samples[n].next) {
+            const d = Math.abs(samples[n].key - key) + bias;
+            if (d < dist) { dist = d; id = n; }
+          }
+        }
+        nearest(p, 0);
+        if (dist > 0) {
+          nearest(p - 1, .5); nearest(p + 1, .5); nearest(p - width, .5); nearest(p + width, .5);
+        }
+        if (!id) continue;
+        const s = samples[id], e = energy[id * 3], tint = energy[id * 3 + 1];
+        const contact = s.west && s.east && s.north && s.south ? 1 : .82 + .18 * .25 / .53;
+        const scale = 127.5 * contact;
+        map[k] = byte(scale * exposure(e - .10 * tint));
+        map[k + 1] = byte(scale * exposure(e + .01 * tint));
+        map[k + 2] = byte(scale * exposure(e + .12 * tint));
+        map[k + 3] = e ? byte(255 * energy[id * 3 + 2] / e) : 0;
+        ceil[k] = byte(255 * s.halo); ceil[k + 1] = s.halo ? byte(255 * s.pulse / s.halo) : 0;
+        ceil[k + 2] = byte((s.floor - base + 10) * 5); ceil[k + 3] = byte((s.roof - base + 10) * 5);
+      }
+      return { y0, y1, map, ceil };
+    });
+  }
+
+  function bake(world, tx, tz, band = 0, rev = 0, killed, dirty) {
+    const t = world.tile(tx, tz, band, rev), keys = Lights.levels(t), fixtures = Lights.tile(world, t);
+    const lamps = new Float32Array(fixtures.length * 8), ids = [];
+    for (const l of fixtures) {
+      const off = killed?.has(l.id);
+      lamps.set([(l.x - tx * 32000) / 1000, (l.y - band * 28000) / 1000, (l.z - tz * 32000) / 1000,
+        l.w / 1000, l.h / 1000, off ? 0 : l.intensity, off ? 0 : l.state, off ? 0 : l.unsteady], ids.length * 8);
+      ids.push(l.id);
+    }
+    if (!keys.length) return { levels: [], lamps, ids };
+    const rect = dirty || { x: 0, z: 0, w: N, h: N };
+    const width = rect.w + pad * 2, depth = rect.h + pad * 2;
+    const x0 = t.x0 - 1 + (rect.x - pad) * 2 - 32, z0 = t.z0 - 1 + (rect.z - pad) * 2 - 32;
+    const g = field(world, band, x0, z0, width * 2 + 64, depth * 2 + 64, killed);
+    const { samples, head } = probes(g, band, width, depth);
+    const energy = irradiance(g, width, depth, samples, head);
+    return { levels: pack(keys, band, rect, samples, head, energy, width), lamps, ids };
+  }
+  return { bake };
+});

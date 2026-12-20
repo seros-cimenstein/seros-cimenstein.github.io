@@ -19,11 +19,13 @@
 <nav>
   <select id="pose" aria-label="Camera"></select>
   <button id="tape">V · Tape on</button>
+  <button id="haze">H · Thin haze</button>
   <span>WASD fly · Drag to look · Q/E down/up · Shift fast</span>
   <output id="status">Loading…</output>
 </nav>
 <script src="../../shared/arch.js"></script>
 <script src="../render/08-textures.js"></script>
+<script src="../render/09-tone.js"></script>
 <script>
 'use strict';
 // Fixed cameras in generated seed 42, not isolated structure demos. Stair
@@ -34,6 +36,10 @@ const poses = {
   shaft: { name: 'Shaft', eye: [45,1.52,-174.9], yaw: 32, pitch: -35 },
   dense: { name: 'Dense quarter', eye: [-128.875,1.56,14.125], yaw: 286, pitch: -2 },
   sparse: { name: 'Sparse wing', eye: [81.125,1.55,-69.875], yaw: 225, pitch: -2 },
+  normal: { name: 'Normal room', eye: [-65.855,1.55,74.146], yaw: 28, pitch: 0 },
+  lane: { name: 'Long lane', eye: [-114,1.55,-147.5], yaw: 0, pitch: 0 },
+  gallery: { name: 'Two-storey opening', eye: [-82.5,1.55,65.5], yaw: 50, pitch: 10 },
+  blackout: { name: 'Blackout wing', eye: [55.613,1.55,-130.616], yaw: 24, pitch: 0 },
 };
 const params = new URLSearchParams(location.search), test = params.has('test');
 const seed = Number(params.get('seed') ?? 42);
@@ -41,6 +47,11 @@ const canvas = document.querySelector('#view'), menu = document.querySelector('#
 const statusLine = document.querySelector('output'), button = document.querySelector('#tape');
 document.body.classList.toggle('test', test);
 let camera, vhs = true, error;
+let haze = params.get('haze') === 'today' ? 'today' : 'thin';
+const mist = document.getElementById('haze');
+function label() { mist.textContent = haze === 'thin' ? 'H · Thin haze' : 'H · Today’s haze'; }
+mist.onclick = () => { haze = haze === 'thin' ? 'today' : 'thin'; label(); };
+label();
 function fail(e) { error = e; statusLine.textContent = e.message; }
 function choose(id) {
   Level0GL.clearStream();
@@ -52,6 +63,7 @@ function fly() {
   const down = new Set();
   addEventListener('keydown', e => {
     if (e.code === 'KeyV' && !e.repeat) toggle();
+    if (e.code === 'KeyH' && !e.repeat) mist.click();
     down.add(e.code);
   });
   addEventListener('keyup', e => down.delete(e.code));
@@ -77,9 +89,9 @@ function fly() {
     eye[1] += Math.sin(b)*forward + axis('E','Q')*step;
     eye[2] += Math.cos(a)*Math.cos(b)*forward - Math.sin(a)*side;
     if (Level0GL.lost()) { statusLine.textContent = 'Graphics context lost'; return; }
-    if (!Level0GL.stream(eye)) { statusLine.textContent = 'Loading nearby tiles…'; return; }
+    if (!Level0GL.stream(eye,haze,camera)) { statusLine.textContent = 'Loading nearby tiles…'; return; }
     Level0GL.resize(canvas.clientWidth, canvas.clientHeight, matchMedia('(pointer:coarse)').matches);
-    Level0GL.frame({ ...camera, vhs, tape: { seed } });
+    Level0GL.frame({ ...camera, haze, vhs, tape: { seed } });
     if (now-shown > 350) {
       shown = now;
       const { drawn, gpuBytes } = Level0GL.stats();

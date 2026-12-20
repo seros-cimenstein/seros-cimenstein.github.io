@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* node tools/level0/roam-world2.js
+/* node tools/level0/roam-world2.js [--out DIR]
    A real round trip through the page: no teleports, simulated clock or
    private physics loop. Look with the bench hook, walk with W and Shift. */
 'use strict';
@@ -7,7 +7,9 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { homedir } = require('node:os');
 const { launch } = require('./headless.js');
-const dir = path.join(homedir(), '.cache/level0/phase2/roam');
+const { parseArgs } = require('node:util');
+const { values } = parseArgs({ options: { out: { type: 'string' } } });
+const dir = path.resolve(values.out || path.join(homedir(), '.cache/level0/phase2/roam'));
 
 async function start() {
   const raf = () => new Promise(requestAnimationFrame);

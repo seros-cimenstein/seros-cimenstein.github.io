@@ -14,10 +14,11 @@
     node ? require('./13-section.js') : root.WorldSection,
     node ? require('./14-routes.js') : root.WorldRoutes,
     node ? require('./16-passages.js') : root.WorldPassages,
-    node ? require('./70-seam.js') : root.Level0Seam);
+    node ? require('./70-seam.js') : root.Level0Seam,
+    node ? require('./17-lights.js') : root.WorldLights);
   root.WorldGen = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Regions, World, D, Levels, Layout, Section, Routes, Passages, Seam) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Regions, World, D, Levels, Layout, Section, Routes, Passages, Seam, Lights) {
   const plans = new WeakMap();
 
   // Bind the route graph to actual reservations. Each approach is a short
@@ -109,6 +110,7 @@
       Passages.approaches(p);
       if (!D.connected(p) || !sequence(p)) continue;
       if (p.home) p.upper.push(b => Seam.carve(b, p.home));
+      p.info.lighting = Lights.plan(p);
       return cache[index] = { info: p.info, build: p.build };
     }
     throw new Error(`no connected district for seed ${seed}, region ${r.rx},${r.rz}, cell ${index}`);
@@ -183,7 +185,13 @@
   }
 
   function create(seed, options = {}) {
-    return World.create(seed, { ...options, planRegion, planDistrict: (seed, r, index, band) => plan(seed, r, index).build(band) });
+    // Only a shaft replays its layout by band. Reuse each other uncut
+    // volume (and its grid of fitted lamps) across the height-band seam.
+    const world = World.create(seed, { ...options, planRegion,
+      districtBand: (r, index, band) => r.shafts.some(s => s.district === index) ? band : 0,
+      planDistrict: (seed, r, index, band) => plan(seed, r, index).build(band) });
+    world.lighting = (r, index) => plan(seed, r, index).info.lighting;
+    return world;
   }
 
   function describe(world, rx = 0, rz = 0) {

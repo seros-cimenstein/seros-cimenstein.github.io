@@ -7,7 +7,7 @@ const scripts = fetch('parts.json').then(async response => {
   importScripts('../../shared/arch.js', ...await response.json());
 });
 let world, scheduled = false, generation = 0;
-const queue = new Map(), regions = new Map();
+const queue = new Map(), regions = new Map(), killed = new Set();
 
 function report(key, error) {
   postMessage({ op: 'error', key, message: error.message || String(error) });
@@ -33,10 +33,21 @@ function build() {
     schedule();
     return;
   }
-  const { key, tx, tz, band, rev, lod } = queue.values().next().value;
-  queue.delete(key);
+  const [job, { op, key, tx, tz, band, rev, lod, dirty }] = queue.entries().next().value;
+  queue.delete(job);
   try {
     const start = performance.now();
+    if (op === 'light') {
+      const light = WorldBake.bake(world, tx, tz, band, rev, killed, dirty);
+      const buffers = [light.lamps.buffer];
+      for (const l of light.levels) buffers.push(l.map.buffer, l.ceil.buffer);
+      const reply = { op, key, ms: performance.now() - start, light };
+      if (dirty) reply.dirty = dirty;
+      postMessage(reply, buffers);
+      if (buffers.some(b => b.byteLength)) throw Error('Worker retained a transferred light buffer');
+      schedule();
+      return;
+    }
     const mesh = WorldMesh.build(world, tx, tz, band, rev, lod);
     const spans = world.tile(tx, tz, band, rev);
     // The page now owns all these buffers. Never reuse a detached span table.
@@ -53,7 +64,7 @@ onmessage = async ({ data }) => {
   try {
     if (op === 'init') {
       const current = ++generation;
-      world = null; queue.clear(); regions.clear();
+      world = null; queue.clear(); regions.clear(); killed.clear();
       await scripts;
       if (current !== generation) return;
       world = WorldGen.create(data.seed, { revision: data.revision, maxTiles: 24, maxRegions: 4 });
@@ -62,8 +73,27 @@ onmessage = async ({ data }) => {
       const { rx, rz } = data;
       if (!Number.isSafeInteger(rx) || !Number.isSafeInteger(rz)) throw Error('Expected integer region coordinates');
       regions.set(`${rx},${rz}`, data);
-    } else if (op === 'cancel') queue.delete(key);
-    else if (op === 'tile') {
+    } else if (op === 'cancel') {
+      queue.delete(key); queue.delete('light:' + key);
+    } else if (op === 'kill') {
+      killed.add(data.id);
+    } else if (op === 'light') {
+      const args = key.split(',').map(Number), [tx, tz, band, rev, lod] = args;
+      if (!generation || args.length !== 5 || !args.every(Number.isSafeInteger) || ![0, 1].includes(lod) || key !== args.join(',')) {
+        throw Error('Expected init then light key tx,tz,band,rev,lod');
+      }
+      const id = 'light:' + key, pending = queue.get(id);
+      let dirty = data.dirty;
+      if (pending) {
+        const old = pending.dirty;
+        if (!old || !dirty) dirty = undefined;
+        else {
+          const x = Math.min(dirty.x, old.x), z = Math.min(dirty.z, old.z);
+          dirty = { x, z, w: Math.max(old.x + old.w, dirty.x + dirty.w) - x, h: Math.max(old.z + old.h, dirty.z + dirty.h) - z };
+        }
+      }
+      queue.set(id, { op, key, tx, tz, band, rev, dirty });
+    } else if (op === 'tile') {
       const args = [data.tx, data.tz, data.band, data.rev, data.lod];
       if (!generation || !args.every(Number.isSafeInteger) || ![0, 1].includes(data.lod) || key !== args.join(',')) {
         throw Error('Expected init then tile key tx,tz,band,rev,lod');
