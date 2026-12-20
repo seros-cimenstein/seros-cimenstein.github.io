@@ -28,7 +28,7 @@
       items.set(key, value);
       return value;
     }
-    return { get, clear: () => items.clear() };
+    return { get, delete: key => items.delete(key), clear: () => items.clear() };
   }
 
   // planDistrict(seed, region, index, band) must be pure and return a packed
@@ -52,8 +52,12 @@
       });
       return last;
     }
+    function releaseTile(tx, tz, band, rev = revision) {
+      last = undefined;
+      return tiles.delete(`${tx},${tz},${band},${rev}`);
+    }
     function clear() { last = undefined; tiles.clear(); districts.clear(); regions.clear(); }
-    return { seed, region, district, tile, clear, ...queries(tile) };
+    return { seed, region, district, tile, releaseTile, clear, ...queries(tile) };
   }
 
   // Allocation-free with caller-supplied outputs. The convenient spans array

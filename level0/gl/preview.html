@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 0 · Flight preview</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #14140f; color: #e7e6ce; font: 13px/1.5 monospace }
+  #view { display: block; width: 100vw; height: 100dvh; touch-action: none; cursor: grab }
+  #view:active { cursor: grabbing }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: .5em 1.5em;
+    align-items: center; padding: .7em 1em; background: #14140fea }
+  select,button { font: inherit; background: #292922; color: inherit; border: 1px solid #64634d; padding: .35em .65em }
+  output { margin-left: auto; color: #dfcb76 }
+  .test #view { width: auto; height: auto } .test nav { display: none }
+</style>
+<canvas id="view" width="960" height="540"></canvas>
+<nav>
+  <select id="pose" aria-label="Camera"></select>
+  <button id="tape">V · Tape on</button>
+  <span>WASD fly · Drag to look · Q/E down/up · Shift fast</span>
+  <output id="status">Loading…</output>
+</nav>
+<script src="../../shared/arch.js"></script>
+<script src="../render/08-textures.js"></script>
+<script>
+'use strict';
+// Fixed cameras in generated seed 42, not isolated structure demos. Stair
+// hall: region 0,1. Plaza, shaft, dense and sparse: region 0,0 cells 1,2,8,6.
+const poses = {
+  stair: { name: 'Stair hall', eye: [-191.375,1.59,294.75], yaw: 126, pitch: 9 },
+  plaza: { name: 'Low plaza', eye: [-61.75,1.52,-208], yaw: 15, pitch: -1 },
+  shaft: { name: 'Shaft', eye: [45,1.52,-174.9], yaw: 32, pitch: -35 },
+  dense: { name: 'Dense quarter', eye: [-128.875,1.56,14.125], yaw: 286, pitch: -2 },
+  sparse: { name: 'Sparse wing', eye: [81.125,1.55,-69.875], yaw: 225, pitch: -2 },
+};
+const params = new URLSearchParams(location.search), test = params.has('test');
+const seed = Number(params.get('seed') ?? 42);
+const canvas = document.querySelector('#view'), menu = document.querySelector('#pose');
+const statusLine = document.querySelector('output'), button = document.querySelector('#tape');
+document.body.classList.toggle('test', test);
+let camera, vhs = true, error;
+function fail(e) { error = e; statusLine.textContent = e.message; }
+function choose(id) {
+  Level0GL.clearStream();
+  camera = structuredClone(poses[id]);
+  menu.value = id;
+}
+function toggle() { vhs = !vhs; button.textContent = vhs ? 'V · Tape on' : 'V · Tape off'; }
+function fly() {
+  const down = new Set();
+  addEventListener('keydown', e => {
+    if (e.code === 'KeyV' && !e.repeat) toggle();
+    down.add(e.code);
+  });
+  addEventListener('keyup', e => down.delete(e.code));
+  addEventListener('blur', () => down.clear());
+  canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId);
+  canvas.onpointermove = e => {
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    camera.yaw += .19 * e.movementX;
+    camera.pitch = Math.min(89, Math.max(-89, camera.pitch - .19 * e.movementY));
+  };
+  button.onclick = toggle; menu.onchange = () => choose(menu.value);
+  let last = 0, shown = 0;
+  const axis = (a,b) => down.has('Key'+a) - down.has('Key'+b);
+  function tick(now) {
+    if (error) return;
+    requestAnimationFrame(tick);
+    const step = Math.min(.06, (now-last)/1000) * (down.has('ShiftLeft') ? 3.2 : 1.6);
+    last = now;
+    const { eye, yaw, pitch } = camera;
+    const a = yaw*Math.PI/180, b = pitch*Math.PI/180;
+    const forward = axis('W','S')*step, side = axis('D','A')*step;
+    eye[0] += Math.sin(a)*Math.cos(b)*forward + Math.cos(a)*side;
+    eye[1] += Math.sin(b)*forward + axis('E','Q')*step;
+    eye[2] += Math.cos(a)*Math.cos(b)*forward - Math.sin(a)*side;
+    if (Level0GL.lost()) { statusLine.textContent = 'Graphics context lost'; return; }
+    if (!Level0GL.stream(eye)) { statusLine.textContent = 'Loading nearby tiles…'; return; }
+    Level0GL.resize(canvas.clientWidth, canvas.clientHeight, matchMedia('(pointer:coarse)').matches);
+    Level0GL.frame({ ...camera, vhs, tape: { seed } });
+    if (now-shown > 350) {
+      shown = now;
+      const { drawn, gpuBytes } = Level0GL.stats();
+      statusLine.textContent = `Seed ${seed} · ${drawn} tiles · ${(gpuBytes/1048576).toFixed(1)} MiB · ${Level0GL.gpuMs().toFixed(1)} ms`;
+    }
+  }
+  requestAnimationFrame(tick);
+}
+async function loadScript(src) {
+  return new Promise((resolve,reject) => {
+    const script = document.createElement('script');
+    script.src = src; script.onload = resolve; script.onerror = () => reject(Error('Cannot load '+src));
+    document.head.append(script);
+  });
+}
+async function parts(dir) {
+  const files = await (await fetch(dir+'parts.json')).json();
+  for (const file of files) await loadScript(dir+file);
+}
+window.ready = (async () => {
+  await parts('../world/');
+  await loadScript('../world/61-tiles.js');
+  await parts('./');
+  if (!Level0GL.attach(canvas)) throw Error('WebGL2 unavailable');
+  WorldTiles.onError(fail);
+  WorldTiles.init(seed);
+  for (const [id,p] of Object.entries(poses)) menu.add(new Option(p.name, id));
+  choose(Object.hasOwn(poses, params.get('pose')) ? params.get('pose') : 'stair');
+  if (!test) fly();
+})();
+window.ready.catch(fail);
+</script>
+</html>

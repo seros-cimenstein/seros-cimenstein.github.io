@@ -27,6 +27,16 @@ function engineList(root = ROOT) {
   ];
 }
 
+function world2List(root = ROOT) {
+  return [
+    ...parts(root, 'level0/world'),
+    'level0/world/61-tiles.js',
+    ...parts(root, 'level0/gl'),
+    'level0/feel/body-world-spans.js',
+    'level0/feel/body-router.js',
+  ];
+}
+
 function rendererFiles(root = ROOT) {
   return parts(root, 'level0/render').map((file) => path.resolve(root, file));
 }
@@ -47,22 +57,23 @@ function requireArch(root = ROOT) {
   return require(path.resolve(root, 'shared/arch.js'));
 }
 
-module.exports = { ROOT, engineList, rendererFiles, loadRenderer, requireQuantum, requireArch };
+module.exports = { ROOT, engineList, world2List, rendererFiles, loadRenderer, requireQuantum, requireArch };
 
 if (require.main === module) {
   try {
-    const expected = engineList();
-    if (process.argv[2] === '--print') {
-      console.log(JSON.stringify(expected, null, 2));
+    if (process.argv[2] === '--print' && (!process.argv[3] || process.argv[3] === 'world2')) {
+      console.log(JSON.stringify(process.argv[3] ? world2List() : engineList(), null, 2));
     } else if (process.argv[2] === '--check') {
       const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-      const match = html.match(/(\[[^\[\]]*\])\s*\.forEach\(function\s*\(f\)/);
-      if (!match) throw new Error('index.html has no inline engine array');
-      const actual = JSON.parse(match[1].replaceAll("'", '"').replace(/,\s*\]$/, ']'));
-      if (actual.length === expected.length && expected.every((file, i) => file === actual[i])) {
-        console.log(`ENGINE ok: ${expected.length} files`);
-      } else {
-        console.error('ENGINE mismatch: - index.html, + engineList()');
+      function check(list, pattern) {
+        const expected = list(), match = html.match(pattern);
+        if (!match) throw new Error(`index.html has no inline array for ${list.name}()`);
+        const actual = JSON.parse(match[1].replaceAll("'", '"').replace(/,\s*\]$/, ']'));
+        if (actual.length === expected.length && expected.every((file, i) => file === actual[i])) {
+          console.log(`ENGINE ok: ${expected.length} files (${list.name})`);
+          return;
+        }
+        console.error(`ENGINE mismatch: - index.html, + ${list.name}()`);
         for (let i = 0; i < Math.max(actual.length, expected.length); i++) {
           if (actual[i] === expected[i]) continue;
           if (i < actual.length) console.error(`- ${i + 1}: ${actual[i]}`);
@@ -70,8 +81,10 @@ if (require.main === module) {
         }
         process.exitCode = 1;
       }
+      check(engineList, /(\[[^\[\]]*\])\s*\.forEach\(function\s*\(f\)/);
+      check(world2List, /(\[[^\[\]]*\])\s*\.forEach\(load\)/);
     } else {
-      throw new Error('Usage: node tools/lib/engine.js --check | --print');
+      throw new Error('Usage: node tools/lib/engine.js --check | --print [world2]');
     }
   } catch (error) {
     console.error(error.message);

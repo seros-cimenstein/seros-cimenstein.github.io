@@ -620,7 +620,7 @@
     // and only once the pose (or the trail) changed.
     function syncSketch(force) {
       const r = state.roam;
-      if (!on || !r) return;
+      if (!on || !r || state.inWorld2) return;
       const sl = track && S.sleeperAt();
       const key = (r.x * 4 | 0) + ',' + (r.z * 4 | 0) + ',' + (r.yaw / 4 | 0) + ',' + (r.ey * 2 | 0) + ',' + S.trail.length + ',' + S.eaten.length + ',' + S.trailOn() +
         (sl ? ',' + (sl.x * 4 | 0) + ',' + (sl.z * 4 | 0) + ',' + (sl.yaw / 15 | 0) : '');
@@ -654,7 +654,7 @@
     window.addEventListener('resize', () => { if (!canvas.hidden) { sizeSheet(); syncSketch(true); } });
 
     function showSketch() {
-      const want = on && !!state.roam;
+      const want = on && !!state.roam && !state.inWorld2;
       canvas.hidden = !want;
       if (want) { sizeSheet(); syncSketch(true); }
     }

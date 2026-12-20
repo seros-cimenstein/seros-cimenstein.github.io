@@ -33,6 +33,11 @@
     setTimeout(function () { waited = true; if (driverSettled) judge(); }, 4000);
     setTimeout(judge, 15000);
     document.addEventListener('DOMContentLoaded', function () {
+      function load(f) {
+        var s = document.createElement('script'); s.src = f; s.async = false;
+        if (f === 'level0/app/world.js') s.onload = s.onerror = function () { driverSettled = true; if (waited) judge(); };
+        document.body.appendChild(s);
+      }
       // Engine scripts in load order, one line per part folder; must equal `node tools/lib/engine.js --print`.
       [
         'shared/arch.js',
@@ -43,9 +48,18 @@
         'level0/feel/body-world.js', 'level0/feel/body.js',
         'level0/app/01-deep.js', 'level0/app/02-panels.js', 'level0/app/03-paths.js', 'level0/app/04-camera.js', 'level0/app/05-projection.js', 'level0/app/06-hud.js', 'level0/app/07-frames.js', 'level0/app/08-modes.js', 'level0/app/09-roam.js', 'level0/app/10-input.js', 'level0/app/11-bench.js', 'level0/app/12-settings.js', 'level0/app/13-trail.js', 'level0/app/14-sketch.js', 'level0/app/16-people.js', 'level0/app/world.js'
       ].forEach(function (f) {
-        var s = document.createElement('script'); s.src = f; s.async = false;
-        if (f === 'level0/app/world.js') s.onload = s.onerror = function () { driverSettled = true; if (waited) judge(); };
-        document.body.appendChild(s);
+        // Only the opt-in driver needs these. Keep arch, textures and BodyWorld
+        // ahead of them; the worker loads its own copy of the world manifest.
+        if (f === 'level0/app/world.js' && q.get('world') === '2') {
+          // `node tools/lib/engine.js --print world2`
+          [
+            'level0/world/01-base.js', 'level0/world/02-regions.js', 'level0/world/03-spans.js', 'level0/world/04-world.js', 'level0/world/05-kinds.js', 'level0/world/30-structures.js', 'level0/world/40-joins.js', 'level0/world/10-district.js', 'level0/world/11-levels.js', 'level0/world/16-passages.js', 'level0/world/15-enclosure.js', 'level0/world/12-layout.js', 'level0/world/13-section.js', 'level0/world/14-routes.js', 'level0/world/70-seam.js', 'level0/world/20-generate.js', 'level0/world/50-mesh.js',
+            'level0/world/61-tiles.js',
+            'level0/gl/01-scene.js', 'level0/gl/02-tape.js', 'level0/gl/03-stream.js', 'level0/gl/gl.js',
+            'level0/feel/body-world-spans.js', 'level0/feel/body-router.js'
+          ].forEach(load);
+        }
+        load(f);
       });
     });
   } catch (e) { /* CSS room */ }

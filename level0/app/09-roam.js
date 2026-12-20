@@ -57,9 +57,12 @@
       state.lastField = f;
       const st = state.Q ? state.Q.stats(cx + ',' + cz) : null;
       vhs.recall = (st && st.recallLoss) || 0;
-      vhs.wear = f.depth <= 2 ? 0.08 : Math.min(0.85, 0.2 + 0.09 * (f.depth - 3) + 0.06 * vhs.recall);
-      if (vhs.depth <= 2 && f.depth >= 3 && !reducedMotion()) { vhs.roll = 6; vhs.rollAge = 0; }
-      vhs.depth = f.depth;
+      // Span rooms have no classic depth. Keep the same tape through the
+      // passage instead of triggering another CV splice on the way back.
+      const depth = state.inWorld2 ? 3 : f.depth;
+      vhs.wear = depth <= 2 ? 0.08 : Math.min(0.85, 0.2 + 0.09 * (depth - 3) + 0.06 * vhs.recall);
+      if (vhs.depth <= 2 && depth >= 3 && !reducedMotion()) { vhs.roll = 6; vhs.rollAge = 0; }
+      vhs.depth = depth;
       syncFlicker(f, false);
     }
 
@@ -123,12 +126,15 @@
 
     // One moving frame of tape: the operator's turn rate, auto-gain, the running counter and
     // the odd tracking error, likelier as the tape wears.
-    function tapeFrame(t0) {
+    function tapeFrame(t0, glTarget) {
       // A gap over 100 ms is a resume after a stop or pause: no turn rate and no tape time for it.
       const gap = t0 - vhs.lastT, resumed = !(gap < 100);
       vhs.yawRate = resumed || Number.isNaN(vhs.lastYaw) ? 0 : wrap(cam.yaw - vhs.lastYaw) / Math.max(0.016, gap / 1000);
-      const mean = window.VHS.apply(state.fast, vhsParams(state.fast, false));
-      if (!bench && !reducedMotion()) vhs.gain += (clamp(0.32 / Math.max(0.05, mean), 0.8, 1.15) - vhs.gain) * 0.12;
+      const params = vhsParams(glTarget || state.fast, false);
+      if (!glTarget) {
+        const mean = window.VHS.apply(state.fast, params);
+        if (!bench && !reducedMotion()) vhs.gain += (clamp(0.32 / Math.max(0.05, mean), 0.8, 1.15) - vhs.gain) * 0.12;
+      }
       vhs.frame++;
       if (!resumed) vhs.tapeMs += gap;
       vhs.lastYaw = cam.yaw; vhs.lastT = t0;
@@ -137,6 +143,7 @@
         vhs.roll = 4 + (hashN(vhs.frame, 0x7ad, L.seed()) & 3); vhs.rollAge = 0;
       }
       showCounter();
+      return params;
     }
 
     function showCounter() {
@@ -254,8 +261,123 @@
     // The body (level0/feel/body.js): stairs, ramps, ladders, chutes, falls, jumps and crouching
     // against the stacked building, the same code tools/level0/walk-check.js drives.
     const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
-    const bodyWorld = S.bodyWorld = win.BodyWorld.raycaster(L, Storeys);
+    const classic = win.BodyWorld.raycaster(L, Storeys);
+    const GL = win.Level0GL, seam = win.Level0Seam, tiles = win.WorldTiles;
+    let ways, way, worldSeed, streaming = false;
+    if (seam && new URLSearchParams(location.search).get('world') === '2') {
+      const screen = document.createElement('canvas');
+      const open = !!(GL && win.Worker && GL.attach(screen));
+      S.useCollar(open);
+      if (open) {
+        screen.className = 'world-canvas';
+        screen.id = 'scene-gl';
+        screen.setAttribute('aria-hidden', 'true');
+        screen.style.pointerEvents = 'none';
+        screen.style.display = 'none';
+        canvas.after(screen);
+        state.glCanvas = screen;
+        screen.addEventListener('webglcontextlost', closeWays, { once: true });
+        tiles.onError(error => { console.error('WorldTiles:', error.message); closeWays(); });
+        // A stopped walker has no frame loop. Refill the streamer's short
+        // queue on arrivals and sharpen the view once that batch completes.
+        tiles.onTile(() => {
+          if (!streaming || state.raf || !state.visible) return;
+          stream(state.roam);
+          if (state.inWorld2) scheduleStill(100);
+        });
+      }
+    }
+    const bodyWorld = S.bodyWorld = state.glCanvas ? win.BodyWorld.router(classic) : classic;
     const body = Body.using(bodyWorld);
+
+    // The switch follows the collider, never the camera's side sway. Both
+    // solvers own the flat middle leg. Reject only the crossing step until
+    // its tiles arrive: backing out and walking along the wall still work.
+    const inside = (p, r) => p.x0 <= r.x * 4 && r.x * 4 < p.x1 && p.z0 <= r.z * 4 && r.z * 4 < p.z1;
+    function stream(r) {
+      streaming = true;
+      return GL.stream([r.x, r.ey, r.z]);
+    }
+    function stopStream() {
+      if (streaming) {
+        GL.clearStream();
+        S.$('sketch-map').style.opacity = '';
+      }
+      streaming = false;
+      way = null;
+    }
+    function holdSwitch(r, x, z, ey) {
+      if (state.inWorld2 || seam.side(r.x, r.ey - r.eyeH, r.z) === 'old') return;
+      if (worldSeed !== L.seed() || !stream(r)) {
+        r.x = x; r.z = z;
+        if (state.noclip) r.ey = ey;
+      }
+    }
+    function returnToRing(r) {
+      // Sealing makes even the entry leg solid. Its first path point
+      // stands on the lit ring just inside the mouth, facing back in.
+      const [a, b] = (way || ways[0]).path;
+      if (L.focus(a.x / 4, a.z / 4, L.EYE)) S.pumpBake();
+      body.place(r, a.x / 4, a.z / 4, 0);
+      r.yaw = Math.atan2(a.x - b.x, a.z - b.z) / DEG;
+      r.pitch = 0; r.intro = null;
+      Gait.reset(gait);
+    }
+    function closeWays() {
+      if (!state.glCanvas) return;
+      const r = state.roam;
+      const outside = state.inWorld2 || way;
+      state.inWorld2 = false;
+      state.glCanvas.remove();
+      state.glCanvas = null;
+      state.fast = null; // restore the 2D moving canvas with its target
+      S.useCollar(false);
+      if (r && outside) returnToRing(r);
+      stopStream();
+      GL.release();
+      tiles.dispose();
+      S.pumpBake();
+      showSketch();
+      requestFrame();
+    }
+    S.routeRoam = r => {
+      if (GL.lost()) { closeWays(); return; }
+      if (worldSeed !== L.seed()) {
+        if (state.inWorld2 || way) returnToRing(r);
+        stopStream();
+        worldSeed = L.seed();
+        ways = seam.waysOut(worldSeed);
+        try {
+          tiles.init(worldSeed, 0, { url: new URL('level0/world/60-worker.js', document.baseURI) });
+        } catch (error) {
+          console.warn('WorldTiles:', error.message);
+          closeWays();
+          return;
+        }
+      }
+      const outside = seam.side(r.x, r.ey - r.eyeH, r.z) === 'new';
+      const passage = ways.find(g => inside(g.entry, r) || inside(g.middle, r));
+      if (passage) way = passage;
+      // Keep the tiles through the return bend too, in case the walker
+      // turns around again. The ring is the end of this stream.
+      if (outside || passage) stream(r);
+      else if (streaming) stopStream();
+      if (passage && !outside) {
+        // Only the old paper map fades, never either image. Start at the
+        // first bend or 2 m from the plane, whichever comes first.
+        const sw = passage.switch, a = sw.axis;
+        const distance = (sw[a] - 4 * r[a]) * sw.hand;
+        const length = Math.max(8, Math.abs(sw[a] - passage.path[1][a]));
+        S.$('sketch-map').style.opacity = inside(passage.middle, r) ? clamp(distance / length, 0, 1) : '';
+      }
+      if (!!state.inWorld2 === outside) return;
+      state.inWorld2 = outside;
+      if (outside) {
+        S.clearPeople();
+        S.releaseClassic();
+      }
+      showSketch();
+    };
     S.validSavedPose = p => {
       L.focus(p.x,p.z,p.y+Body.STAND_EYE);
       const sup = bodyWorld.supportAt(p.x,p.z,p.y), at = body.place({},p.x,p.z,p.y);
@@ -324,7 +446,11 @@
       Gait.reset(gait);
       state.stepsAtStop = 0;
       const fy0 = y !== undefined ? +y : 0;
-      L.focus(+x, +z, fy0 + L.EYE);
+      if (state.glCanvas && seam.side(+x, fy0, +z) === 'new') {
+        // A diagnostic jump can't stand on an unloaded tile. It can move
+        // within the resident world, never bypass the real entrance gate.
+        if (!state.inWorld2 || bodyWorld.supportAt(+x, +z, fy0).solid) return null;
+      } else if (L.focus(+x, +z, fy0 + L.EYE) && state.glCanvas) S.pumpBake();
       jumpQueued = false;
       body.place(state.roam, +x, +z, fy0);
       Object.assign(state.roam, { yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -60, 60), intro: null });
@@ -380,9 +506,14 @@
       bodyIn.jump = jumpQueued;
       bodyIn.crouch = held.has('KeyC');
       jumpQueued = false;
-      if (state.noclip) { stepNoclip(r, dt); return; }
-      const x0 = r.x, z0 = r.z;
+      const x0 = r.x, z0 = r.z, ey0 = r.ey;
+      if (state.noclip) {
+        stepNoclip(r, dt);
+        if (state.glCanvas) holdSwitch(r, x0, z0, ey0);
+        return;
+      }
       const res = body.step(r, bodyIn, dt);
+      if (state.glCanvas) holdSwitch(r, x0, z0, ey0);
       const yr = r.yaw * DEG, sy = Math.sin(yr), cy = Math.cos(yr);
       const dx = r.x - x0, dz = r.z - z0;
       gaitIn.dt = dt;
@@ -536,6 +667,12 @@
         if (d < bestD && bodyWorld.sightline(from.x, undefined, from.z, st.x, undefined, st.z)) { bestD = d; best = st; }
       }
       state.roam = null;
+      if (state.glCanvas) {
+        stopStream();
+        state.inWorld2 = false;
+        state.glCanvas.style.display = 'none';
+        state.fast = null;
+      }
       if (roamBar.contains(document.activeElement)) canvas.focus({ preventScroll: true });
       syncRoamUi();
       // Re-plan the walk with the current screen metrics, then land exactly where the stop's

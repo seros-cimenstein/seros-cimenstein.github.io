@@ -13,10 +13,11 @@
     node ? require('./12-layout.js') : root.WorldLayout,
     node ? require('./13-section.js') : root.WorldSection,
     node ? require('./14-routes.js') : root.WorldRoutes,
-    node ? require('./16-passages.js') : root.WorldPassages);
+    node ? require('./16-passages.js') : root.WorldPassages,
+    node ? require('./70-seam.js') : root.Level0Seam);
   root.WorldGen = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Regions, World, D, Levels, Layout, Section, Routes, Passages) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Regions, World, D, Levels, Layout, Section, Routes, Passages, Seam) {
   const plans = new WeakMap();
 
   // Bind the route graph to actual reservations. Each approach is a short
@@ -107,6 +108,7 @@
       Layout.fill(p);
       Passages.approaches(p);
       if (!D.connected(p) || !sequence(p)) continue;
+      if (p.home) p.upper.push(b => Seam.carve(b, p.home));
       return cache[index] = { info: p.info, build: p.build };
     }
     throw new Error(`no connected district for seed ${seed}, region ${r.rx},${r.rz}, cell ${index}`);
@@ -117,9 +119,7 @@
   function planRegion(seed, rx, rz) {
     const r = Regions.region(seed, rx, rz);
     const { plan, r: great } = Levels.reserve(seed, r.site, r.districts[r.site.district]);
-    if (r.home && plan) {
-      r.home.waysOut.length = Math.min(r.home.waysOut.length, plan.ports.filter(a => a.role !== 'view').length);
-    }
+    if (r.home) r.home = Seam.collar(seed, r, plan);
     const ports = plan ? plan.ports.filter(a => !a.y && a.role === 'approach')
       .map(a => ({ ...a, x: great.x0 + a.x, z: great.z0 + a.z })) : [];
     Routes.plan(seed, r, great, ports);
@@ -137,7 +137,7 @@
   // Order the routes by walk through gates, not straight distance through
   // the reserved block. This is graph cost, not a measurement of body travel.
   function homeRoutes(r, districts) {
-    const { bounds, waysOut } = r.home;
+    const { waysOut } = r.home;
     const ports = districts[r.site.district].structures[0].ports.filter(a => a.role !== 'view');
     if (!ports.length) return r.home;
     function cost(a, b) {
@@ -179,7 +179,7 @@
     }
     assign([], 0);
     if (!solution) throw new Error('home structure unreachable on gate graph');
-    return { bounds, waysOut: waysOut.map((way, i) => ({ ...way, ...solution[i] })) };
+    return { ...r.home, waysOut: waysOut.map((way, i) => ({ ...way, ...solution[i] })) };
   }
 
   function create(seed, options = {}) {

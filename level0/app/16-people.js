@@ -341,6 +341,7 @@
     }
 
     function stepPeople(now) {
+      if (state.inWorld2) { lastT = 0; return; }
       const dt = lastT ? Math.min((now - lastT) / 1000, 0.25) : 0;
       lastT = now;
       const r = state.roam;

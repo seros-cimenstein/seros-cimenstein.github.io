@@ -70,7 +70,7 @@
         roam: () => {
           if (!state.roam) return null;
           const feet = state.roam.ey - state.roam.eyeH;
-          const sup = L.supportAt(state.roam.x, state.roam.z, feet);
+          const sup = (state.inWorld2 ? S.bodyWorld : L).supportAt(state.roam.x, state.roam.z, feet);
           return {
             x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch, vy: state.roam.vy,
             feet, eyeH: state.roam.eyeH, crouch: state.roam.crouch, air: state.roam.air,
@@ -106,7 +106,8 @@
           requestFrame();
           return { yaw: state.roam.yaw, pitch: state.roam.pitch };
         },
-        solid: (x, z) => L.isSolid(x, z),
+        solid: (x, z) => state.inWorld2
+          ? S.bodyWorld.supportAt(x, z, state.roam.ey - state.roam.eyeH).solid : L.isSolid(x, z),
         // The Sleeper in the halls (16-people.js), off under ?bench until a tool asks; see peopleTool.
         people: (o) => S.peopleTool(o),
         // Deterministic seed change for the visual-proof tool (the button uses Math.random).

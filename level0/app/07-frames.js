@@ -143,9 +143,12 @@
       const cap = (saveData ? 120000 : coarse ? 200000 : 300000) * stillPx;
       if (w * h > cap) { const s = Math.sqrt(cap / (w * h)); w *= s; h *= s; }
       w = Math.max(64, Math.round(w)); h = Math.max(48, Math.round(h));
-      if (still && still.w === w && still.h === h) return true;
-      canvas.width = w; canvas.height = h;
-      still = L.makeTarget(w, h);
+      if (still && still.w === w && still.h === h && (state.inWorld2 || still.img)) return true;
+      if (state.inWorld2) still = { w, h };
+      else {
+        canvas.width = w; canvas.height = h;
+        still = L.makeTarget(w, h);
+      }
       state.fast = null;
       state.stale = true;
       return true;
@@ -165,6 +168,7 @@
       const w = Math.max(64, Math.round(still.w * fastScale)), h = Math.max(40, Math.round(still.h * fastScale));
       if (state.fast && state.fast.w === w && state.fast.h === h) return;
       state.fast = L.makeTarget(w, h);
+      if (state.glCanvas && state.roam) return; // upload ImageData directly
       if (!state.fastCanvas) {
         // Moving frames go to their own small canvas, stretched over the scene by CSS. The
         // browser then uploads only the small bitmap each frame (and the compositor scales
@@ -178,6 +182,40 @@
       state.fastCanvas.width = w; state.fastCanvas.height = h;
     }
 
+    // Keep the viewport size for GL and input. Invalidate any sliced still,
+    // drop both ray targets and reset the classic window without refocusing.
+    // The next classic computeCamera / resizeTarget recreates it on demand.
+    S.releaseClassic = () => {
+      state.stillJob++;
+      if (still) still = { w: still.w, h: still.h };
+      state.fast = null;
+      canvas.width = canvas.height = 1;
+      if (state.fastCanvas) state.fastCanvas.width = state.fastCanvas.height = 1;
+      L.setSeed(L.seed(), true);
+    };
+
+    function present(target, now) {
+      const screen = state.glCanvas, GL = win.Level0GL;
+      if (now === undefined) {
+        // A sharp still isn't subject to the moving-frame budget.
+        if (screen.width !== still.w) screen.width = still.w;
+        if (screen.height !== still.h) screen.height = still.h;
+      } else {
+        // The CPU model sizes the classic source. GL times the whole
+        // pipeline separately, against the same moving-frame size cap.
+        GL.resize(still.w * FAST_MAX, still.h * FAST_MAX, coarse);
+      }
+      let tape;
+      if (state.vhs) {
+        tape = now === undefined ? vhsParams(still, true) : tapeFrame(now, still);
+        tape.osd = false;
+      }
+      GL.frame({ ...cam, fov: 2 * Math.atan(.5 / state.view.kf) / S.DEG, shift: shot.lens / state.view.h,
+        old: target?.img, oldWeight: target ? 1 : 0, vhs: state.vhs, tape });
+      screen.style.transform = shotCss();
+      screen.style.display = '';
+    }
+
     function drawFast() {
       if (!still && !resizeTarget()) return;
       state.stillJob++;
@@ -186,6 +224,17 @@
       if (!root.classList.contains('moving')) root.classList.add('moving');
       root.classList.remove('roam-idle');
       computeCamera();
+      if (state.inWorld2) {
+        const now = performance.now();
+        walkClock(now);
+        present(null, now);
+        projectPanels();
+        syncHud();
+        state.stale = true;
+        if (state.noteDraw) state.noteDraw(performance.now() - now, win.Level0GL.gpuMs());
+        setText(perfOut, 'moving ' + state.glCanvas.width + '×' + state.glCanvas.height + ' · ' + win.Level0GL.gpuMs().toFixed(1) + ' ms GL');
+        return;
+      }
       // Size this frame for its render path, so a look-around at a pitch (slow path) does
       // not leave the following pitch-0 frames small.
       const path = fastPath() ? 'fast' : 'slow';
@@ -196,12 +245,15 @@
       if (state.roam) {
         walkClock(t0);
         // The camcorder pass runs inside t0..t1, so the size model pays for it per pixel.
-        if (state.vhs && window.VHS) tapeFrame(t0);
+        if (!state.glCanvas && state.vhs && window.VHS) tapeFrame(t0);
       }
       const t1 = performance.now();
-      fastCtx.putImageData(state.fast.img, 0, 0);
-      const css = shotCss();
-      if (css !== fastCss) { state.fastCanvas.style.transform = css; fastCss = css; }
+      if (state.glCanvas && state.roam) present(state.fast, t0);
+      else {
+        fastCtx.putImageData(state.fast.img, 0, 0);
+        const css = shotCss();
+        if (css !== fastCss) { state.fastCanvas.style.transform = css; fastCss = css; }
+      }
       projectPanels();
       state.stale = true;
       const ms = performance.now() - t0;
@@ -246,6 +298,17 @@
       if (!still && !resizeTarget()) return;
       const job = ++state.stillJob;
       computeCamera();
+      if (state.inWorld2) {
+        present(null);
+        projectPanels();
+        syncHud();
+        root.classList.toggle('roam-idle', roamFx());
+        root.classList.remove('moving');
+        state.stale = false;
+        drawn = state.stillJob;
+        return;
+      }
+      if (!still.img && !resizeTarget()) return;
       // Build the 5 x 5 window for the still's camera *here*: a still is shown at the tour and
       // on idle, so the window is ready before free roam and the first entry focus is a shift
       // or a no-op instead of a 25-chunk build inside the walk-in frame.
@@ -267,9 +330,12 @@
         busy += performance.now() - t0;
         if (y < target.h) { setTimeout(slice, 0); return; }
         // A still in free roam is the tape still playing: the same signal, at rest.
-        if (state.roam && state.vhs && window.VHS) window.VHS.apply(target, vhsParams(target, true));
-        ctx.putImageData(target.img, 0, 0);
-        if (css !== stillCss) { canvas.style.transform = css; stillCss = css; }
+        if (state.glCanvas && state.roam) present(target);
+        else {
+          if (state.roam && state.vhs && window.VHS) window.VHS.apply(target, vhsParams(target, true));
+          ctx.putImageData(target.img, 0, 0);
+          if (css !== stillCss) { canvas.style.transform = css; stillCss = css; }
+        }
         root.classList.toggle('roam-idle', !!state.roam && roamFx());
         // The sharp frame replaces the stretched moving one in the same paint.
         root.classList.remove('moving');
@@ -341,11 +407,13 @@
     function loop(now) {
       state.raf = 0;
       if (!canRun()) return;
-      // Every moving frame, scroll-driven or animated, is capped at ~30 fps.
-      if (now - lastDraw < 32) { state.raf = requestAnimationFrame(loop); return; }
+      // GL's adaptive sizer measures elapsed time between GPU checkpoints;
+      // don't charge it the intentional 30 fps sleep of the CPU path.
+      const interval = state.glCanvas && state.roam ? 0 : 32;
+      if (now - lastDraw < interval) { state.raf = requestAnimationFrame(loop); return; }
       lastDraw = now;
       if (animating()) {
-        if (lastTick && now - lastTick < 32) { state.raf = requestAnimationFrame(loop); return; }
+        if (lastTick && now - lastTick < interval) { state.raf = requestAnimationFrame(loop); return; }
         const dt = lastTick ? Math.min(now - lastTick, 100) : 33;
         lastTick = now;
         if (state.roam) stepRoam(dt / 1000);

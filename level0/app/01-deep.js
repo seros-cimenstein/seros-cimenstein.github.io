@@ -30,6 +30,15 @@
       if (state.Q) state.Q.keep = !!state.plain;
     }
     S.applyWorldSettings = applyWorldSettings;
+    // Only the opt-in Roam loader calls this, once its world scripts are
+    // ready. Remember the feed across seed changes. Clear any old quantum
+    // plans (including diagnostic shells) before allowing a new focus.
+    let collar;
+    S.useCollar = (open = true) => {
+      collar = open;
+      L.setSeed(L.seed(), true);
+      wireQuantum();
+    };
     function wireQuantum() {
       epoch++;
       state.savedPose = null;
@@ -43,10 +52,11 @@
         far: 52,               // >= the 36 m render distance plus a chunk diagonal
       };
       if (TEMPERATURE !== undefined) opts.temperature = TEMPERATURE;
-      state.Q = window.Quantum ? window.Quantum.create(opts) : null;
+      state.Q = collar === undefined && window.Quantum ? window.Quantum.create(opts) : null;
       // Plain rooms (12-settings.js) carry over to a new seed's system.
       applyWorldSettings();
-      L.setPlanSource(state.Q ? (cx, cz) => state.Q.layout(cx + ',' + cz) : null);
+      if (collar !== undefined) L.setPlanSource(win.Level0Seam.planSource(opts.seed, opts.edgeOf, collar));
+      else L.setPlanSource(state.Q ? (cx, cz) => state.Q.layout(cx + ',' + cz) : null);
       state.observedNow = new Set();
       deferredBakes.clear();
       pendingPlanChunks.clear();

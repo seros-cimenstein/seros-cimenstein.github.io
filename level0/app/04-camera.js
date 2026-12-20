@@ -81,6 +81,7 @@
     function computeCamera() {
       shot.lens = 0; shot.roll = 0; shot.zoom = 1;
       if (state.mode === 'world' && state.roam) {
+        if (state.glCanvas) S.routeRoam(state.roam);
         // The body (gait.js): height and side sway move the eye, a small yaw sway turns it.
         // The nod is a lens shift and the roll a CSS rotation, so the column renderer stays
         // on its fast path and the panels stay exact. The collider (roam.x/z/ey) is untouched.
@@ -124,13 +125,13 @@
       // a newly entered chunk is generated once from its plan, never as a shell and then again.
       observe();
       // Keep the renderer's 5 × 5-chunk multi-storey window centred on the camera; a move queues bakes.
-      if (L.focus(cam.eye[0], cam.eye[2], cam.eye[1])) pumpBake();
+      if (!state.inWorld2 && L.focus(cam.eye[0], cam.eye[2], cam.eye[1])) pumpBake();
       // Plans that changed while their chunk sat outside the window are copied now (the
       // focus may have just brought one in). This is per changed chunk, not a 25-chunk copy.
       syncPending();
       if (state.mode === 'world') {
         if (state.roam) {
-          syncTrail();
+          if (!state.inWorld2) syncTrail();
           syncField(cam.eye[0], cam.eye[2], cam.eye[1]);
         }
         prewarmNear();

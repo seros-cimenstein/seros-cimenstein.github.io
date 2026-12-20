@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+/* node tools/level0/world-mesh-check.js [--worker]
+   Samples generated neighbourhoods, not pre-made rooms. Each neighbourhood
+   is checked as a single oriented triangle soup across both tiles and bands. */
+'use strict';
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { SNAP, TILE, BAND } = require('../../level0/world/01-base.js');
+const S = require('../../level0/world/03-spans.js');
+const Gen = require('../../level0/world/20-generate.js');
+const Mesh = require('../../level0/world/50-mesh.js');
+const W = TILE * SNAP, H = BAND * SNAP;
+const sub = (a, b) => a.map((v, j) => v - b[j]);
+const dot = (a, b) => a.reduce((v, k, i) => v + k * b[i], 0);
+const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
+
+function scenes(world, allShafts = false) {
+  const home = Gen.describe(world), first = home.home.waysOut[0];
+  const result = [{ kind: 'home', x: first.x, z: first.z }];
+  const structures = [...home.districts, ...Gen.describe(world, 1, 0).districts].flatMap(d => d.structures);
+  for (const kind of ['lowPlaza', 'stairHall', 'shaft']) {
+    const matches = structures.filter(s => s.kind === kind);
+    assert(matches.length, `no ${kind} for seed ${world.seed}`);
+    // Include shafts straddling tile edges: sub-column ladder and rail
+    // corners must split the opposite mesh, even on an adjacent landing.
+    for (const { rect: r } of matches) {
+      result.push({ kind, x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 });
+      if (kind !== 'shaft' || !allShafts) break;
+    }
+  }
+  return result.map(({ kind, x, z }) => ({ kind, tx: Math.floor(x / TILE), tz: Math.floor(z / TILE), x, z }));
+}
+
+function digest(mesh) {
+  const hash = createHash('sha256');
+  for (const key of Object.keys(mesh)) {
+    const v = mesh[key];
+    hash.update(ArrayBuffer.isView(v) ? v : JSON.stringify(v));
+  }
+  return hash.digest('hex');
+}
+
+// Solid at the face centre, including the exact clipping boxes. Never use
+// the mesher's surfaces or normals to choose which span should be open.
+function air(world, x, y, z) {
+  const { tile: t, start, end } = world.range(Math.floor(x / SNAP), Math.floor(z / SNAP), Math.floor(y / H));
+  for (let j = start; j < end; j++) {
+    if (y < S.floor(t, j, x, z) || y >= S.ceiling(t, j, x, z)) continue;
+    const p = t.parts;
+    for (let i = 0; i < p.length; i += 7) {
+      if (x * 1000 >= p[i + 1] && x * 1000 < p[i + 4] && y * 1000 >= p[i + 2] && y * 1000 < p[i + 5]
+          && z * 1000 >= p[i + 3] && z * 1000 < p[i + 6]) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Count runs of solid between two passable columns, across tile seams too.
+// At eye level a step or a gap below the ceiling isn't a partition.
+function walls(world, x0, z0, n, counts) {
+  const data = new Uint8Array(n * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    const px = (x0 + x + 0.5) * SNAP, pz = (z0 + z + 0.5) * SNAP;
+    const p = world.support(px, 1.15, pz, 0);
+    data[z * n + x] = p ? p.ceiling - p.floor >= 1.2 ? 2 : 1 : 0;
+  }
+  for (const step of [1, n]) for (let i = 0; i < n; i++) {
+    let prev = -1;
+    for (let j = 0; j < n; j++) {
+      const k = data[i * (step === 1 ? n : 1) + j * step];
+      if (!k) continue;
+      if (k === 2 && prev >= 0 && prev < j - 1) counts[Math.min(j - prev - 1, 9)]++;
+      prev = k === 2 ? j : -1;
+    }
+  }
+}
+
+function inspect(world, scene, lod, totals) {
+  const x0 = Math.round(scene.x / TILE) - 1, z0 = Math.round(scene.z / TILE) - 1;
+  const top = scene.kind === 'shaft' ? 2 : 1;
+  const lo = [x0 * W, -H, z0 * W], hi = [lo[0] + 2 * W, top * H, lo[2] + 2 * W];
+  const edges = new Map(), hashes = [], errors = {}, material = new Set();
+  function error(kind, detail) {
+    const e = errors[kind] ??= { count: 0, first: detail };
+    e.count++;
+  }
+  function edge(a, b, ka, kb, c) {
+    const key = ka < kb ? ka + '/' + kb : kb + '/' + ka;
+    let e = edges.get(key);
+    if (!e) { e = { a, b, n: 0, balance: 0, rays: 0 }; edges.set(key, e); }
+    if (a[0] === b[0] && a[2] === b[2]) {
+      e.rays |= c[0] > a[0] ? 1 : c[0] < a[0] ? 2 : c[2] > a[2] ? 4 : 8;
+    }
+    e.n++; e.balance += ka < kb ? 1 : -1;
+  }
+  for (let band = -1; band < top; band++) for (let tx = x0; tx < x0 + 2; tx++) for (let tz = z0; tz < z0 + 2; tz++) {
+    const args = [tx, tz, band, 0, lod];
+    const m = Mesh.build(world, ...args), tile = world.tile(tx, tz, band);
+    hashes.push([args, digest(m)]);
+    totals.tiles++; totals.tris += m.counts.tris;
+    assert.deepEqual(m.origin, [tx * W, band * H, tz * W]);
+    assert(m.pos instanceof Float32Array && m.nrm instanceof Int8Array && m.mat instanceof Uint8Array &&
+      m.zone instanceof Uint16Array && m.idx instanceof Uint32Array);
+    assert.equal(m.pos.length, m.counts.verts * 3); assert.equal(m.idx.length, m.counts.tris * 3);
+    assert.equal(m.mat.length, m.zone.length); assert.equal(m.nrm.length, m.mat.length * 4);
+    const points = [], keys = [];
+    for (let i = 0; i < m.mat.length; i++) {
+      const a = m.origin.map((v, j) => v + m.pos[i * 3 + j]);
+      points.push(a); keys.push(a.map(v => Math.round(v * 1e5)).join(','));
+      assert(m.zone[i] < tile.zones.length / 13 && m.mat[i] <= 9 && m.nrm[4 * i + 3] === 0);
+      material.add(m.mat[i]);
+    }
+    for (let i = 0; i < m.idx.length; i += 3) {
+      const u = m.idx[i], v = m.idx[i + 1], w = m.idx[i + 2];
+      const a = points[u], b = points[v], c = points[w];
+      edge(a, b, keys[u], keys[v], c); edge(b, c, keys[v], keys[w], a); edge(c, a, keys[w], keys[u], b);
+      const normal = cross(sub(b, a), sub(c, a)), area = Math.hypot(...normal);
+      const centre = a.map((p, j) => (p + b[j] + c[j]) / 3);
+      if (area < 1e-10) error('degenerate', [a, b, c]);
+      if (dot(normal, m.nrm.subarray(u * 4, u * 4 + 3)) < 125 * area) error('winding', [a, b, c]);
+      if (!lod) {
+        const offset = d => centre.map((p, j) => p + d * normal[j] / area);
+        if (!air(world, ...offset(0.00001))) error('hidden', [centre, m.mat[u], normal]);
+        if (air(world, ...offset(-0.00001))) error('floating', [centre, m.mat[u], normal]);
+      }
+    }
+  }
+  if (lod) assert(!material.has(4) && !material.has(5));
+  else {
+    if (scene.kind === 'stairHall') assert(material.has(4) && material.has(5));
+    if (scene.kind === 'shaft') assert(material.has(7) && material.has(9));
+    walls(world, x0 * TILE, z0 * TILE, 2 * TILE, totals.thickness);
+  }
+  const open = [];
+  for (const { a, b, n, balance, rays } of edges.values()) {
+    if (n === 2 && balance === 0) continue;
+    // Some guard boxes and diagonal partitions touch only along a vertical
+    // line. These are *two* coincident edges, not one welded edge: require
+    // both opposite-winding pairs, all four rays, and independently verify
+    // that the source has two diagonally opposed, disconnected air sectors.
+    if (n === 4 && !balance && rays === 15) {
+      const y = (a[1] + b[1]) / 2;
+      const open = (x, z) => air(world, a[0] + x * 1e-4, y, a[2] + z * 1e-4);
+      if (open(1, 1) === open(-1, -1) && open(1, -1) === open(-1, 1) && open(1, 1) !== open(1, -1)) {
+        totals.contacts++;
+        continue;
+      }
+    }
+    if (n === 1 && a.some((v, i) => (v === lo[i] || v === hi[i]) && b[i] === v)) continue;
+    if (n === 1) open.push([a, b]);
+    else error('incidence', [n, balance, a, b]);
+  }
+  for (const [a, b] of open) {
+    const d = sub(b, a), l = dot(d, d);
+    const t = open.some(([p]) => {
+      const u = sub(p, a), s = dot(u, d) / l;
+      return s > 1e-6 && s < 1 - 1e-6 && Math.hypot(...cross(u, d)) < 1e-5 * Math.sqrt(l);
+    });
+    error(t ? 'T-junction' : 'unpaired', [a, b]);
+  }
+  if (Object.keys(errors).length) throw Error(`${world.seed} ${scene.kind} LOD${lod}: ${JSON.stringify(errors)}`);
+  for (const [args, hash] of hashes.reverse()) assert.equal(digest(Mesh.build(world, ...args)), hash);
+}
+
+async function workerCheck() {
+  const { launch } = require('./headless.js');
+  const page = await launch({ timeout: 60000 });
+  const seed = 42, rev = 7, world = Gen.create(seed), jobs = [[1, -6, 0, rev, 0], [1, -6, 0, rev, 1]];
+  try {
+    const scripts = ['01-base', '02-regions', '03-spans', '04-world', '61-tiles'];
+    await page.open({ html: '<script src="/shared/arch.js"></script>' +
+      scripts.map(name => `<script src="/level0/world/${name}.js"></script>`).join('') });
+    const result = await page.evaluate(`(async () => {
+      const jobs = ${JSON.stringify(jobs)};
+      const worker = new Worker('/level0/world/60-worker.js');
+      const received = [];
+      function tile([tx,tz,band,rev,lod]) {
+        const key = [tx,tz,band,rev,lod].join(',');
+        worker.postMessage({op:'tile',key,tx,tz,band,rev,lod}); return key;
+      }
+      async function digest(object) {
+        const arrays = Object.values(object).map(v => ArrayBuffer.isView(v) ? v : new TextEncoder().encode(JSON.stringify(v)));
+        const hash = await crypto.subtle.digest('SHA-256', await new Blob(arrays).arrayBuffer());
+        return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+      }
+      try {
+        await new Promise((resolve,reject) => {
+          worker.onerror = e => reject(Error(e.message));
+          worker.onmessage = ({data}) => {
+            if (data.op === 'error') reject(Error(data.message));
+            if (data.op === 'ready') {
+              tile(jobs[0]); const key = tile([2,-6,0,7,0]);
+              worker.postMessage({op:'cancel',key}); tile(jobs[1]);
+            } else if (data.op === 'tile') {
+              received.push(data); if (received.length === jobs.length) resolve();
+            }
+          };
+          worker.postMessage({op:'init',seed:${seed},revision:${rev}});
+        });
+        return await Promise.all(received.map(async ({key,mesh,spans}) => {
+          const buffers = [...Object.values(mesh), ...Object.values(spans)].filter(ArrayBuffer.isView).map(a => a.buffer);
+          return [key, await digest(mesh), await digest(spans), buffers.length];
+        }));
+      } finally { worker.terminate(); }
+    })()`);
+    assert.deepEqual(page.errors, []);
+    assert.deepEqual(result, jobs.map(args => [args.join(','), digest(Mesh.build(world, ...args)), digest(world.tile(...args)), 16]));
+    console.log('ok Chromium worker: Node-identical meshes + packed spans, 16 buffers per tile, FIFO and queued cancel');
+    const store = await page.evaluate(`(async () => {
+      const T = WorldTiles, dropped = [], received = [];
+      const off = T.onRelease(k => dropped.push(k));
+      T.init(42, 6);
+      const stale = T.request(1, -6, 0);
+      T.init(42, 7, {js: 140000});
+      T.warm(1, 0);
+      async function load(x) {
+        return new Promise((resolve, reject) => {
+          const end = T.onError(e => reject(Error(e.message)));
+          const done = T.onTile(t => {
+            received.push(t.key);
+            if (t.key !== k) return reject(Error('Unexpected tile: ' + t.key));
+            done(); end(); resolve(t);
+          });
+          const k = T.request(x, 0, 1);
+          if (T.request(x, 0, 1) !== k) reject(Error('Request not deduplicated'));
+        });
+      }
+      try {
+        const a = await load(0), b = await load(1);
+        T.pin(a.key);
+        const c = await load(2);
+        const result = [!T.has(stale), T.has(a.key), !T.has(b.key), T.has(c.key),
+          T.get(c.key) === c, T.spansFor(c.key) === c.spans,
+          T.world().tile(2, 0, 1) === c.spans, T.bytes() <= 140000, dropped[0] === b.key];
+        T.release(c.key); T.dispose();
+        return result.concat(T.bytes() === 0, T.gpuBytes() === 0, received.length === 3, dropped.length === 3);
+      } finally { off(); T.dispose(); }
+    })()`);
+    assert.deepEqual(store, Array(13).fill(true));
+    assert.deepEqual(page.errors, []);
+    console.log('ok WorldTiles: revision reset, warm, pin/LRU, shared body spans, release and byte accounting');
+  } finally { await page.close(); }
+}
+function main() {
+  for (const seed of [42, 43, 44]) {
+    const world = Gen.create(seed), totals = { tiles: 0, tris: 0, contacts: 0, thickness: Array(10).fill(0) };
+    for (const scene of scenes(world, true)) for (const lod of [0, 1]) inspect(world, scene, lod, totals);
+    assert.equal(totals.thickness[1], 0); assert(totals.thickness[2] > 0);
+    console.log(`ok seed ${seed}: home, plaza, stair hall, shaft; ${totals.tiles} tiles, ${totals.tris} tris, both LODs closed, deterministic; 0 T-junctions, hidden faces, degenerates or reversed normals`);
+    console.log(`  ${totals.contacts} verified diagonal contacts; wall minimum 0.50 m; runs 0.25 through 2 m by 0.25, then >2 m: ${totals.thickness.slice(1).join(' ')}`);
+  }
+}
+if (require.main === module) {
+  if (process.argv.includes('--worker')) workerCheck().catch(e => { console.error(e); process.exitCode = 1; });
+  else main();
+}
+module.exports = { scenes };
