@@ -89,10 +89,10 @@
         const half = Math.min(12, Math.floor(a.width / 2) + 2);
         // An oblique glance across an adjoining floor should catch the
         // landmark too. Splay in square steps, not a diagonal sawtooth.
-        const shaft = site.kind === 'shaft', reach = shaft ? 224 : 368;
-        const stride = shaft ? reach : 48;
+        const shaft = site.kind === 'shaft', reach = shaft ? 248 : 368;
+        const stride = shaft ? reach : 40;
         for (let v = 0; v < reach; v += stride) {
-          const w = half + (shaft ? 4 : 16 * (v / stride + 1));
+          const w = half + (shaft ? 6 : 20 * (v / stride + 1));
           const band = box(-w, v, w, Math.min(v + stride, reach));
           if (!D.overlap(region.bounds, band)) continue;
           region.vistas.push({ rect: band, axis: a.side[1], sill: 1120 + half * 10,

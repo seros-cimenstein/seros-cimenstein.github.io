@@ -46,9 +46,9 @@
   // views cannot fit both ways, try another line, not a second crossing.
   function bearing(p, recesses) {
     const { crowding, gates } = p.info;
-    if (crowding < 32) return;
+    if (crowding < 50) return;
     const draw = p.fixed('district.bearing');
-    const arrivals = gates.map(g => frame(g.x, g.z, opposite(g.side))
+    const arrivals = (p.cell.arrivals || gates).map(g => frame(g.x, g.z, opposite(g.side))
       .box(-g.width / 2 - 5, 0, g.width / 2 + 5, p.setback + 10));
     const count = crowding > 74 ? draw(2, 3) : draw(1, 2);
     for (let k = 0; k < count; k++) {
@@ -66,6 +66,11 @@
         const { box } = frame(horizontal ? pad.x0 : start, horizontal ? start : a.z0, side);
         const test = box(0, -6, length, thickness + 6);
         if (!p.inside(test) || !p.free(test)) continue;
+        // A street continuing past both faces in the next wing would
+        // turn the two nearest gates into a parallel way round the end.
+        // Change the bearing direction rather than closing the street.
+        const around = box(-72, 0, length + 72, thickness);
+        if (p.region.lanes.some(l => l.axis === side[1] && overlap(l.rect, around))) continue;
         if (!horizontal && p.cell.tabs.some(t => !t.inset && overlap(test, grow(t, p.setback + 2)))) continue;
         // The core can slim down at either end to meet the solid between
         // two existing gates. Do not reduce those gates to slits or leave
@@ -138,11 +143,43 @@
       }
     }
   }
+  // Plan the rooms' common opening first, where the long approach can
+  // continue into it. Extend the partition from there towards the next
+  // solid. The two ends seldom have the same amount of room to grow.
+  function partitions(p, draw, units, recesses) {
+    const b = p.cell.bounds;
+    const target = Math.round(units * 4);
+    for (let i = 0, n = 0; n < target && i < target * 80; i++) {
+      const side = D.sides[draw(0, 3)], axis = side[1], u = axis === 'x' ? 'z' : 'x';
+      const thick = 2 * draw(20, 26), len = draw(42, 54) * 2;
+      const lo = b[axis + '0'] + 130, hi = b[axis + '1'] - 130 - thick;
+      if (lo > hi) continue;
+      const v = lo + 2 * draw(0, (hi - lo) / 2);
+      const a = b[u + '0'] + 2 * draw(4, (b[u + '1'] - b[u + '0'] - len) / 2 - 4);
+      const r = { [axis + '0']: v, [axis + '1']: v + thick, [u + '0']: a, [u + '1']: a + len };
+      if (!p.fits(r, 5)) continue;
+      const t = Passages.through(p, draw, side, r, len, thick, 'spine');
+      if (!t) continue;
+      for (const sign of [-1, 1]) {
+        const key = u + (sign === 1 ? '1' : '0'), limit = draw(3, 17);
+        for (let j = 0; j < limit; j++) {
+          r[key] += sign * 6;
+          if (!p.fits(r, 5)) { r[key] -= sign * 6; break; }
+        }
+      }
+      Passages.build(p, t, r);
+      for (const [a, b] of [[r[u + '0'], t.core[u + '0']], [t.core[u + '1'], r[u + '1']]]) {
+        if (b - a >= 20) recesses(p, draw, { ...r, [u + '0']: a, [u + '1']: b }, u === 'x');
+      }
+      n++;
+    }
+  }
   function divide(p, recesses) {
     const draw = p.stream('district.spines'), grain = draw(0, 1);
     const units = area(p.cell.bounds) / 200000 * p.load;
     const wide = p.info.typology === 'openField';
-    const count = Math.round((wide ? 4 : 7) * units);
+    if (p.info.crowding >= 50) partitions(p, draw, units, recesses);
+    const count = Math.round((wide ? 2 : 3) * units);
     for (let i = 0; i < count; i++) {
       const horizontal = i % 3 === 0 ? grain : draw(0, 1);
       const side = (draw(0, 1) ? '+' : '-') + (horizontal ? 'z' : 'x');
@@ -163,15 +200,15 @@
     // no continuous bearing, spend some of that mass on short, separated
     // pieces instead. They do not cast a full line across the open floor.
     const bearing = p.crossings.some(x => x.route.kind === 'bearing');
-    const blocks = Math.round((wide ? 21 : 25) * units + (bearing ? 0 : 13 * areaUnits));
-    const clearance = p.info.crowding >= 32 ? 4 : 5;
+    const blocks = Math.round((wide ? 21 : 25) * units + (bearing ? 0 : 7 * areaUnits));
+    const clearance = p.info.crowding >= 50 ? 4 : 7;
     for (let i = 0; i < blocks; i++) {
       const thick = 2 * draw(10, 19), length = 2 * draw(16, 30);
       const alongX = draw(0, 1);
       const r = p.place(draw, alongX ? length : thick, alongX ? thick : length, clearance, 52);
       if (!r) continue;
       p.taken.push(r);
-      if (draw(0, 3)) {
+      if (draw(0, 3) && draw(0, 99) >= p.info.crowding / 2) {
         p.close(r); p.mask.push([r, 0]); recesses(p, draw, r, alongX);
       } else p.wall(r);
     }
@@ -181,7 +218,7 @@
       const r = p.place(draw, draw(6, 14) * 2, draw(6, 14) * 2, clearance, 60);
       if (!r) continue;
       p.taken.push(r);
-      if (i % 3 && Math.min(D.width(r), D.depth(r)) >= 18) {
+      if (i % 4 === 1 && Math.min(D.width(r), D.depth(r)) >= 18) {
         p.close(r); p.mask.push([r, 0]);
         recesses(p, draw, r, D.width(r) >= D.depth(r));
       } else p.wall(r);

@@ -22,33 +22,40 @@
     const bounds = p.cell.bounds;
     const length = bounds[axis + '1'] - bounds[axis + '0'];
     const run = even(length * section.target / 100);
-    const start = bounds[axis + '0'] + draw(0, (length - run) / 2) * 2;
+    const begin = bounds[axis + '0'];
     const drop = draw(8, 15) * (draw(0, 3) ? -10 : 10);
     const roof = [draw(19, 23), draw(33, 46), draw(62, 83)][draw(0, 2)] * 100;
     function wing(start, stop, lift, ceiling) {
+      // This is one wing, even at the narrow strip joining two pads.
+      // Use one continuous ramp and circuit across the planning joins.
+      const r = { ...bounds, [axis + '0']: start, [axis + '1']: stop };
+      const id = p.zone(r, undefined, FLOOR.CARPET, ceiling);
+      const slope = S.plane(r.x0, r.z0, datum, axis === 'x' ? lift : 0, axis === 'z' ? lift : 0, 16);
       for (const pad of pads) {
         const lo = Math.max(pad[axis + '0'], start), hi = Math.min(pad[axis + '1'], stop);
         if (hi <= lo) continue;
         const bay = { ...pad, [axis + '0']: lo, [axis + '1']: hi };
-        const id = p.zone(bay, undefined, FLOOR.CARPET, ceiling);
         p.close(bay);
-        const ramp = lift && hi - lo > 40 ? 16 : 0;
-        if (ramp) {
-          const slope = S.plane(bay.x0, bay.z0, datum, axis === 'x' ? lift : 0, axis === 'z' ? lift : 0, ramp);
-          p.air({ ...bay, [axis + '1']: lo + ramp }, slope, datum + ceiling, id);
-        }
-        p.air({ ...bay, [axis + '0']: lo + ramp }, datum + lift, datum + ceiling, id);
+        const ramp = lift ? Math.max(0, Math.min(start + 16, hi) - lo) : 0;
+        if (ramp) p.air({ ...bay, [axis + '1']: lo + ramp }, slope, datum + ceiling, id);
+        if (lo + ramp < hi) p.air({ ...bay, [axis + '0']: lo + ramp }, datum + lift, datum + ceiling, id);
         section.spaces.push({ rect: bay, axis, floor: lift < 0 ? 'sunk' : lift ? 'raisedWing' : 'flat', rise: lift,
           ceiling: 'flat', height: ceiling, run: ramp });
       }
     }
-    // In the longer wings a second room keeps the old carpet level but
-    // changes the roof independently, across the same bearing walls.
-    if (run >= 144) {
-      const cut = start + draw(36, run / 2 - 36) * 2;
-      wing(start, cut, drop, roof);
-      wing(cut, start + run, 0, roof <= 2300 ? draw(56, 77) * 100 : draw(18, 23) * 100);
-    } else wing(start, start + run, drop, roof);
+    // Leave a substantial ordinary floor between the two wings. Cross
+    // one roof line on the old level, the other on a shallow carpet rise.
+    if (run >= 160) {
+      const cut = draw(40, run / 2 - 40) * 2;
+      const gap = draw(36, (length - run) / 2) * 2;
+      const start = begin + draw(0, (length - run - gap) / 2) * 2;
+      wing(start, start + cut, drop, roof);
+      const second = roof <= 2300 ? draw(56, 77) * 100 : draw(19, 23) * 100;
+      wing(start + cut + gap, start + run + gap, draw(0, 3) ? -drop : 0, second);
+    } else {
+      const start = begin + draw(0, (length - run) / 2) * 2;
+      wing(start, start + run, drop, roof);
+    }
   }
   // The ceiling doesn't follow the floor. Broad shallow soffits cross
   // several rooms, then end in mid-floor. The low leg is only a few metres
@@ -152,7 +159,7 @@
     const { section, typology } = p.info;
     if (section.calm) return true;
     const draw = p.stream('section.shape'), floors = p.stream('section.floor'), roofs = p.stream('section.ceiling');
-    let remaining = Math.floor(p.pads.reduce((s, r) => s + area(r), 0) * section.target / 240);
+    let remaining = Math.floor(p.pads.reduce((s, r) => s + area(r), 0) * section.target / 420);
     if (typology === 'splitLevel') {
       const strip = split(p, draw);
       if (!strip) return false;

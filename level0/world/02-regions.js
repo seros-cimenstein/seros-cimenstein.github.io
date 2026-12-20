@@ -264,7 +264,21 @@
     r.axes = [axis(r.bounds, r.site, dx, 1 - dx, line)];
     if (line(0, 1)) r.axes.push(axis(r.bounds, r.site, 1 - dx, dx, line));
     gates(seed, r, r);
-    for (const [x, z] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) gates(seed, r, layout(seed, rx + x, rz + z));
+    // A few broad links between regions, not a picket of openings that
+    // lets every partition be short-circuited across the same seam. Both
+    // sides see the same aperture candidates and use the same tie-break.
+    for (const [x, z] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const other = layout(seed, rx + x, rz + z);
+      gates(seed, r, other);
+      const shared = g => g.rx === other.rx && g.rz === other.rz;
+      const options = r.districts.flatMap(c => c.gates.filter(shared));
+      options.sort((a, b) => b.width - a.width || a.x - b.x || a.z - b.z);
+      const links = [];
+      for (const g of options) {
+        if (!links.some(a => Math.abs(a.x - g.x) + Math.abs(a.z - g.z) < 640)) links.push(g);
+      }
+      for (const c of r.districts) c.gates = c.gates.filter(g => !shared(g) || links.includes(g));
+    }
     if (r.home) exits(seed, r);
     r.shafts = shafts(seed, r);
     return r;

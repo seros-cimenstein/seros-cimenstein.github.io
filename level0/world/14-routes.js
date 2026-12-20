@@ -78,7 +78,7 @@
       // A long line parallel to a projecting wing must either miss it
       // or share a walkable width with it. A shallow graze otherwise
       // leaves a separate 25 or 50 cm strip on the other side of a cut.
-      const half = draw(4, 7) * 2, transverse = alongX ? 'z' : 'x';
+      const half = draw(7, 10) * 2, transverse = alongX ? 'z' : 'x';
       let best = Infinity, road;
       for (const radius of [half, half - 2, half + 2, half + 4]) {
         if (radius < 8) continue;
@@ -148,7 +148,10 @@
     // to the next district must not cut a hole back through the partition.
     // Slide each turn to avoid the real gate mouths and structure landings.
     const keep = [grow(great, 16), ...r.shafts.map(s => grow(pointBox(s.x, s.z), 50))];
+    // Apertures on internal seams have not been chosen yet. The street
+    // gets first use of the floor, then gates slide to the unclaimed bays.
     for (const c of r.districts) for (const g of c.gates) {
+      if (g.rx === r.rx && g.rz === r.rz) continue;
       const { box } = frame(g.x, g.z, D.opposite(g.side));
       keep.push(box(-g.width / 2 - 4, 0, g.width / 2 + 4, 12));
     }
@@ -161,10 +164,10 @@
       const start = { [axis]: road[axis + (sign < 0 ? '1' : '0')], [other]: road[other + '0'] + half };
       const length = road[axis + '1'] - road[axis + '0'];
       const bends = rng(seed, 'avenue.turns.' + axis, start.x, start.z);
-      const long = feeder ? -1 : bends(1, Math.max(1, Math.floor(length / 200)));
-      const taken = [...keep, ...r.lanes.filter(a => a !== lane).map(a => grow(a.rect, 8))];
+      const long = feeder ? -1 : bends(2, Math.max(2, Math.floor(length / 200)));
+      const taken = [...keep, ...r.lanes.filter(a => a !== lane && !a.port).map(a => grow(a.rect, 8))];
       lane.bends = [];
-      for (let u = 0, i = 1; length - u > (feeder ? 260 : 326); i++) {
+      for (let u = 0, i = 1; length - u > (feeder ? 214 : 264); i++) {
         const depth = bends(16, 20) * 2;
         const stride = i === long ? bends(106, 142) * 2 : bends(64, 86) * 2;
         const at = Math.min(u + stride, length - depth - 60);
@@ -187,30 +190,35 @@
   }
 
   function carve(p) {
-    const draw = p.stream('district.avenue');
     for (const { rect: r, axis, feeder, port } of p.region.lanes) {
       if (!overlap(r, p.info.bounds)) continue;
       // A tile on the far side of a jog must get the same continuous floor.
       // District ownership is applied once, by the cutter, after the carve.
       p.close(r); p.air(r, 0, 2600);
       p.taken.push(r);
+      // Carry the low ceiling of each home turn all the way out to the
+      // avenue. The change in section belongs at that crossing.
+      if (port || feeder) continue;
       const start = r[axis + '0'], end = r[axis + '1'];
-      // The first few metres out of each turning chamber keep its low
-      // ceiling, even if that feeder runs uphill towards the avenue.
-      if (feeder || port) continue;
+      // A broad run keeps its section through district seams. The street
+      // sets the rhythm; a clipped end does not restart it one room on.
+      const draw = rng(p.seed, 'avenue.section.' + axis, r.x0, r.z0);
       for (let u = start; u < end - 20;) {
-        const v = Math.min(end, u + draw(38, 72) * 2);
+        const v = Math.min(end, u + draw(45, 76) * 2);
         const bay = { ...r, [axis + '0']: u, [axis + '1']: v };
-        if (overlap(bay, p.info.bounds)) {
-          const lift = draw(0, 1) ? 0 : draw(9, 14) * (p.info.datum > 0 ? -10 : 10);
-          const y = p.info.datum + lift;
-          const roof = [draw(19, 23), draw(32, 49), draw(60, 82)][draw(0, 2)] * 100;
+        const y = draw(9, 14) * (draw(0, 2) ? -10 : 10);
+        const roof = [draw(19, 23), draw(32, 49), draw(60, 82)][draw(0, 2)] * 100;
+        // Leave the ordinary floor where a bay merely clips the corner
+        // of the next plate. A full room needs a usable landing there.
+        if (p.pads.some(pad => Math.min(pad.x1, bay.x1) - Math.max(pad.x0, bay.x0) >= 8 &&
+          Math.min(pad.z1, bay.z1) - Math.max(pad.z0, bay.z0) >= 8)) {
+          const lift = y - p.info.datum;
           p.close(bay);
           p.air(bay, y, y + roof, p.zone(bay, undefined, 0, roof));
           p.info.section.spaces.push({ rect: bay, floor: lift ? 'terraced' : 'flat',
             ceiling: 'flat', height: roof, rise: lift, axis });
         }
-        u = v + draw(27, 48) * 2;
+        u = v + draw(37, 58) * 2;
       }
     }
     for (const g of p.info.gates) {

@@ -34,22 +34,22 @@
 
   // A continuous field shared by all regions, not a colour per cell.
   // Project onto a seeded direction and fold between successive sparse
-  // and dense wings about three districts apart. Small local variation
+  // and dense wings one to two districts apart. Small local variation
   // keeps two neighbours on the same contour from being exact copies.
   function density(seed, x, z, precincts) {
     const draw = Base.rng(seed, 'crowding.gradient', 0, 0);
     const major = draw(6, 10), minor = draw(2, 6) * (draw(0, 1) ? -1 : 1);
-    const run = draw(1130, 1480) * major;
+    const run = draw(740, 920) * major;
     const q = (draw(0, 1) ? major * x + minor * z : major * z + minor * x) + draw(0, 2 * run);
     const t = q - Math.floor(q / (2 * run)) * 2 * run;
-    // Tighten the ordinary building around an already very open hall.
-    // Use sites across the region edge too, so the approach does not stop
-    // at the cache boundary. Decay to the background field within 175 m.
-    let value = Math.round(100 * Math.abs(t - run) / run);
+    // Broaden the two extremes, not the transition between them. A wing
+    // can stay almost empty on both sides of a district boundary.
+    const slope = Math.abs(t - run);
+    let value = Math.round(135 * slope / run) - 17;
     for (const r of precincts) {
       const dx = Math.max(r.x0 - x, x - r.x1, 0), dz = Math.max(r.z0 - z, z - r.z1, 0);
       const distance = Math.max(dx, dz) + Math.floor(Math.min(dx, dz) / 2);
-      value = Math.max(value, 85 - Math.round(distance * 85 / 700));
+      value = Math.max(value, 82 - Math.round(distance * 82 / 440));
     }
     value += Base.rng(seed, 'crowding.local', x, z)(-7, 7);
     return Math.max(0, Math.min(100, value));
@@ -66,10 +66,13 @@
     const kinds = ['openField', 'lanes', 'splitLevel'];
     const initial = home || first < 54 ? 0 : first < 78 ? 1 : 2;
     const typology = kinds[(initial + rerolls) % kinds.length];
-    const crowding = density(seed, x, z, region.precincts), datum = draw(-3, 3) * 50;
-    const load = crowding < 32 ? (4 + crowding) / 100 : (36 + 2.3 * (crowding - 32)) / 100;
-    const calm = !home && typology !== 'splitLevel' && draw(0, 12) === 0;
-    const section = { calm, target: calm ? 0 : draw(25, 40), spaces: [] };
+    const crowding = density(seed, x, z, region.precincts);
+    // The avenues were laid out as one building. Their ordinary wings
+    // share a level; the sunken and raised wings cut across that datum.
+    const datum = region.lanes.some(l => overlap(l.rect, bounds)) ? 0 : draw(-3, 3) * 50;
+    const load = crowding < 50 ? (5 + crowding / 2) / 100 : (85 + 2.5 * (crowding - 50)) / 100;
+    const calm = !home && typology !== 'splitLevel' && draw(0, 19) === 0;
+    const section = { calm, target: calm ? 0 : draw(30, 44) + Math.floor(crowding / 5), spaces: [] };
     const graph = { nodes: [], links: [] };
     const info = { index, bounds, strips, tabs: cell.tabs, merged: cell.merged, typology, crowding, datum,
       storeys: { min: 0, max: 0 }, section, gates, graph, structures: [], joins: [], waysBack: [], rerolls };
@@ -102,6 +105,10 @@
       return true;
     }
     const free = r => !taken.some(a => overlap(a, r));
+    // Two rooms may borrow the same stretch of carpet for their long
+    // views. A sight line is never permission to cut through a mass.
+    const open = new Set(region.lanes.map(a => a.rect));
+    const clear = r => inside(r) && !taken.some(a => overlap(a, r) && !open.has(a));
     function fits(r, space = 6) {
       const test = grow(r, space);
       return inside(test) && free(test);
@@ -131,7 +138,7 @@
         for (const u of [0, -radius + 4, radius - 4]) {
           const crossing = box(u - radius, v, u + radius, v + dim);
           if (!inside(crossing) || taken.some(a => a !== sight && overlap(a, crossing))) continue;
-          taken.push(crossing);
+          taken.push(crossing); open.add(crossing);
           t.junction = box(-4, v, 4, v + dim);
           return;
         }
@@ -192,7 +199,7 @@
       return b.pack();
     }
     return { seed, cell, region, info, stream, fixed, load, home, pads, setback, taken, ops, mask, walls, upper, reveals: [], crossings,
-      zone, common, air, close, wall, floor, free, inside, fits, place, branch, node, link, storey, build };
+      zone, common, air, close, wall, floor, free, open, clear, inside, fits, place, branch, node, link, storey, build };
   }
 
   // Conservative plan check: treat every structure and join as solid, so

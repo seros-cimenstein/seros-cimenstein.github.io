@@ -88,9 +88,9 @@
       Routes.carve(p);
       Levels.structure(p);
       if (Routes.exits(p) === false) continue;
+      Passages.streets(p);
       Layout.bearing(p);
       Passages.gates(p);
-      Passages.streets(p);
       Passages.outlets(p);
       Routes.edges(p);
       // A view can go through the later mass (window slots), but never
@@ -128,6 +128,7 @@
       Routes.carve(p);
       Levels.structure(p);
       Routes.exits(p);
+      Passages.streets(p);
       Layout.bearing(p);
     });
     return r;

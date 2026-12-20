@@ -82,6 +82,35 @@
       }
     }
   }
+  // In the emptier wings concentrate support and little rooms together
+  // at a few deep abutments. The bays cut into either face leave a solid
+  // web between them, rather than scattering cubicles across the carpet.
+  function banks(p, open) {
+    const draw = p.stream('district.abutments');
+    const target = area(p.cell.core) * Math.min(0.32, 0.025 + p.info.crowding * 0.008);
+    const centre = D.middle(open);
+    for (let i = 0, used = 0; i < 85 && used < target; i++) {
+      const alongX = draw(0, 1);
+      const length = 2 * draw(i < 30 ? 34 : 23, 66), thick = 2 * draw(i < 30 ? 25 : 18, 39);
+      let r, best = -1;
+      // Prefer distant sites but don't force all the surviving mass into
+      // an exact ring around the floor. A guest gallery can take a corner.
+      for (let j = 0; j < 6; j++) {
+        const a = p.place(draw, alongX ? length : thick, alongX ? thick : length, 5, 10);
+        if (!a) continue;
+        const c = D.middle(a);
+        const score = Math.max(Math.abs(c.x - centre.x), Math.abs(c.z - centre.z));
+        if (score > best) { best = score; r = a; }
+      }
+      if (!r) continue;
+      const { box } = frame(r.x0, r.z0, alongX ? '+z' : '+x');
+      const d = Math.min(26, D.even(thick / 2));
+      p.close(r); p.mask.push([r, 0]); p.taken.push(r);
+      if (draw(0, 4)) recesses(p, draw, box(0, 0, length, d), alongX, 0);
+      recesses(p, draw, box(0, thick - d, length, thick), alongX, 1);
+      used += area(r);
+    }
+  }
   function shoulders(p, units) {
     const draw = p.stream('district.shoulder');
     for (let i = 0; i < Math.round(76 * units); i++) {
@@ -282,10 +311,10 @@
   // a gallery. Keep the changes of height and let the few posts run across
   // it, but concentrate later walls away from its centre.
   function field(p) {
-    if (p.info.crowding >= 32) return;
+    if (p.info.crowding >= 50) return;
     const draw = p.stream('district.field'), b = p.cell.core;
-    const span = 64 - p.info.crowding;
-    const w = 2 * draw(span + 12, span * 2), d = 2 * draw(span + 12, span * 2);
+    const span = 136 - p.info.crowding;
+    const w = 2 * draw(span - 6, span + 42), d = 2 * draw(span - 6, span + 42);
     const x = p.cell.x + draw(-19, 19) * 2, z = p.cell.z + draw(-19, 19) * 2;
     return rect(Math.max(x - w / 2, b.x0), Math.max(z - d / 2, b.z0),
       Math.min(x + w / 2, b.x1), Math.min(z + d / 2, b.z1));
@@ -303,15 +332,17 @@
     // A sparse district has an empty middle, not thin edges.
     // Concentrate its surviving mass at the perimeter. In dense districts
     // leave space for the fine combs by reducing the core setbacks instead.
-    shoulders(p, areaUnits * (0.85 + p.load / 2));
-    returns(p);
-    const open = field(p), keep = p.taken.length;
+    const open = field(p);
+    if (open) banks(p, open);
+    const keep = p.taken.length;
     if (open) p.taken.push(open);
+    shoulders(p, areaUnits * (0.65 + p.load / 2));
+    if (p.info.crowding > 10) returns(p);
     cores(p, areaUnits * (0.55 + p.load));
     if (open) p.taken.splice(keep, 1);
-    supports(p, roll, areaUnits * (0.5 + p.load / 2));
+    supports(p, roll, areaUnits * (0.25 + p.load / 2));
+    partitions(p, roll, Math.max(areaUnits * 0.34, units));
     if (open) p.taken.push(open);
-    partitions(p, roll, units);
     Enclosure.infill(p, recesses);
   }
   return { foundation, bearing: p => Enclosure.bearing(p, recesses),
