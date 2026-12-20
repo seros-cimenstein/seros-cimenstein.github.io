@@ -88,6 +88,7 @@
           const shift = Math.max(0, Math.floor(slack / 2));
           site = { x: cx + place(-shift, shift) * 2, z: cz + place(-shift, shift) * 2, district: index,
             kind: ((rx + rz + hash(seed, 'region.great', 0, 0)) & 1) ? 'stairHall' : 'lowPlaza' };
+          if (home) site.front = (site.z < 0 ? '+' : '-') + 'z';
         }
         i = next;
       }
@@ -100,7 +101,6 @@
       const row = strips[j];
       if (!(j & 1) || j === strips.length - 1) { rows.push(row); continue; }
       const acrossHome = home && j === 3;
-      const offset = acrossHome ? rng(seed, 'region.collar.wings', rx, rz) : draw;
       const z1 = row.end, offsets = new Set(), projections = [];
       for (const old of row.cells) {
         const upper = districts[old.index];
@@ -111,16 +111,27 @@
             if (hi > block.x1) lo = Math.max(lo, block.x1 + 70);
             else hi = Math.min(hi, block.x0 - 70);
           }
-          const z0 = z1 - 2 * offset(15, 47);
-          if (hi - lo < 128 || z0 - upper.core.z0 < 328 || lower.bounds.z1 - z0 > 720 ||
-            z0 - old.z0 < 28 || upper.index === site.district) continue;
-          const x0 = lo + offset(8, Math.floor((hi - lo) / 7)) * 2;
-          const x1 = hi - offset(8, Math.floor((hi - lo) / 7)) * 2;
-          const tab = { x0, z0, x1, z1 };
-          offsets.add(z0); projections.push({ ...tab, index: next.index, owner: old.index });
-          upper.tabs.push({ ...tab, inset: true }); lower.tabs.push({ ...tab, inset: false });
-          upper.core.z1 = Math.min(upper.core.z1, z0);
-          lower.bounds.z0 = Math.min(lower.bounds.z0, z0);
+          // Several independently deep shoulders rather than one long
+          // rectangle with its original straight seam moved a few metres.
+          // The great hall has 44 q of margin; leave room for its terraces.
+          const great = upper.index === site.district;
+          const cap = Math.min(great ? 20 : 92, z1 - upper.core.z0 - 328,
+            720 - lower.bounds.z1 + z1, z1 - old.z0 - 28);
+          if (hi - lo < 100 || cap < 16) continue;
+          const offset = rng(seed, 'region.wings', lo, z1, hi);
+          let x0 = lo + offset(8, 13) * 2;
+          while (hi - x0 >= 80) {
+            const remaining = hi - x0;
+            const x1 = remaining < 210 ? hi - offset(8, 13) * 2 :
+              x0 + offset(36, Math.min(80, remaining / 2 - 52)) * 2;
+            const z0 = z1 - 2 * offset(Math.min(14, cap / 2), cap / 2);
+            const tab = { x0, z0, x1, z1 };
+            offsets.add(z0); projections.push({ ...tab, index: next.index, owner: old.index });
+            upper.tabs.push({ ...tab, inset: true }); lower.tabs.push({ ...tab, inset: false });
+            if (!great) upper.core.z1 = Math.min(upper.core.z1, z0);
+            lower.bounds.z0 = Math.min(lower.bounds.z0, z0);
+            x0 = x1 + offset(12, 26) * 2;
+          }
         }
       }
       // Different wings end on different lines. Keep the original edge
@@ -186,7 +197,7 @@
               const right = lo + 2 * Math.floor((hi - lo) * (k + 1) / (2 * n));
               const cap = Math.min(80, (right - left) / 2 - 8);
               const throat = draw(0, 2) !== 0;
-              const width = throat ? (draw(0, 3) ? 4 : draw(3, 5) * 2) : 2 * draw(Math.max(16, Math.floor(cap / 2)), cap);
+              const width = throat ? draw(4, Math.min(7, Math.floor(cap / 2))) * 4 : 2 * draw(Math.max(16, Math.floor(cap / 2)), cap);
               const pos = left + draw(4, (right - left - width) / 2 - 4) * 2 + width / 2;
               r.districts[a.index].gates.push({ [axis]: line, [across]: pos, side: sign + axis,
                 y: 0, width, height: 2600, throat, rx: neighbour.rx, rz: neighbour.rz, district: b.index });
@@ -258,5 +269,11 @@
     r.shafts = shafts(seed, r);
     return r;
   }
-  return { regionIndex, region, districtAt };
+  // A neighbouring sight band needs only the footprint, never another
+  // region's district plans, gates, or connectors.
+  function landmark(seed, rx, rz) {
+    const r = layout(seed, rx, rz);
+    return { site: r.site, cell: r.districts[r.site.district] };
+  }
+  return { regionIndex, region, districtAt, landmark };
 });

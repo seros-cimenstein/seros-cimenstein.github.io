@@ -32,25 +32,49 @@
   const opposite = side => (side[0] === '+' ? '-' : '+') + side[1];
   const sides = ['-x', '+x', '-z', '+z'];
 
+  // A continuous field shared by all regions, not a colour per cell.
+  // Project onto a seeded direction and fold between successive sparse
+  // and dense wings about three districts apart. Small local variation
+  // keeps two neighbours on the same contour from being exact copies.
+  function density(seed, x, z, precincts) {
+    const draw = Base.rng(seed, 'crowding.gradient', 0, 0);
+    const major = draw(6, 10), minor = draw(2, 6) * (draw(0, 1) ? -1 : 1);
+    const run = draw(1130, 1480) * major;
+    const q = (draw(0, 1) ? major * x + minor * z : major * z + minor * x) + draw(0, 2 * run);
+    const t = q - Math.floor(q / (2 * run)) * 2 * run;
+    // Tighten the ordinary building around an already very open hall.
+    // Use sites across the region edge too, so the approach does not stop
+    // at the cache boundary. Decay to the background field within 175 m.
+    let value = Math.round(100 * Math.abs(t - run) / run);
+    for (const r of precincts) {
+      const dx = Math.max(r.x0 - x, x - r.x1, 0), dz = Math.max(r.z0 - z, z - r.z1, 0);
+      const distance = Math.max(dx, dz) + Math.floor(Math.min(dx, dz) / 2);
+      value = Math.max(value, 85 - Math.round(distance * 85 / 700));
+    }
+    value += Base.rng(seed, 'crowding.local', x, z)(-7, 7);
+    return Math.max(0, Math.min(100, value));
+  }
+
   function start(seed, region, cell, rerolls) {
     const { x, z, index, bounds, strips, gates } = cell;
+    // Boundary contracts are reserved at region time. Re-rolling the
+    // interior must not move their setbacks, bearings or port aprons.
+    const fixed = layer => Base.rng(seed, layer, x, z);
     const stream = layer => Base.rng(seed, layer, x, z, rerolls);
     const draw = stream('district.form'), first = Base.rng(seed, 'district.kind', x, z)(0, 99);
     const home = region.home && overlap(bounds, region.home.bounds) ? region.home : null;
     const kinds = ['openField', 'lanes', 'splitLevel'];
     const initial = home || first < 54 ? 0 : first < 78 ? 1 : 2;
     const typology = kinds[(initial + rerolls) % kinds.length];
-    // Four interleaved density ranges keep axial and diagonal neighbours
-    // apart; the actual amount still belongs to the district, not a tile.
-    const group = ((cell.column & 1) + 2 * (cell.row & 1)) ^ (Base.hash(seed, 'crowding', 0, 0) & 3);
-    const crowding = group * 25 + draw(2, 23), datum = draw(-3, 3) * 50;
+    const crowding = density(seed, x, z, region.precincts), datum = draw(-3, 3) * 50;
+    const load = crowding < 32 ? (4 + crowding) / 100 : (36 + 2.3 * (crowding - 32)) / 100;
     const calm = !home && typology !== 'splitLevel' && draw(0, 12) === 0;
     const section = { calm, target: calm ? 0 : draw(25, 40), spaces: [] };
     const graph = { nodes: [], links: [] };
     const info = { index, bounds, strips, tabs: cell.tabs, merged: cell.merged, typology, crowding, datum,
       storeys: { min: 0, max: 0 }, section, gates, graph, structures: [], joins: [], waysBack: [], rerolls };
-    const zones = [], ops = [], taken = [], mask = [], walls = [];
-    const setback = draw(1, 3) * 2;
+    const zones = [], ops = [], taken = [], mask = [], walls = [], upper = [], crossings = [];
+    const setback = fixed('district.setback')(1, 3) * 2;
     const pads = strips.map(s => grow(s, -setback));
     pads.push(rect(Math.max(pads[0].x0, pads[1].x0), pads[0].z1,
       Math.min(pads[0].x1, pads[1].x1), pads[1].z0));
@@ -93,6 +117,26 @@
       }
       return null;
     }
+    // Give the long view an actual choice of direction. Leave a broad
+    // crossing part-way along the sight strip before placing the field
+    // of cores and posts. A branch cannot borrow space from a gallery.
+    function branch(t, sight) {
+      const c = middle(t.reveal), axis = t.side[1];
+      c[axis] = t.reveal[axis + (t.side[0] === '-' ? '0' : '1')];
+      const { box } = frame(c.x, c.z, t.side);
+      const draw = fixed('junction.' + c.x + '.' + c.z);
+      const radius = draw(9, 15) * 2, dim = draw(5, 10) * 2;
+      const start = draw(39, 51) * 2;
+      for (let v = start; v >= 46; v -= 6) {
+        for (const u of [0, -radius + 4, radius - 4]) {
+          const crossing = box(u - radius, v, u + radius, v + dim);
+          if (!inside(crossing) || taken.some(a => a !== sight && overlap(a, crossing))) continue;
+          taken.push(crossing);
+          t.junction = box(-4, v, 4, v + dim);
+          return;
+        }
+      }
+    }
     function node(role, r, level = 0, more = {}) {
       const id = graph.nodes.length, centre = middle(r);
       graph.nodes.push({ id, role, rect: r, level, ...centre, ...more });
@@ -111,6 +155,7 @@
     function windows(b, volume) {
       const protectedRects = info.structures.map(s => s.rect);
       if (info.overlook) protectedRects.push(info.overlook.gallery);
+      for (const { route } of crossings) protectedRects.push(route.core);
       if (home) protectedRects.push(home.bounds, ...home.waysOut.map(g => g.turn.core));
       for (const { rect: r, axis, sill, head } of region.vistas) {
         if (!overlap(bounds, r)) continue;
@@ -143,10 +188,11 @@
       for (const r of walls) b.solid(r);
       if (home) b.solid(home.bounds);
       if (region.vistas.some(v => overlap(v.rect, bounds))) windows(b, b.pack());
+      for (const op of upper) op(b, band);
       return b.pack();
     }
-    return { seed, cell, region, info, stream, home, pads, setback, taken, ops, mask, walls, reveals: [], crossings: [],
-      zone, common, air, close, wall, floor, free, inside, fits, place, node, link, storey, build };
+    return { seed, cell, region, info, stream, fixed, load, home, pads, setback, taken, ops, mask, walls, upper, reveals: [], crossings,
+      zone, common, air, close, wall, floor, free, inside, fits, place, branch, node, link, storey, build };
   }
 
   // Conservative plan check: treat every structure and join as solid, so

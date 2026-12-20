@@ -12,18 +12,20 @@
   const { rect, width, depth, area, grow, overlap, frame, opposite } = D;
 
   function foundation(p, section) {
-    for (const pad of p.pads) p.floor(pad);
-    section.plate(p);
+    // Continue the ceiling programme across the wing roots. Stopping it
+    // at the old row line leaves a straight seam even after the walls jog.
+    const plate = p.pads.slice();
+    for (const t of p.cell.tabs) if (!t.inset) {
+      const r = grow(t, -p.setback);
+      r.z1 = t.z1 + p.setback;
+      plate.push(r);
+    }
+    for (const pad of plate) p.floor(pad);
+    section.plate(p, plate);
     section.soffits(p);
-    for (const t of p.cell.tabs) {
-      if (t.inset) {
-        const r = grow(t, p.setback);
-        p.close(r); p.mask.push([r, 0]);
-      } else {
-        const r = grow(t, -p.setback);
-        r.z1 = t.z1 + p.setback;
-        p.floor(r);
-      }
+    for (const t of p.cell.tabs) if (t.inset) {
+      const r = grow(t, p.setback);
+      p.close(r); p.mask.push([r, 0]);
     }
     for (const g of p.info.gates) {
       const { box } = frame(g.x, g.z, opposite(g.side));
@@ -62,7 +64,7 @@
   function cheeks(p) {
     const draw = p.stream('gate.bearing');
     for (const g of p.info.gates) for (const sign of [1, -1]) {
-      if (g.throat || !draw(0, 3)) continue;
+      if (g.throat || draw(1, 100) > Math.min(90, 70 * p.load)) continue;
       const { box } = frame(g.x, g.z, opposite(g.side), sign);
       const a = g.width / 2, start = p.setback;
       let deep = draw(7, 21) * 2, wide = draw(4, 15) * 2;
@@ -82,10 +84,10 @@
   }
   function shoulders(p, units) {
     const draw = p.stream('district.shoulder');
-    for (let i = 0; i < Math.round(56 * units); i++) {
+    for (let i = 0; i < Math.round(76 * units); i++) {
       const side = draw(0, 3), pad = p.pads[side > 1 ? side - 2 : draw(0, 1)];
       const alongX = side > 1;
-      const length = draw(13, 48) * 2, thickness = draw(9, 21) * 2;
+      const length = draw(13, 55) * 2, thickness = draw(11, 24) * 2;
       const range = (alongX ? width(pad) : depth(pad)) - length;
       if (range < 16) continue;
       const u = draw(4, range / 2 - 4) * 2;
@@ -107,6 +109,30 @@
           p.floor(box(mouth, thickness - neck, mouth + 4, thickness), id);
         }
         a = end + draw(1, 5) * 2;
+      }
+    }
+  }
+  // Large, almost empty floors still need weight at their edges. Along
+  // the spare stretches of the perimeter, a short deep return can tuck a
+  // room into the back of a gate pier without breaking up the field.
+  function returns(p) {
+    const draw = p.stream('district.returns');
+    for (const pad of p.pads.slice(0, 2)) for (const side of ['+x', '-x', pad === p.pads[0] ? '+z' : '-z']) {
+      const { box } = frame(side === '-x' ? pad.x1 : pad.x0, side === '-z' ? pad.z1 : pad.z0, side);
+      const end = side[1] === 'x' ? depth(pad) : width(pad);
+      for (let u = draw(2, 9) * 2; u + 20 <= end;) {
+        const w = draw(8, 16) * 2, d = draw(10, 19) * 2;
+        const test = box(u - 4, 0, u + w + 4, d + 5);
+        if (!p.inside(test) || !p.free(test)) { u += 4; continue; }
+        const pier = box(u, 0, u + w, d);
+        p.taken.push(pier); p.close(pier); p.mask.push([pier, 0]);
+        if (draw(0, 4)) {
+          const neck = 2 * draw(1, 3), deep = 2 * draw(8, Math.min(12, d / 2 - 1));
+          const room = box(u + 2, d - deep, u + w - 2, d - neck);
+          const id = p.zone(room), mouth = u + 2 * draw(2, w / 2 - 4);
+          p.floor(room, id); p.floor(box(mouth, d - neck, mouth + 4, d), id);
+        }
+        u += w + draw(3, 13) * 2;
       }
     }
   }
@@ -142,10 +168,10 @@
   }
   function cores(p, units) {
     const draw = p.stream('district.mass'), density = p.info.crowding;
-    const n = Math.round(units * (6 + density / 8));
+    const n = Math.round(units * (9 + density / 7));
     for (let i = 0; i < n; i++) {
-      const length = draw(15, 59) * 2, thick = draw(6, 24) * 2, alongX = draw(0, 1);
-      const r = p.place(draw, alongX ? length : thick, alongX ? thick : length, 7);
+      const length = draw(15, 59) * 2, thick = draw(8, 24) * 2, alongX = draw(0, 1);
+      const r = p.place(draw, alongX ? length : thick, alongX ? thick : length, density > 60 ? 5 : 7);
       if (!r) continue;
       p.close(r); p.mask.push([r, 0]);
       if (draw(0, 4) < (p.info.typology === 'lanes' ? 5 : 4)) recesses(p, draw, r, alongX);
@@ -251,16 +277,43 @@
       }
     }
   }
+  // In the troughs of the crowding field leave a broad sweep of carpet.
+  // It can overlap the approach to an existing turn or the lower floor of
+  // a gallery. Keep the changes of height and let the few posts run across
+  // it, but concentrate later walls away from its centre.
+  function field(p) {
+    if (p.info.crowding >= 32) return;
+    const draw = p.stream('district.field'), b = p.cell.core;
+    const span = 64 - p.info.crowding;
+    const w = 2 * draw(span + 12, span * 2), d = 2 * draw(span + 12, span * 2);
+    const x = p.cell.x + draw(-19, 19) * 2, z = p.cell.z + draw(-19, 19) * 2;
+    return rect(Math.max(x - w / 2, b.x0), Math.max(z - d / 2, b.z0),
+      Math.min(x + w / 2, b.x1), Math.min(z + d / 2, b.z1));
+  }
   function fill(p) {
     const draw = p.stream('district.grammar');
     const index = ['openField', 'lanes', 'splitLevel'].indexOf(p.info.typology);
     const roll = kind => draw(0, 99) < odds[kind][index];
-    const units = area(p.info.bounds) / 200000;
+    const areaUnits = area(p.info.bounds) / 200000, units = areaUnits * p.load;
     bays(p);
     cheeks(p);
-    Enclosure.threshold(p, recesses);
-    Enclosure.divide(p, recesses);
-    shoulders(p, units); cores(p, units); supports(p, roll, units); partitions(p, roll, units);
+    Enclosure.threshold(p);
+    // Spend the available floor on large cores and rhythms first. The
+    // compact short piers fill the residue, not the other way around.
+    // A sparse district has an empty middle, not thin edges.
+    // Concentrate its surviving mass at the perimeter. In dense districts
+    // leave space for the fine combs by reducing the core setbacks instead.
+    shoulders(p, areaUnits * (0.85 + p.load / 2));
+    returns(p);
+    const open = field(p), keep = p.taken.length;
+    if (open) p.taken.push(open);
+    cores(p, areaUnits * (0.55 + p.load));
+    if (open) p.taken.splice(keep, 1);
+    supports(p, roll, areaUnits * (0.5 + p.load / 2));
+    if (open) p.taken.push(open);
+    partitions(p, roll, units);
+    Enclosure.infill(p, recesses);
   }
-  return { foundation, bearing: p => Enclosure.bearing(p, recesses), fill };
+  return { foundation, bearing: p => Enclosure.bearing(p, recesses),
+    divide: p => Enclosure.divide(p, recesses), fill };
 });

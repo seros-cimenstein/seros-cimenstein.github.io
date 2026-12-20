@@ -51,7 +51,8 @@
     r.shafts = chosen;
   }
 
-  function plan(seed, r, great) {
+  function plan(seed, r, great, ports) {
+    r.great = great;
     const draw = rng(seed, 'region.avenues', r.rx, r.rz);
     const sx = r.site.x < r.rx * REGION ? -1 : 1, sz = r.site.z < r.rz * REGION ? -1 : 1;
     function side(axis, sign) {
@@ -74,7 +75,21 @@
       const start = sign < 0 ? farEnd : farEnd - length;
       const a = { x, z, [axis]: start }, b = { x, z, [axis]: start + length };
       r.axes.push({ a, b });
-      r.lanes.push({ rect: line(a, b, draw(4, 7) * 2), axis });
+      // A long line parallel to a projecting wing must either miss it
+      // or share a walkable width with it. A shallow graze otherwise
+      // leaves a separate 25 or 50 cm strip on the other side of a cut.
+      const half = draw(4, 7) * 2, transverse = alongX ? 'z' : 'x';
+      let best = Infinity, road;
+      for (const radius of [half, half - 2, half + 2, half + 4]) {
+        if (radius < 8) continue;
+        const test = line(a, b, radius);
+        const clipped = r.edges.filter(c => overlap(c, test) &&
+          Math.min(c[transverse + '1'], test[transverse + '1']) -
+          Math.max(c[transverse + '0'], test[transverse + '0']) < 4).length;
+        if (clipped < best) { best = clipped; road = test; }
+        if (!best) break;
+      }
+      r.lanes.push({ rect: road, axis });
     }
     if (r.home) for (const way of r.home.waysOut) {
       const axis = way.side[1], hand = axis === 'x' ? sz : sx;
@@ -104,6 +119,30 @@
       const length = Math.max(600, sign * (to[axis] - end.stop[axis]) + 14);
       road[k] = from[axis] = to[axis] - sign * length;
     }
+    // An avenue passes by the hall. Turn out of it onto a real, wide,
+    // straight approach, ending at the opening, not at a blank facade.
+    // A feeder with the right heading can turn into this arm earlier.
+    const arms = [];
+    for (const port of ports) {
+      const axis = port.side[1], outward = port.side[0] === '+' ? 1 : -1;
+      const { box, at } = frame(port.x, port.z, port.side);
+      const half = Math.max(port.width / 2 + 2, 2 * draw(5, 8));
+      const end = 2 * draw(55, 102);
+      const arm = box(-half, 0, half, end);
+      const clipped = { x0: Math.max(arm.x0, r.bounds.x0), z0: Math.max(arm.z0, r.bounds.z0),
+        x1: Math.min(arm.x1, r.bounds.x1), z1: Math.min(arm.z1, r.bounds.z1) };
+      arms.push({ rect: clipped, axis, port });
+      for (const l of r.lanes) if (l.feeder && l.side === D.opposite(port.side)) {
+        const distance = outward * (l.start[axis] - port[axis]);
+        if (distance < 176) continue;
+        const turn = at(0, Math.min(distance - 156, end - half));
+        const corner = { ...l.start, [axis]: turn[axis] };
+        const link = line(turn, corner, draw(4, 7) * 2);
+        if (overlap(link, great) || overlap(link, r.home.bounds)) continue;
+        arms.push({ rect: link, axis: axis === 'x' ? 'z' : 'x', port });
+      }
+    }
+    r.lanes.push(...arms);
     anchorShafts(seed, r);
     // Stations are regional, like the lines themselves. A wing belonging
     // to the next district must not cut a hole back through the partition.
@@ -115,6 +154,7 @@
     }
     for (const lane of r.lanes) {
       const { axis, rect: road, feeder } = lane, other = axis === 'x' ? 'z' : 'x';
+      if (lane.port) { lane.bends = []; continue; }
       const sign = feeder ? (lane.side[0] === '-' ? -1 : 1) : axis === 'x' ? sx : sz;
       const side = (sign < 0 ? '-' : '+') + axis;
       const half = (road[other + '1'] - road[other + '0']) / 2;
@@ -126,7 +166,7 @@
       lane.bends = [];
       for (let u = 0, i = 1; length - u > (feeder ? 260 : 326); i++) {
         const depth = bends(16, 20) * 2;
-        const stride = i === long ? bends(124, 157) * 2 : bends(70, 99) * 2;
+        const stride = i === long ? bends(106, 142) * 2 : bends(64, 86) * 2;
         const at = Math.min(u + stride, length - depth - 60);
         const hand = bends(0, 1) ? 1 : -1;
         const approach = frame(start.x, start.z, side, hand);
@@ -148,7 +188,7 @@
 
   function carve(p) {
     const draw = p.stream('district.avenue');
-    for (const { rect: r, axis, feeder } of p.region.lanes) {
+    for (const { rect: r, axis, feeder, port } of p.region.lanes) {
       if (!overlap(r, p.info.bounds)) continue;
       // A tile on the far side of a jog must get the same continuous floor.
       // District ownership is applied once, by the cutter, after the carve.
@@ -157,7 +197,7 @@
       const start = r[axis + '0'], end = r[axis + '1'];
       // The first few metres out of each turning chamber keep its low
       // ceiling, even if that feeder runs uphill towards the avenue.
-      if (feeder) continue;
+      if (feeder || port) continue;
       for (let u = start; u < end - 20;) {
         const v = Math.min(end, u + draw(38, 72) * 2);
         const bay = { ...r, [axis + '0']: u, [axis + '1']: v };
@@ -194,32 +234,6 @@
     }
     return true;
   }
-  // An offset at the end of an approach. Enter facing the blank cheek,
-  // pass behind it, and emerge *along* the next long lane. This is not
-  // allowed to put a wall across either of the great through avenues.
-  function landing(p, lane, far) {
-    const { box, at } = frame(lane.stop.x, lane.stop.z, lane.side, lane.hand);
-    const draw = p.stream('avenue.landing');
-    const end = -far - 2, back = end - draw(9, 13) * 2;
-    const start = back - draw(5, 7) * 2;
-    const reach = draw(9, 13) * 2, gap = draw(3, 4) * 2;
-    const core = box(-reach - 6, start, 14, end);
-    const pad = grow(core, 2);
-    if (!p.inside(pad) || p.taken.some(r => r !== lane.rect && overlap(pad, r))) return;
-    // Room for the final walk, parallel to the avenue. A reach all the
-    // way to a structure does not need to displace its apron or stairs.
-    const first = box(-reach + gap, end - gap - 2, 14, end - 2);
-    const farView = box(14, end - gap - 2, 122, end - 2);
-    if (p.taken.some(r => r !== lane.rect && overlap(farView, r))) return;
-    const approach = box(-6, start, 6, back);
-    const neck = box(-reach, back, 6, back + gap);
-    const squeeze = box(-reach, back + gap, -reach + gap, end - 2);
-    p.close(core); p.mask.push([core, 0]); p.taken.push(core, farView);
-    for (const r of [approach, neck, squeeze, first]) p.floor(r, p.zone(r), 0);
-    p.reveals.push({ approach, squeeze, reveal: first, turn: at(-reach + gap, end - gap - 2),
-      side: (lane.hand < 0 ? '-' : '+') + (lane.axis === 'x' ? 'z' : 'x'),
-      far: box(116, end - gap - 2, 122, end - 2), hint: false });
-  }
   // The side of an avenue is not a pair of rails. Recessed outer walls,
   // interrupted fins and offset ends break the oblique sightlines, then a
   // deep return on the outside of a T makes the turn read from a distance.
@@ -245,14 +259,13 @@
       const { box } = frame(l.stop.x, l.stop.z, l.side, l.hand);
       const avenue = p.region.lanes.find(a => !a.feeder && a.axis !== l.axis);
       const far = (avenue.rect[l.axis + '1'] - avenue.rect[l.axis + '0']) / 2;
-      landing(p, l, far);
       pieces((a, b) => box(a, far + 4, b, far + 12), -52, 64);
       if (l.terminal) {
         for (let i = 0; i < 5; i++) if (mass(box(-22 - 2 * i, -36, -18 - 2 * i, far))) break;
       }
     }
-    for (const { rect: r, axis, feeder } of p.region.lanes) {
-      if (!overlap(grow(r, 26), p.info.bounds)) continue;
+    for (const { rect: r, axis, feeder, port } of p.region.lanes) {
+      if (port || !overlap(grow(r, 26), p.info.bounds)) continue;
       const other = axis === 'x' ? 'z' : 'x';
       for (let k = 0; k < 2; k++) {
         const offset = r[other + k], end = Math.min(r[axis + '1'], p.info.bounds[axis + '1'] - 6);

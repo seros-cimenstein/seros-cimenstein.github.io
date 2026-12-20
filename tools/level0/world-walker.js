@@ -389,10 +389,10 @@ function context(world, describe, far) {
   function region(rx, rz) {
     const key = `${rx},${rz}`;
     if (!cache.has(key)) {
-      const { districts } = describe(world, rx, rz);
+      const { districts, home } = describe(world, rx, rz);
       const structures = districts.flatMap((d) => d.structures)
         .filter((s) => ['shaft', 'stairHall', 'lowPlaza'].includes(s.kind));
-      cache.set(key, { districts, structures });
+      cache.set(key, { districts, structures, home });
     }
     return cache.get(key);
   }
@@ -407,7 +407,8 @@ function context(world, describe, far) {
     }
     return list;
   }
-  return { structures, district: (p) => describe && region(p.rx, p.rz).districts[p.district] };
+  return { structures, district: (p) => describe && region(p.rx, p.rz).districts[p.district],
+    home: () => cache.get('0,0')?.home };
 }
 
 function survey(world, opts) {
@@ -419,7 +420,7 @@ function survey(world, opts) {
     path.push(p);
   }
   const eye = opts.flatOnly ? null : Eye.measure(path, first);
-  const reveal = Reveal.measure(path, intent.district);
+  const reveal = Reveal.measure(path, intent.district, intent.home());
   for (const p of path) delete p.active; // alias of standing or crouch, not a third observation
   return { seed: world.seed, source: opts.source, ratio: ratio(path), eye, reveal, path };
 }
@@ -535,7 +536,7 @@ function selftest(opts) {
   const leaveTime = exit?.seconds - across?.seconds, lowMetres = exit?.crouchSeconds * CROUCH;
   const pct = (r) => (100 * r.eye.outside / r.eye.seconds).toFixed(1) + '%';
   const where = turn.path.filter((p) => p.reveal);
-  const before = where.length ? turn.path[where[0].distance - 2].standing : null;
+  const before = where.length ? turn.path[where[0].revealFrom].standing : null;
   const detail = before ? ` at ${where[0].distance} m: ${before.area.toFixed(1)} to ${where[0].standing.area.toFixed(1)} m2` : '';
   // A 9 s flicker is too short. Count one sustained change, suppress its
   // repeat, then count the same profile again once it has aged out.
@@ -548,6 +549,8 @@ function selftest(opts) {
   require('./world-eye.js').measure(timeline, {});
   const onsets = timeline.filter((p) => p.change).map((p) => p.seconds);
   const tests = [
+    ...require('./world-reveal.js').instrumentTests(),
+    ...require('./world-eye.js').instrumentTests(),
     [where.length === 1 && where[0].x < 12, `hidden turn: ${where.length} reveal(s)${detail}`],
     [turn.path.some((p) => p.x > 66) && !where.some((p) => p.x > 66), 'wide room reached, zero reveals'],
     [flat.eye.outside === 0 && flat.reveal.count === 0, `flat 2.6 m: ${pct(flat)} outside, ${flat.reveal.count} reveals`],

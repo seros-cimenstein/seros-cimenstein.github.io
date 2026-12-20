@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 /* Standing (where possible) and crouching plan views every metre. Area is
    the horizontal projection of the eye-level sightline fan, not an estimate
-   of lit pixels. Use the actual posture for elapsed-time statistics. */
+   of lit pixels. Use the actual posture for elapsed-time statistics.
+   A sighting needs two azimuth neighbours at the same pitch each reaching
+   1 m into the same volume, or one reaching a void or its rim floor more
+   than 2 m inside. For a shaft look for the unbounded well, not merely
+   its approach. Depth is horizontal, measured from the box entry. */
 'use strict';
 
 const S = require('../../level0/world/03-spans.js');
@@ -18,39 +22,70 @@ function sight(world, p, eye, structures, first) {
     const b = s.rect, x0 = metres(b.x0) - p.x, x1 = metres(b.x1) - p.x;
     const z0 = metres(b.z0) - p.z, z1 = metres(b.z1) - p.z;
     if (Math.hypot(Math.max(x0, -x1, 0), Math.max(z0, -z1, 0)) >= Reveal.FAR) continue;
-    boxes.push({ key, x0, x1, z0, z1, y0: s.y0 / 1000 - p.feet - eye, y1: s.y1 / 1000 - p.feet - eye });
+    boxes.push({ key, x0, x1, z0, z1, base: s.baseY / 1000,
+      y0: s.y0 / 1000 - p.feet - eye, y1: s.y1 / 1000 - p.feet - eye });
   }
   if (!boxes.length) return null;
-  return (dx, dy, dz, length) => {
-    for (const b of boxes) {
-      if (first[b.key] != null) continue;
-      let lo = 0, hi = length;
-      function clip(v, a, c) {
-        if (!v) return a < 0 && c > 0;
-        lo = Math.max(lo, (v > 0 ? a : c) / v);
-        hi = Math.min(hi, (v > 0 ? c : a) / v);
-        return hi > lo;
+  const sweeps = new Map(), point = {};
+  // The adaptive fan casts midpoint rays after the endpoints. Sort by angle
+  // before testing adjacency, including the wrap, and keep misses in order.
+  function observe(dx, dy, dz, length, kind) {
+    if (!sweeps.has(dy)) sweeps.set(dy, []);
+    sweeps.get(dy).push({ dx, dy, dz, length, kind, angle: Math.atan2(dz, dx) });
+  }
+  function penetration(b, { dx, dy, dz, length, kind }) {
+    let lo = 0, hi = length;
+    function clip(v, a, c) {
+      if (!v) return a < 0 && c > 0;
+      lo = Math.max(lo, (v > 0 ? a : c) / v);
+      hi = Math.min(hi, (v > 0 ? c : a) / v);
+      return hi > lo;
+    }
+    if (!clip(dx, b.x0, b.x1) || !clip(dz, b.z0, b.z1) || !clip(dy, b.y0, b.y1) || hi - lo < 1) return 0;
+    const shaft = b.key === 'shaft';
+    function voidAt(t, x = 0, z = 0, lift = 0) {
+      const s = world.support(p.x + dx * t + x, p.feet + eye + dy * t + lift, p.z + dz * t + z, 0, point);
+      return s && (shaft ? s.floor === -Infinity && s.ceiling === Infinity : s.floor < b.base - 1.7);
+    }
+    let inVolume = !shaft;
+    for (let t = lo + (shaft ? 0 : 2); t < hi; t += 0.25) {
+      if (!voidAt(t + Math.min(0.125, (hi - t) / 2))) continue;
+      if (t >= lo + 2) return 2;
+      inVolume = true;
+    }
+    if (kind === 'floor' && hi === length && hi - lo > 2) {
+      // A rim is a floor immediately beside the opening, not a distant
+      // carpet hit anywhere in the structure's bounding rectangle.
+      for (const sign of [-0.25, 0.25]) {
+        if (voidAt(hi, sign, 0, 0.01) || voidAt(hi, 0, sign, 0.01)) return 2;
       }
-      if (clip(dx, b.x0, b.x1) && clip(dz, b.z0, b.z1) && clip(dy, b.y0, b.y1) && hi - lo >= 0.25) {
-        // Seeing a shaft's entrance or its ladder is not seeing the well.
-        // Require a real unbounded column on the unoccluded part of the ray.
-        if (b.key === 'shaft') {
-          let voidSeen = false;
-          const point = {};
-          for (let t = lo + 0.125; t <= hi; t += 0.25) {
-            const s = world.support(p.x + dx * t, p.feet + eye + dy * t, p.z + dz * t, 0, point);
-            if (s && s.floor === -Infinity && s.ceiling === Infinity) { voidSeen = true; break; }
+    }
+    return inVolume ? 1 : 0;
+  }
+  observe.finish = () => {
+    for (const rays of sweeps.values()) {
+      rays.sort((a, b) => a.angle - b.angle);
+      for (const b of boxes) {
+        if (first[b.key] != null) continue;
+        let previous = 0, start = 0;
+        for (let i = 0; i < rays.length; i++) {
+          const depth = penetration(b, rays[i]);
+          const wraps = i > 0 && i === rays.length - 1 && start;
+          if (depth === 2 || depth && (previous || wraps)) {
+            first[b.key] = p.seconds;
+            break;
           }
-          if (!voidSeen) continue;
+          if (!i) start = depth;
+          previous = depth;
         }
-        first[b.key] = p.seconds;
       }
     }
   };
+  return observe;
 }
 
 function profile(world, p, eye, observe, active) {
-  const view = Reveal.map(world, p, eye, active && !(p.distance % 2), observe);
+  const view = Reveal.map(world, p, eye, active, observe);
   // A second floor needs evidence of a surface at least a standing body
   // away in height. A horizontal ray flying over a hole is not evidence.
   const hit = {};
@@ -60,7 +95,7 @@ function profile(world, p, eye, observe, active) {
     for (const dy of [-1, -0.3, -0.1, 0.3]) {
       world.ray(p.x, p.feet + eye, p.z, dx, dy, dz, Reveal.FAR, hit);
       const d = hit.distance / Math.sqrt(1 + dy * dy);
-      if (observe) observe(dx, dy, dz, d);
+      if (observe) observe(dx, dy, dz, d, hit.kind);
       if (hit.tile && (hit.kind === 'floor' || dy > 0)) {
         const level = S.floor(hit.tile, hit.index, p.x + d * dx, p.z + d * dz);
         // An upper span can be visible over its sill without showing any
@@ -86,7 +121,7 @@ function sample(world, p, context, first, flatOnly = false) {
     finish: `${f.floor}/${f.wall}/${f.ceiling}`, rx: s.tile.rx, rz: s.tile.rz, district: zone.district });
   p.typology = context.district(p)?.typology;
   if (flatOnly) {
-    if (!(p.distance % 2)) p.active = Reveal.map(world, p, p.crouched ? 1 : 1.6, true);
+    p.active = Reveal.map(world, p, p.crouched ? 1 : 1.6, true);
     return;
   }
   const observe = first.shaft != null && first.great != null ? null :
@@ -94,6 +129,7 @@ function sample(world, p, context, first, flatOnly = false) {
   p.standing = p.crouched ? null : profile(world, p, 1.6, observe, true);
   p.crouch = profile(world, p, 1, p.crouched ? observe : null, p.crouched);
   p.active = p.standing || p.crouch;
+  if (observe) observe.finish();
   p.usual = Math.abs(p.clear - 2.6) <= 0.0005 && p.active.viewBand === 'middle' && !p.active.offDatum &&
     s.gradeX === 0 && s.gradeZ === 0;
   if (first.shaft === p.seconds) p.shaft = true;
@@ -157,5 +193,42 @@ function summary(rows, gateShaft = true) {
     `another floor ${pct('otherFloor')}, crouched ${pct('crouchSeconds')}` };
 }
 
-module.exports = { sample, profile, measure, summary };
+function instrumentTests() {
+  // Analytic aperture: 20 cm cannot be represented on the 25 cm grid.
+  // A 12 m radius room continues into a straight 60 m lane along +X,
+  // across the angular seam. Compare a slit with a real opening.
+  const p = { x: 0, z: 0, feet: 0, floor: 0, seconds: 1, clear: 2.6, ceiling: 2.6 };
+  const lane = (width) => profile({
+    ray(x, y, z, dx, dy, dz, far, hit) {
+      const reach = dx > 0 ? Math.min(60 / dx, width / (2 * Math.abs(dz))) : 0;
+      hit.distance = Math.min(far, Math.max(12, reach));
+      hit.nx = hit.nz = 0;
+    }
+  }, p, 1.6, null, false);
+  const slit = lane(0.2), wide = lane(2);
+  function seen(lengths, shaft = false) {
+    const first = {};
+    const geometry = { support: () => shaft ? { floor: -Infinity, ceiling: Infinity } : { floor: 0, ceiling: 6 } };
+    const observe = sight(geometry, p, 1.6, [{
+      kind: shaft ? 'shaft' : 'stairHall', rect: { x0: 40, z0: -4, x1: 80, z1: 4 }, baseY: 0, y0: 0, y1: 6000
+    }], first);
+    // The middle ray arrives last, as in adaptive midpoint refinement.
+    for (const i of [0, 2, 1, 3]) {
+      const a = i === 3 ? Math.PI : (i - 1) * 0.01;
+      observe(Math.cos(a), 0, Math.sin(a), lengths[i] ?? 8, 'wall');
+    }
+    observe.finish();
+    return first[shaft ? 'shaft' : 'great'] != null;
+  }
+  return [
+    [slit.rayLongest >= 60 && slit.viewBand === 'short' && wide.viewBand === 'long',
+      `0.2 m slit: ${slit.rayLongest.toFixed(1)} m ray, ${slit.longest.toFixed(1)} m bundle; 2 m gap: ${wide.longest.toFixed(1)} m bundle`],
+    [!seen([8, 10.3, 8]) && !seen([10.3, 10.3, 10.3]) && !seen([11.5, 8, 11.5]) && seen([8, 11.5, 11.5]),
+      '0.3 m nick and non-neighbours rejected; adjacent 1.5 m penetrations seen'],
+    [!seen([8, 10.3, 8], true) && !seen([8, 12, 8], true) && seen([8, 12.1, 8], true),
+      'shaft: one ray needs more than 2 m into the well']
+  ];
+}
+
+module.exports = { sample, profile, measure, summary, instrumentTests };
 if (require.main === module) require('./world-walker.js').main('eye');

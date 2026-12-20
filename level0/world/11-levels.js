@@ -9,14 +9,15 @@
     try { require.resolve(file); } catch (e) { if (e.code === 'MODULE_NOT_FOUND') return null; throw e; }
     return require(file);
   }
-  const api = factory(node ? require('./10-district.js') : root.WorldDistrict,
+  const api = factory(node ? require('./01-base.js') : root.WorldBase,
+    node ? require('./10-district.js') : root.WorldDistrict,
     node ? require('./03-spans.js') : root.WorldSpans,
     node ? require('./05-kinds.js') : root.WorldKinds,
     node ? optional('./30-structures.js') : root.WorldStructures,
     node ? optional('./40-joins.js') : root.WorldJoins);
   root.WorldLevels = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (D, S, { FLOOR }, Structures, Joins) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function ({ BAND }, D, S, { FLOOR }, Structures, Joins) {
   const { rect, width, depth, grow, middle, frame } = D;
   function entry(plan, r, baseY) {
     const { kind, params, y0, y1, ports } = plan;
@@ -53,8 +54,11 @@
     const { kind, x, z } = site, shaft = kind === 'shaft';
     const { core } = cell;
     const maxW = shaft ? 88 : width(core) - 88, maxD = shaft ? 88 : depth(core) - 88;
-    const key = { x, z, salt: 0 };
-    const plan = Structures && Structures.plan(kind, seed, key, { minW: 0, minD: 0, maxW, maxD, storeys: 2 });
+    let plan;
+    if (Structures) for (let salt = 0; salt <= 6; salt++) {
+      plan = Structures.plan(kind, seed, { x, z, salt }, { minW: 0, minD: 0, maxW, maxD, storeys: 2 });
+      if (!site.front || plan.ports.some(a => !a.y && a.side === site.front)) break;
+    }
     const w = plan ? plan.w : maxW, d = plan ? plan.d : maxD;
     const left = Math.max(core.x0 + 44, Math.min(x - Math.floor(w / 2), core.x1 - 44 - w));
     const top = Math.max(core.z0 + 44, Math.min(z - Math.floor(d / 2), core.z1 - 44 - d));
@@ -66,19 +70,77 @@
   // port. It can line up through several walls; a gallery, a thick enough
   // jamb or a turn in the collar can still hide it. This is sight, not a
   // walkable route through the district or through the structure itself.
-  function vistas(seed, region) {
+  function vistas(seed, region, Regions) {
     region.vistas = [];
-    if (!region.home || !Structures) return;
-    for (const site of [region.site, ...region.shafts]) {
-      const { plan, r } = reserve(seed, site, region.districts[site.district]);
+    region.precincts = [];
+    if (!Structures) return;
+    const sites = [region.site, ...region.shafts].map(site => ({ site, cell: region.districts[site.district] }));
+    for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) {
+      if (!x && !z) continue;
+      const candidate = Regions.landmark(seed, region.rx + x, region.rz + z);
+      if (D.overlap(region.bounds, grow(candidate.cell.bounds, 700))) sites.push(candidate);
+    }
+    for (const { site, cell } of sites) {
+      const { plan, r } = reserve(seed, site, cell);
+      if (site.kind !== 'shaft') region.precincts.push(r);
       for (const a of plan.ports) {
         if (a.y || a.role !== 'approach') continue;
         const { box } = frame(r.x0 + a.x, r.z0 + a.z, a.side);
         const half = Math.min(12, Math.floor(a.width / 2) + 2);
-        region.vistas.push({ rect: box(-half, 0, half, site.kind === 'shaft' ? 204 : 312),
-          axis: a.side[1], sill: 1140 + half * 10, head: Math.min(2010, a.height) });
+        // An oblique glance across an adjoining floor should catch the
+        // landmark too. Splay in square steps, not a diagonal sawtooth.
+        const shaft = site.kind === 'shaft', reach = shaft ? 224 : 368;
+        const stride = shaft ? reach : 48;
+        for (let v = 0; v < reach; v += stride) {
+          const w = half + (shaft ? 4 : 16 * (v / stride + 1));
+          const band = box(-w, v, w, Math.min(v + stride, reach));
+          if (!D.overlap(region.bounds, band)) continue;
+          region.vistas.push({ rect: band, axis: a.side[1], sill: 1120 + half * 10,
+            head: Math.min(2020, a.height), clear: box(-half, v, half, Math.min(v + stride, reach)) });
+        }
       }
     }
+  }
+
+  // The well is endless, the repeated landing isn't. Beyond the ordinary
+  // storeys the wall opens onto a single-storey wing every few flights.
+  // Reuse the shaft's real mouth positions so the two ladder wells, their
+  // piers and the rail round the void can never be cut by the extension.
+  function landings(p, item) {
+    const { pitch, clear } = item.params, bandHeight = BAND * 250;
+    const doors = [];
+    for (const port of item.ports) {
+      const { box } = frame(port.x, port.z, port.side);
+      for (let d = 210; d >= 40; d -= 10) {
+        const w = Math.min(44, Math.floor(d / 3));
+        const field = box(-w, 0, w, d);
+        if (!p.inside(grow(field, 4))) continue;
+        doors.push({ box, w, d, half: port.width / 2 });
+        break;
+      }
+    }
+    if (!doors.length) return;
+    const wing = p.zone(item.rect), stride = p.stream('shaft.wings')(3, 4);
+    p.upper.push((b, band) => {
+      const lo = Math.floor((band * bandHeight - 8000) / pitch);
+      const hi = Math.floor((band + 1) * bandHeight / pitch);
+      for (let i = lo; i <= hi; i++) {
+        if (Math.abs(i) < 5 || i % stride) continue;
+        const draw = p.stream('shaft.wing.' + i);
+        const { box, w, d, half } = doors[draw(0, doors.length - 1)];
+        const length = draw(Math.max(34, Math.floor(d / 2)), d);
+        const left = draw(10, w), right = draw(11, w);
+        const y = pitch * i, h = [2100, 2600, 4200, 6700][draw(0, 3)];
+        b.carve(box(-half, -2, half, 0), y, y + Math.min(h, clear), wing);
+        b.carve(box(-left, 0, right, length), y, y + h, wing);
+        const step = draw(8, 16), wall = draw(2, 6);
+        b.solid(box(-left, step, -4, step + wall), y, y + h);
+        if (length > 60) {
+          const v = draw(30, length - 16);
+          b.solid(box(draw(-3, 6), v, right, v + draw(2, 8)), y, y + h);
+        }
+      }
+    });
   }
 
   function structure(p) {
@@ -89,7 +151,7 @@
     const { plan, r } = reserve(seed, site, cell), { x0: left, z0: top } = r;
     p.close(r); p.mask.push([r, 0]); p.taken.push(grow(r, 3));
     if (!plan) { info.structures.push({ kind, rect: r, missing: true, ports: [], baseY: 0 }); return; }
-    const item = entry(plan, r, 0), draw = p.stream('structure.aprons');
+    const item = entry(plan, r, 0), draw = p.fixed('structure.aprons');
     info.structures.push(item);
     p.ops.push((b, band) => Structures.build(b, left, top, 0, plan, band));
     for (const a of item.ports) {
@@ -107,7 +169,7 @@
         a.access = terrace(p, r, a, draw);
       }
     }
-    if (shaft) { p.storey(-1); p.storey(1); }
+    if (shaft) { p.storey(-1); p.storey(1); landings(p, item); }
   }
 
   // The catalogue's long direction is local z. Turn the whole section,
@@ -146,6 +208,10 @@
     const ascent = draw(0, 3) ? 'stair' : 'ladder';
     const kinds = [ascent];
     if (draw(0, 4) < 3) kinds.push(draw(0, 1) ? 'drop' : 'chute');
+    // A basement without a one-way link can become a trap: both ways
+    // through the upper landing look like the back of a wall from below.
+    // Lift the whole far end of the carpet into the next ordinary floor.
+    const release = base < 0 && kinds.length === 1 ? p.stream('gallery.release')(24, 31) : 0;
     const plans = kinds.map((kind, i) => Joins && Joins.plan(kind, seed,
       { x: cell.x, z: cell.z, salt: info.rerolls * 2 + i }, { rise: i ? -rise : rise, maxW: 24, maxD: 88 }));
     const form = p.stream('gallery.section'), swap = form(0, 1);
@@ -160,11 +226,20 @@
     const third = draw(0, 3) === 0 && Joins && Joins.plan('stair', seed,
       { x: cell.x, z: cell.z, salt: -info.rerolls - 1 }, { rise: loftRise, maxW: 18, maxD: 76 });
     const across = shape === 0 || edge ? form(17, 29) : form(32, 65);
-    const outer = shape === 0 ? form(16, 26) : shape === 2 ? form(52, 84) : form(23, 61);
-    const gap = shape === 0 ? form(8, 16) : form(12, 41), front = form(24, 63);
-    const w = plans.reduce((s, a) => s + (a ? a.w : 24) + 4, across + outer + gap) + (third ? third.w + 10 : 0);
-    const d = Math.max(third ? third.d : 0, ...plans.map(a => a ? a.d : 88)) + front +
-      (shape === 0 ? form(54, 106) : form(18, 49));
+    let outer = shape === 0 ? form(16, 26) : shape === 2 ? form(52, 84) : form(23, 61);
+    const gap = shape === 0 ? form(8, 16) : form(12, 41);
+    let front = form(24, 63);
+    const width = plans.reduce((s, a) => s + (a ? a.w : 24) + 4, across + gap) + (third ? third.w + 10 : 0);
+    const length = Math.max(third ? third.d : 0, ...plans.map(a => a ? a.d : 88));
+    const back = Math.max(release + 10, shape === 0 ? form(54, 106) : form(18, 49));
+    // Limit the stacked floor to 1,400 m². Trim the empty margins first;
+    // never shorten an actual flight, landing or its walkable clearance.
+    const limit = 1400 * 16;
+    outer = Math.max(16, Math.min(outer, Math.floor(limit / (length + front + back)) - width));
+    const w = width + outer;
+    const d = Math.min(Math.floor(limit / w), length + front + back);
+    front = Math.min(front, d - length - Math.max(12, release + 10));
+    if (front < 24) return;
     const placed = p.place(draw, swap ? d : w, swap ? w : d, 10, 180);
     if (!placed) return;
     const r = map(placed), ops = [];
@@ -222,8 +297,23 @@
       const item = route(plan, box, y);
       if (open) item.open = true;
       info.joins.push(item);
-      if (i) info.waysBack.push({ from: item.ports[1], to: item.ports[0], via: 0 });
+      if (!item.ports[1].walk) info.waysBack.push({ from: item.ports[1], to: item.ports[0], via: 0 });
       left += plan.w + gap + 4;
+    }
+    if (release) {
+      const start = r.z1 - release, flight = rect(r.x0 + 2, start, r.x1 - 2, r.z1);
+      const apron = rect(r.x0, start, r.x1, r.z1);
+      const stairs = p.zone(flight, undefined, FLOOR.STAIR, roof);
+      ops.push(b => {
+        b.solid(apron, base, roof);
+        b.stairs(flight, { axis: 'z', floor: base, rise, going: 1, ceiling: roof, zone: stairs });
+      });
+      const box = map(flight), axis = swap ? 'x' : 'z';
+      const ports = [0, 1].map(i => ({ ...middle(box), [axis]: box[axis + i],
+        y: i ? 0 : base, width: w - 4, height: i ? roof : roof - base,
+        side: (i ? '+' : '-') + axis, role: i ? 'top' : 'approach', walk: true }));
+      info.joins.push({ kind: 'stair', rect: box, baseY: base, y0: base, y1: roof,
+        params: { going: 1, run: release }, open: true, ports });
     }
     if (third) info.joins.push(info.loft);
     // At the flanks of the gallery are small closed bays with offset
@@ -234,7 +324,7 @@
     function rooms(y, ceiling, side) {
       const rear = side === '-z', right = side === '-x';
       const start = !right && lateral ? cut.z1 + 4 : top;
-      const limit = right && notch ? notch.z0 : r.z1;
+      const limit = right && notch ? notch.z0 : r.z1 - release;
       const { box } = rear ? frame(r.x0 + 28, r.z1, side) :
         frame(right ? r.x1 : r.x0, start, side);
       const length = rear ? w - 56 : limit - start;
@@ -264,7 +354,7 @@
       const pier = rect(a, r.z0, a + length, r.z0 + long);
       close(pier);
     }
-    const notch = shape >= 2 && !third ?
+    const notch = shape >= 2 && !third && !release ?
       rect(r.x1 - form(Math.floor(outer / 2), outer - 4), r.z1 - form(Math.floor(d / 4), d - front), r.x1, r.z1) : null;
     if (notch) {
       close(notch);
@@ -272,14 +362,19 @@
     }
     rooms(high, roof, '+x');
     if (!third) rooms(high, roof, '-x');
-    if (!notch) rooms(high, roof, '-z');
+    if (!notch && !release) rooms(high, roof, '-z');
     rooms(base, base + 2600, '-x');
     if (wing(0, 3)) rooms(base, base + 2600, '+x');
-    if (!notch && wing(0, 1)) rooms(base, base + 2600, '-z');
+    if (!notch && !release && wing(0, 1)) rooms(base, base + 2600, '-z');
     if (third) {
       rooms(high + loftRise, loftRoof, '+x');
       rooms(high + loftRise, loftRoof, '-z');
     }
+    // A last compressed part of the floor before it opens back onto
+    // the ordinary, single-level plate. Leave the last flight untouched.
+    const exit = rect(r.x0, Math.max(lastFlight + 4, r.z1 - wing(8, 19)), notch ? notch.x0 : r.x1, r.z1);
+    const head = wing(18, 22) * 100;
+    if (exit.z1 - exit.z0 >= 6) ops.push(b => b.solid(exit, head, base ? roof : 2600));
     p.ops.push(b => {
       const local = swap ? transverse(b) : b;
       for (const op of ops) op(local);

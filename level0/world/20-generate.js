@@ -25,14 +25,21 @@
     const { node, link, info, reveals } = p;
     const draw = p.stream('district.sequence');
     const find = () => p.place(draw, draw(8, 24), draw(8, 24), 0, 60) || p.place(draw, 6, 6, 0, 200);
-    const centre = find();
+    const centre = reveals.find(t => t.junction)?.junction || find();
     if (!centre) return false;
-    const junction = node('junction', centre);
+    const junction = node('junction', centre), forks = new Map([[centre, junction]]);
     const extra = info.structures.length * 2 + (info.overlook ? 2 : 0) + info.waysBack.length + (info.loft ? 1 : 0);
-    for (const t of reveals.slice(0, Math.floor((18 - extra) / 3))) {
+    for (const t of reveals) {
+      const landing = t.junction || centre;
+      if (info.graph.nodes.length + (forks.has(landing) ? 3 : 4) + extra > 19) break;
       const a = node('approach', t.approach), b = node('squeeze', t.squeeze);
       const c = node('reveal', t.reveal, 0, { ...t.turn, hint: t.hint, side: t.side });
-      link(a, b, 'turn'); link(b, c, 'turn'); link(c, junction);
+      if (!forks.has(landing)) {
+        const fork = node('junction', landing);
+        forks.set(landing, fork);
+        link(fork, junction); link(junction, fork);
+      }
+      link(a, b, 'turn'); link(b, c, 'turn'); link(c, forks.get(landing));
     }
     const far = node('farRoom', reveals.length ? reveals[0].far : centre);
     link(junction, far);
@@ -51,6 +58,8 @@
         const j = info.joins[1];
         const drop = node(j.kind, j.rect, above / 3500);
         link(high, drop); link(drop, low, j.kind, j.ports[0]);
+      } else if (info.joins[1] && info.joins[1] !== info.loft) {
+        link(high, low, info.joins[1].kind, info.joins[1].ports[1]);
       } else link(high, low, info.joins[0].kind, info.joins[0].ports[1]);
     }
     for (const s of info.structures) if (!s.missing) {
@@ -82,9 +91,18 @@
       Layout.bearing(p);
       Passages.gates(p);
       Passages.streets(p);
+      Passages.outlets(p);
       Routes.edges(p);
+      // A view can go through the later mass (window slots), but never
+      // through an occupied gallery. Its apron stays open in either case.
+      const first = p.taken.length;
+      for (const v of r.vistas) if (D.overlap(v.clear, p.info.bounds)) p.taken.push(v.clear);
+      const count = p.taken.length - first;
       Levels.gallery(p);
-      Passages.reserve(p);
+      p.taken.splice(first, count);
+      Layout.divide(p);
+      Passages.leads(p);
+      Passages.describe(p);
       if (!Section.apply(p)) continue;
       Layout.fill(p);
       Passages.approaches(p);
@@ -102,8 +120,16 @@
     if (r.home && plan) {
       r.home.waysOut.length = Math.min(r.home.waysOut.length, plan.ports.filter(a => a.role !== 'view').length);
     }
-    Routes.plan(seed, r, great);
-    Levels.vistas(seed, r);
+    const ports = plan ? plan.ports.filter(a => !a.y && a.role === 'approach')
+      .map(a => ({ ...a, x: great.x0 + a.x, z: great.z0 + a.z })) : [];
+    Routes.plan(seed, r, great, ports);
+    Levels.vistas(seed, r, Regions);
+    Passages.pairs(seed, r, p => {
+      Routes.carve(p);
+      Levels.structure(p);
+      Routes.exits(p);
+      Layout.bearing(p);
+    });
     return r;
   }
 
