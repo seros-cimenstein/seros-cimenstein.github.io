@@ -1,0 +1,272 @@
+/* Region-scale circulation. The two avenues skirt the great structure, not
+   its centre. Every home way starts in a small turning chamber then feeds
+   one of the avenues. These reservations precede every district's infill. */
+'use strict';
+
+(function (root, factory) {
+  const node = typeof module === 'object' && module.exports;
+  const api = factory(node ? require('./01-base.js') : root.WorldBase,
+    node ? require('./02-regions.js') : root.WorldRegions,
+    node ? require('./10-district.js') : root.WorldDistrict);
+  root.WorldRoutes = api;
+  if (node) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function ({ rng, REGION }, Regions, D) {
+  const { rect, grow, overlap, frame, even } = D;
+  const pointBox = (x, z) => rect(x, z, x, z);
+  function line(a, b, half) {
+    return grow(rect(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z)), half);
+  }
+
+  // Keep a shaft in each 224 m catchment. Prefer an approach on the way to
+  // the landmark over one looking into the back of an unrelated district.
+  function anchorShafts(seed, r) {
+    const chosen = [];
+    for (const old of r.shafts) {
+      const x0 = r.bounds.x0 + (old.x >= r.rx * REGION ? REGION / 2 : 0);
+      const z0 = r.bounds.z0 + (old.z >= r.rz * REGION ? REGION / 2 : 0);
+      const draw = rng(seed, 'shaft.frontage', x0, z0);
+      let best, cost = Infinity;
+      function trySite(x, z) {
+        if (Math.abs(x - x0 - 448) > 300 || Math.abs(z - z0 - 448) > 300) return;
+        const district = Regions.districtAt(r, x, z), c = r.districts[district].core;
+        if (district === r.site.district || Math.min(x - c.x0, c.x1 - x, z - c.z0, c.z1 - z) < 66) return;
+        if (chosen.some(p => p.district === district || (p.x - x) ** 2 + (p.z - z) ** 2 < 480 * 480)) return;
+        const pad = grow(pointBox(x, z), 50);
+        if (r.home && (overlap(grow(pad, 20), r.home.bounds) || r.home.waysOut.some(g => overlap(g.turn.core, pad)))) return;
+        let nearest = 1000;
+        for (const a of r.lanes) {
+          if (overlap(a.rect, pad)) return;
+          const dx = Math.max(a.rect.x0 - x, x - a.rect.x1, 0), dz = Math.max(a.rect.z0 - z, z - a.rect.z1, 0);
+          // There are side openings and a forward opening on the -z face.
+          if (x < a.rect.x1 && x > a.rect.x0 && z < a.rect.z0) continue;
+          nearest = Math.min(nearest, Math.max(dx, dz) + (a.feeder ? 8 : 0));
+        }
+        const score = nearest + draw(0, 13);
+        if (score < cost) { best = { x, z, district, kind: 'shaft' }; cost = score; }
+      }
+      trySite(old.x, old.z);
+      for (let i = 0; i < 110; i++) trySite(x0 + 2 * draw(74, 374), z0 + 2 * draw(74, 374));
+      chosen.push(best || old);
+    }
+    r.shafts = chosen;
+  }
+
+  function plan(seed, r, great) {
+    const draw = rng(seed, 'region.avenues', r.rx, r.rz);
+    const sx = r.site.x < r.rx * REGION ? -1 : 1, sz = r.site.z < r.rz * REGION ? -1 : 1;
+    function side(axis, sign) {
+      const near = great[axis + (sign < 0 ? '1' : '0')] - sign * draw(28, 38);
+      if (r.home && sign * (near - r.home.bounds[axis + (sign < 0 ? '0' : '1')]) < 176) {
+        const far = great[axis + (sign < 0 ? '0' : '1')] + sign * 18;
+        const margin = r.home.bounds[axis + (sign < 0 ? '0' : '1')] + sign * 176;
+        return even(sign * Math.max(far * sign, margin * sign));
+      }
+      return even(near);
+    }
+    const x = side('x', sx), z = side('z', sz);
+    const axes = r.axes, count = r.home ? 2 : axes.length;
+    r.axes = []; r.lanes = [];
+    for (let i = 0; i < count; i++) {
+      const alongX = i ? axes[0].a.x === axes[0].b.x : axes[0].a.x !== axes[0].b.x;
+      const axis = alongX ? 'x' : 'z', sign = alongX ? sx : sz;
+      const farEnd = r.bounds[axis + (sign < 0 ? '0' : '1')] - sign * draw(20, 50) * 2;
+      const length = Math.min(1600, Math.max(r.home ? 1270 : 600, Math.abs(farEnd - r.site[axis]) + draw(410, 1360)));
+      const start = sign < 0 ? farEnd : farEnd - length;
+      const a = { x, z, [axis]: start }, b = { x, z, [axis]: start + length };
+      r.axes.push({ a, b });
+      r.lanes.push({ rect: line(a, b, draw(4, 7) * 2), axis });
+    }
+    if (r.home) for (const way of r.home.waysOut) {
+      const axis = way.side[1], hand = axis === 'x' ? sz : sx;
+      const { box, at } = frame(way.x, way.z, way.side, hand);
+      const half = way.width / 2, a = draw(7, 11) * 2, b = a + draw(3, 4) * 2;
+      const edge = draw(11, 16) * 2, aperture = draw(2, 3) * 2, end = b + draw(4, 6) * 2;
+      const u = even(edge + aperture / 2), start = at(u, end);
+      const stop = { ...start, [axis]: axis === 'x' ? x : z };
+      const core = box(-half - 6, 0, edge + aperture + 6, end);
+      way.turn = { core, approach: box(-half, 0, half, a - 6), neck: box(-4, a - 6, 4, a),
+        squeeze: box(-half, a, edge + aperture + 4, b), reveal: box(edge, b, edge + aperture, end),
+        turn: at(edge, (a + b) / 2), side: way.side, far: grow(pointBox(stop.x, stop.z), 3) };
+      const lane = line(start, stop, 2 * draw(6, 8));
+      lane[axis + (way.side[0] === '-' ? '1' : '0')] = start[axis];
+      r.lanes.push({ rect: lane, axis, feeder: true, start, stop, hand, side: way.side });
+    }
+    // An avenue has an end, not an equally promising way back out of the
+    // region. End it just past the furthest transverse approach.
+    if (r.home) for (const avenue of r.lanes.filter(l => !l.feeder)) {
+      const { axis, rect: road } = avenue, sign = axis === 'x' ? sx : sz;
+      const approaches = r.lanes.filter(l => l.feeder && l.axis !== axis);
+      const end = approaches.reduce((a, b) => (a.stop[axis] - b.stop[axis]) * sign < 0 ? a : b);
+      end.terminal = true;
+      const k = axis + (sign < 0 ? '1' : '0');
+      const a = r.axes.find(l => l.a[axis] !== l.b[axis]);
+      const from = sign < 0 ? a.b : a.a, to = sign < 0 ? a.a : a.b;
+      const length = Math.max(600, sign * (to[axis] - end.stop[axis]) + 14);
+      road[k] = from[axis] = to[axis] - sign * length;
+    }
+    anchorShafts(seed, r);
+    // Stations are regional, like the lines themselves. A wing belonging
+    // to the next district must not cut a hole back through the partition.
+    // Slide each turn to avoid the real gate mouths and structure landings.
+    const keep = [grow(great, 16), ...r.shafts.map(s => grow(pointBox(s.x, s.z), 50))];
+    for (const c of r.districts) for (const g of c.gates) {
+      const { box } = frame(g.x, g.z, D.opposite(g.side));
+      keep.push(box(-g.width / 2 - 4, 0, g.width / 2 + 4, 12));
+    }
+    for (const lane of r.lanes) {
+      const { axis, rect: road, feeder } = lane, other = axis === 'x' ? 'z' : 'x';
+      const sign = feeder ? (lane.side[0] === '-' ? -1 : 1) : axis === 'x' ? sx : sz;
+      const side = (sign < 0 ? '-' : '+') + axis;
+      const half = (road[other + '1'] - road[other + '0']) / 2;
+      const start = { [axis]: road[axis + (sign < 0 ? '1' : '0')], [other]: road[other + '0'] + half };
+      const length = road[axis + '1'] - road[axis + '0'];
+      const bends = rng(seed, 'avenue.turns.' + axis, start.x, start.z);
+      const long = feeder ? -1 : bends(1, Math.max(1, Math.floor(length / 200)));
+      const taken = [...keep, ...r.lanes.filter(a => a !== lane).map(a => grow(a.rect, 8))];
+      lane.bends = [];
+      for (let u = 0, i = 1; length - u > (feeder ? 260 : 326); i++) {
+        const depth = bends(16, 20) * 2;
+        const stride = i === long ? bends(124, 157) * 2 : bends(70, 99) * 2;
+        const at = Math.min(u + stride, length - depth - 60);
+        const hand = bends(0, 1) ? 1 : -1;
+        const approach = frame(start.x, start.z, side, hand);
+        let chosen;
+        for (let n = 0; n <= 100 && !chosen; n += 4) for (const shift of [n, -n]) {
+          const v = at + shift;
+          if (v < u + (feeder && !u ? 154 : 96) || v + depth + 52 > length) continue;
+          const test = approach.box(-half, v - 4, half, v + depth + 6);
+          if (taken.some(a => overlap(test, a))) continue;
+          chosen = { ...approach.at(0, v), hand, side, depth, half };
+          lane.bends.push(chosen);
+          u = v + depth;
+          break;
+        }
+        if (!chosen) u = at;
+      }
+    }
+  }
+
+  function carve(p) {
+    const draw = p.stream('district.avenue');
+    for (const { rect: r, axis, feeder } of p.region.lanes) {
+      if (!overlap(r, p.info.bounds)) continue;
+      // A tile on the far side of a jog must get the same continuous floor.
+      // District ownership is applied once, by the cutter, after the carve.
+      p.close(r); p.air(r, 0, 2600);
+      p.taken.push(r);
+      const start = r[axis + '0'], end = r[axis + '1'];
+      // The first few metres out of each turning chamber keep its low
+      // ceiling, even if that feeder runs uphill towards the avenue.
+      if (feeder) continue;
+      for (let u = start; u < end - 20;) {
+        const v = Math.min(end, u + draw(38, 72) * 2);
+        const bay = { ...r, [axis + '0']: u, [axis + '1']: v };
+        if (overlap(bay, p.info.bounds)) {
+          const lift = draw(0, 1) ? 0 : draw(9, 14) * (p.info.datum > 0 ? -10 : 10);
+          const y = p.info.datum + lift;
+          const roof = [draw(19, 23), draw(32, 49), draw(60, 82)][draw(0, 2)] * 100;
+          p.close(bay);
+          p.air(bay, y, y + roof, p.zone(bay, undefined, 0, roof));
+          p.info.section.spaces.push({ rect: bay, floor: lift ? 'terraced' : 'flat',
+            ceiling: 'flat', height: roof, rise: lift, axis });
+        }
+        u = v + draw(27, 48) * 2;
+      }
+    }
+    for (const g of p.info.gates) {
+      const { box } = frame(g.x, g.z, D.opposite(g.side));
+      const mouth = box(-g.width / 2, 0, g.width / 2, p.setback);
+      if (p.region.lanes.some(l => overlap(l.rect, mouth))) {
+        p.close(mouth); p.air(mouth, 0, 2600);
+      }
+    }
+  }
+
+  function exits(p) {
+    if (!p.home) return;
+    for (const gate of p.home.waysOut) {
+      if (gate.district !== p.info.index) continue;
+      const t = gate.turn;
+      if (!p.inside(t.core)) return false;
+      p.close(t.core); p.mask.push([t.core, 0]); p.taken.push(t.core);
+      for (const r of [t.approach, t.neck, t.squeeze, t.reveal]) p.floor(r, p.zone(r), 0);
+      p.reveals.push({ ...t, gate, hint: false });
+    }
+    return true;
+  }
+  // An offset at the end of an approach. Enter facing the blank cheek,
+  // pass behind it, and emerge *along* the next long lane. This is not
+  // allowed to put a wall across either of the great through avenues.
+  function landing(p, lane, far) {
+    const { box, at } = frame(lane.stop.x, lane.stop.z, lane.side, lane.hand);
+    const draw = p.stream('avenue.landing');
+    const end = -far - 2, back = end - draw(9, 13) * 2;
+    const start = back - draw(5, 7) * 2;
+    const reach = draw(9, 13) * 2, gap = draw(3, 4) * 2;
+    const core = box(-reach - 6, start, 14, end);
+    const pad = grow(core, 2);
+    if (!p.inside(pad) || p.taken.some(r => r !== lane.rect && overlap(pad, r))) return;
+    // Room for the final walk, parallel to the avenue. A reach all the
+    // way to a structure does not need to displace its apron or stairs.
+    const first = box(-reach + gap, end - gap - 2, 14, end - 2);
+    const farView = box(14, end - gap - 2, 122, end - 2);
+    if (p.taken.some(r => r !== lane.rect && overlap(farView, r))) return;
+    const approach = box(-6, start, 6, back);
+    const neck = box(-reach, back, 6, back + gap);
+    const squeeze = box(-reach, back + gap, -reach + gap, end - 2);
+    p.close(core); p.mask.push([core, 0]); p.taken.push(core, farView);
+    for (const r of [approach, neck, squeeze, first]) p.floor(r, p.zone(r), 0);
+    p.reveals.push({ approach, squeeze, reveal: first, turn: at(-reach + gap, end - gap - 2),
+      side: (lane.hand < 0 ? '-' : '+') + (lane.axis === 'x' ? 'z' : 'x'),
+      far: box(116, end - gap - 2, 122, end - 2), hint: false });
+  }
+  // The side of an avenue is not a pair of rails. Recessed outer walls,
+  // interrupted fins and offset ends break the oblique sightlines, then a
+  // deep return on the outside of a T makes the turn read from a distance.
+  function edges(p) {
+    const draw = p.stream('avenue.edges');
+    function mass(r, gap = 4) {
+      if (!p.inside(grow(r, 4)) || !p.free(grow(r, gap))) return false;
+      p.taken.push(r); p.wall(r);
+      return true;
+    }
+    // A shared edge may straddle two district masks. Keep the usable
+    // parts on both sides, clipping out the real gates and shaft aprons.
+    function pieces(piece, start, stop, gap = 4) {
+      if (mass(piece(start, stop), gap)) return;
+      let a = null;
+      for (let u = start; u <= stop; u += 2) {
+        const segment = piece(u, u + 2);
+        if (u < stop && p.inside(grow(segment, 4)) && p.free(grow(segment, gap))) a ??= u;
+        else if (a != null) { if (u - a >= 8) mass(piece(a, u), gap); a = null; }
+      }
+    }
+    for (const l of p.region.lanes) if (l.feeder) {
+      const { box } = frame(l.stop.x, l.stop.z, l.side, l.hand);
+      const avenue = p.region.lanes.find(a => !a.feeder && a.axis !== l.axis);
+      const far = (avenue.rect[l.axis + '1'] - avenue.rect[l.axis + '0']) / 2;
+      landing(p, l, far);
+      pieces((a, b) => box(a, far + 4, b, far + 12), -52, 64);
+      if (l.terminal) {
+        for (let i = 0; i < 5; i++) if (mass(box(-22 - 2 * i, -36, -18 - 2 * i, far))) break;
+      }
+    }
+    for (const { rect: r, axis, feeder } of p.region.lanes) {
+      if (!overlap(grow(r, 26), p.info.bounds)) continue;
+      const other = axis === 'x' ? 'z' : 'x';
+      for (let k = 0; k < 2; k++) {
+        const offset = r[other + k], end = Math.min(r[axis + '1'], p.info.bounds[axis + '1'] - 6);
+        let start = Math.max(r[axis + '0'], p.info.bounds[axis + '0'] + 6);
+        while (start + 12 < end) {
+          const stop = Math.min(end, start + draw(24, 74) * 2);
+          const extra = (feeder ? draw(2, 3) : draw(2, 9)) * 2, thick = draw(1, 7) * 2;
+          const low = k ? offset + extra : offset - extra - thick;
+          const piece = (a, b) => ({ [axis + '0']: a, [axis + '1']: b, [other + '0']: low, [other + '1']: low + thick });
+          pieces(piece, start, stop);
+          start = stop + 2 * draw(4, feeder ? 7 : 22);
+        }
+      }
+    }
+  }
+  return { plan, carve, exits, edges };
+});

@@ -146,7 +146,8 @@
       wireQuantum();
       observe();
       syncSeed();
-      if (state.roam && L.isSolid(Math.floor(state.roam.x), Math.floor(state.roam.z))) exitRoam(true);
+      // Test only the point that the new seed might have made solid. Do not move it.
+      if (state.roam && S.bodyWorld.pushOut(state.roam.x, state.roam.z, 0)[2]) exitRoam(true);
       state.stale = true;
       pumpBake();
       requestFrame();

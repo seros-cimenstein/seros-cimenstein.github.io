@@ -22,7 +22,7 @@
 (function (win) {
   function install(S) {
     const state = S.st;
-    const { L, bench, cam, wrap, DEG } = S;
+    const { L, bodyWorld, bench, cam, wrap, DEG } = S;
     let requestFrame, syncSettings;
 
     const SLOT = 1;                     // figure slot
@@ -35,6 +35,7 @@
     const PERSONAL = 1.08;              // soft bubble around the player so approaches never clip
     const HEIGHT = 1.75;                 // standing collision height
     const STEP = 0.5;                    // beyond this floor change he needs a different route
+    const RISER = 0.35;                  // step allowance when pushing against walls
     // Ankle to foot joint (8.1 cm), toe offset (4.5), capsule radius (4) and fur (~2).
     const SHOE = 0.19;
     const MOODS = new Set(['creep', 'amble', 'lurch', 'run', 'pause']);
@@ -46,30 +47,6 @@
     let wait = roll(40, 90);            // seconds of walking until he may come; then 2 to 4 min
     let p = null, lastT = 0, timer = 0, manual = false;
     const body = {};
-
-    // A ball of radius r at height y pushed out of the solid cells around it, as [x, z] (cq).
-    const cq = [0, 0];
-    function cellPush(x, z, r, y) {
-      for (let it = 0; it < 2; it++) {
-        let moved = false;
-        const cx = Math.floor(x), cz = Math.floor(z);
-        for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
-          if (!L.isSolid(i, j, y)) continue;
-          const px = x < i ? i : x > i + 1 ? i + 1 : x, pz = z < j ? j : z > j + 1 ? j + 1 : z;
-          const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
-          if (d >= r) continue;
-          if (d > 1e-9) { x += dx / d * (r - d); z += dz / d * (r - d); }
-          else {
-            const l = x - i, rr = i + 1 - x, t = z - j, b = j + 1 - z, m = Math.min(l, rr, t, b);
-            if (m === l) x = i - r; else if (m === rr) x = i + 1 + r; else if (m === t) z = j - r; else z = j + 1 + r;
-          }
-          moved = true;
-        }
-        if (!moved) break;
-      }
-      cq[0] = x; cq[1] = z;
-      return cq;
-    }
 
     // Keep him out of the player's camera cylinder when approaching on the same storey.
     const pq = [0, 0];
@@ -86,70 +63,27 @@
       return pq;
     }
 
-    // Walls at his level: solid cells on that storey, deep maze's 0.45 m wall slabs, guardrails.
-    const wallAt = (x, z, feet, radius = 0.25) => {
-      if (L.isSolid(x, z, feet)) return true;
-      const q = L.segPush(x, z, radius, feet, HEIGHT, 0.35);
-      return q[2] === 1 || Math.abs(q[0] - x) + Math.abs(q[1] - z) > 1e-6;
-    };
-
-    function shoeClear(x, z, feet) {
-      if (wallAt(x, z, feet, SHOE)) return false;
-      // A cell wall can catch the edge of the shoe even when its centre is on carpet.
-      const ix = Math.floor(x), iz = Math.floor(z);
-      const nx = x - ix < SHOE ? ix - 1 : ix + 1 - x < SHOE ? ix + 1 : ix;
-      const nz = z - iz < SHOE ? iz - 1 : iz + 1 - z < SHOE ? iz + 1 : iz;
-      if (nx !== ix && L.isSolid(nx, iz, feet) || nz !== iz && L.isSolid(ix, nz, feet)) return false;
-      if (nx === ix || nz === iz) return true;
-      const dx = x - Math.max(nx, Math.min(nx + 1, x)), dz = z - Math.max(nz, Math.min(nz + 1, z));
-      return dx * dx + dz * dz >= SHOE * SHOE || !L.isSolid(nx, nz, feet);
-    }
+    const wallAt = (x, z, feet) => !!bodyWorld.pushOut(x, z, 0.25, feet, HEIGHT, RISER, 'wall')[2];
 
     function hasFloor(sup, feet) {
       return !sup.solid && Math.abs(sup.floorY - feet) <= STEP && sup.ceilY - sup.floorY >= HEIGHT;
-    }
-
-    // Check the floor along the whole proposed move, including any wall/player correction.
-    // A landing on the same storey doesn't imply there is carpet between here and there.
-    function floorSpan(x0, z0, x, z, feet, shoe = false) {
-      const dx = x - x0, dz = z - z0, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.05));
-      // Cutouts occupy grid cells. Sample each crossed cell as well, even if the route
-      // only clips its corner between two of the regular probes.
-      const gridT = (a, d) => d > 0 ? (Math.floor(a) + 1 - a) / d :
-        d < 0 ? (Math.ceil(a) - 1 - a) / d : Infinity;
-      let tx = gridT(x0, dx), tz = gridT(z0, dz);
-      const at = t => {
-        const sx = t === 1 ? x : x0 + dx * t, sz = t === 1 ? z : z0 + dz * t;
-        return (!shoe || shoeClear(sx, sz, feet)) && hasFloor(L.supportAt(sx, sz, feet + 0.3), feet);
-      };
-      for (let i = 1, prev = 0; i <= n;) {
-        const t = Math.min(i / n, tx, tz);
-        if (((t === tx || t === tz || prev !== (i - 1) / n) && !at((prev + t) / 2)) || !at(t)) return prev;
-        if (t === tx) tx += 1 / Math.abs(dx);
-        if (t === tz) tz += 1 / Math.abs(dz);
-        if (t === i / n) i++;
-        prev = t;
-      }
-      return 1;
     }
 
     function sleeperTerrain(level, avoidPlayer) {
       return {
         solid: (x, z) => {
           const feet = level();
-          return wallAt(x, z, feet) || !hasFloor(L.supportAt(x, z, feet + 0.3), feet);
+          return wallAt(x, z, feet) || !hasFloor(bodyWorld.supportAt(x, z, feet + 0.3), feet);
         },
         ground: (x, y, z, out) => {
-          const feet = level(), sup = L.supportAt(x, z, feet + 0.3);
+          const feet = level(), sup = bodyWorld.supportAt(x, z, feet + 0.3);
           out[0] = hasFloor(sup, feet) ? sup.floorY : NaN;
           out[1] = sup.ceilY;
         },
-        floorSpan: (x0, z0, x, z) => floorSpan(x0, z0, x, z, level()),
-        footSpan: (x0, z0, x, z) => floorSpan(x0, z0, x, z, level(), true),
+        floorSpan: (x0, z0, x, z) => bodyWorld.floorSpan(x0, z0, x, z, level(), HEIGHT, STEP, RISER),
+        footSpan: (x0, z0, x, z) => bodyWorld.floorSpan(x0, z0, x, z, level(), HEIGHT, STEP, RISER, SHOE),
         push: (x, y, z, r) => {
-          const feet = level(), c = cellPush(x, z, r, feet);
-          const q = L.segPush(c[0], c[1], r, feet, HEIGHT, 0.35);
-          const pr = L.propPush(q[0], q[1], r, feet + 0.05, feet + HEIGHT);
+          const feet = level(), pr = bodyWorld.pushOut(x, z, r, feet, HEIGHT, RISER, 'person');
           return avoidPlayer && r >= 0.25 ? playerPush(pr[0], pr[1], r, feet) : pr;
         },
       };
@@ -163,13 +97,13 @@
       if (d2 > 30 * 30) return false;
       const half = Math.atan2(state.view.w * 0.5, state.view.f) * R2D + 40 / Math.sqrt(d2 + 1);
       if (d2 > 1.5 && Math.abs(wrap(Math.atan2(dx, dz) * R2D - cam.yaw)) > half) return false;
-      return L.visible3(cam.eye[0], cam.eye[1], cam.eye[2], x, y, z);
+      return bodyWorld.sightline(cam.eye[0], cam.eye[1], cam.eye[2], x, y, z);
     }
 
     // A room-sized bit of floor at your level.
     function open(x, z, feet) {
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (wallAt(x + i * 0.7, z + j * 0.7, feet)) return false;
-      const sup = L.supportAt(x, z, feet + 0.3);
+      const sup = bodyWorld.supportAt(x, z, feet + 0.3);
       return !sup.solid && Math.abs(sup.floorY - feet) < 0.3 && sup.ceilY - sup.floorY > 2.1;
     }
 
@@ -178,7 +112,7 @@
       const s = Math.sin(a), c = Math.cos(a);
       let d = 0.5;
       while (d < 12) {
-        const px = x + s * d, pz = z + c * d, sup = L.supportAt(px, pz, feet + 0.3);
+        const px = x + s * d, pz = z + c * d, sup = bodyWorld.supportAt(px, pz, feet + 0.3);
         if (!hasFloor(sup, feet) || wallAt(px, pz, sup.floorY)) break;
         feet = sup.floorY;
         d += 0.5;
@@ -260,7 +194,7 @@
 
     function spawn(force, at, opts = {}) {
       const r = state.roam, feet = r.ey - r.eyeH;
-      if (!force && L.lampFieldAt(r.x, r.z, r.ey).depth < DEPTH) return false;
+      if (!force && bodyWorld.lampFieldAt(r.x, r.z, r.ey).depth < DEPTH) return false;
       let x = NaN, z = NaN;
       if (at) { x = at[0]; z = at[1]; }
       else {
@@ -268,12 +202,12 @@
           const a = Math.random() * TAU, d = roll(NEAR, FAR);
           const cx = Math.floor(r.x + Math.sin(a) * d) + 0.5, cz = Math.floor(r.z + Math.cos(a) * d) + 0.5;
           if (!open(cx, cz, feet) || inView(cx, cz, feet + 1.3)) continue;
-          if (!force && L.lampFieldAt(cx, cz, feet + 1.5).depth < DEPTH) continue;
+          if (!force && bodyWorld.lampFieldAt(cx, cz, feet + 1.5).depth < DEPTH) continue;
           x = cx; z = cz; break;
         }
       }
       if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
-      const sup = L.supportAt(x, z, feet + 0.3);
+      const sup = bodyWorld.supportAt(x, z, feet + 0.3);
       if (!hasFloor(sup, feet)) return false;
       const w = window.Ragdoll.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0);
       const yawRad = at && at[2] !== undefined ? at[2] * DEG : NaN;
@@ -331,7 +265,7 @@
     function footfall(d, x, z, y, loud) {
       const r = state.roam, A = r.audio;
       if (!A || !A.far || d > HEAR) return;
-      const fl = L.lampFieldAt(x, z, y + 1.5);
+      const fl = bodyWorld.lampFieldAt(x, z, y + 1.5);
       const clear = p.seen || p.near;
       const k = Math.min(0.5 * loud, 1.6 * loud / Math.max(1, d)) * (clear ? 1 : 0.45) * (0.5 + 0.7 * Math.random());
       const pan = Math.sin(Math.atan2(x - cam.eye[0], z - cam.eye[2]) - cam.yaw * DEG) * 0.8;
@@ -379,12 +313,12 @@
       }
 
       // The maze may re-form under a stationary Sleeper; never render him without a floor.
-      const start = L.supportAt(w.x, w.z, p.feet + 0.3);
+      const start = bodyWorld.supportAt(w.x, w.z, p.feet + 0.3);
       if (!hasFloor(start, p.feet)) { leave(start.solid ? 'wall' : 'drop'); return; }
       p.feet = start.floorY;
       window.Ragdoll.step(w, dt, world, inp);
       if (w.wk.blocked && p.goalT > 0.4) p.goalT = 0.4;
-      const land = L.supportAt(w.x, w.z, p.feet + 0.3);
+      const land = bodyWorld.supportAt(w.x, w.z, p.feet + 0.3);
       if (!hasFloor(land, p.feet)) { leave(land.solid ? 'wall' : 'drop'); return; }
       p.feet = land.floorY;
       show();
@@ -481,7 +415,7 @@
       for (let n = 0; n < 120; n++) {
         const ang = Math.random() * TAU, d = roll(5, 7);
         const x = hx + Math.sin(ang) * d, z = hz + Math.cos(ang) * d;
-        if (!open(x, z, feet) || !L.visible3(x, feet + 1.5, z, hx, feet + 1.3, hz)) continue;
+        if (!open(x, z, feet) || !bodyWorld.sightline(x, feet + 1.5, z, hx, feet + 1.3, hz)) continue;
         S.roamTo(x, z, Math.atan2(hx - x, hz - z) * R2D, 0, feet);
         p.age = 0; p.unseen = 0;
         pickGoal();

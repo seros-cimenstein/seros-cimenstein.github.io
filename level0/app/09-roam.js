@@ -52,7 +52,7 @@
       }
       lastAudioX = x; lastAudioY = y; lastAudioZ = z; lastAudioCx = cx; lastAudioCz = cz;
       fieldVersion = L.planVersion();
-      const f = L.lampFieldAt(x, z, y);
+      const f = bodyWorld.lampFieldAt(x, z, y);
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
       state.lastField = f;
       const st = state.Q ? state.Q.stats(cx + ',' + cz) : null;
@@ -254,10 +254,11 @@
     // The body (level0/feel/body.js): stairs, ramps, ladders, chutes, falls, jumps and crouching
     // against the stacked building, the same code tools/level0/walk-check.js drives.
     const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
-    const body = Body.world(L, Storeys);
+    const bodyWorld = S.bodyWorld = win.BodyWorld.raycaster(L, Storeys);
+    const body = Body.using(bodyWorld);
     S.validSavedPose = p => {
       L.focus(p.x,p.z,p.y+Body.STAND_EYE);
-      const sup = L.supportAt(p.x,p.z,p.y), at = body.place({},p.x,p.z,p.y);
+      const sup = bodyWorld.supportAt(p.x,p.z,p.y), at = body.place({},p.x,p.z,p.y);
       return !sup.solid && sup.storey === p.storey && Math.abs(sup.floorY-p.y)<=.05 &&
         Math.hypot(at.x-p.x,at.z-p.z)<.001 && body.headroomOK(p.x,p.z,p.y);
     };
@@ -397,7 +398,7 @@
       gaitIn.aspect = Math.max(state.view.w / state.view.h, state.view.h / state.view.w);
       Gait.step(gait, gaitIn);
       if (r.audio && (gait.out.step || res.jumped || res.impact > 1.2)) {
-        const fl = L.lampFieldAt(r.x, r.z, r.ey);
+        const fl = bodyWorld.lampFieldAt(r.x, r.z, r.ey);
         // The push-off of a jump is a footfall of its own.
         if (gait.out.step || res.jumped) r.audio.step(fl.vari, fl.ceilH, gait.run > 0.5 || res.jumped, gait.out.step || 1, fl.stepHz);
         if (res.impact > 1.2) r.audio.land(Math.min(1, res.impact / 5), fl.vari, fl.ceilH);
@@ -443,7 +444,7 @@
       lastWalkT = 0;
       // A fresh take: the counter keeps running for the session; starting deep is no splice.
       vhs.frame = 0; vhs.roll = 0; vhs.lastYaw = NaN; vhs.shownSec = -1;
-      vhs.depth = L.lampFieldAt(cam.eye[0], cam.eye[2], cam.eye[1]).depth;
+      vhs.depth = bodyWorld.lampFieldAt(cam.eye[0], cam.eye[2], cam.eye[1]).depth;
       if (camMode) camMode.textContent = 'PLAY \u25B8';
       showCounter();
       setRoamHud(false);
@@ -532,7 +533,7 @@
         if (st.loop) continue;
         const d = Math.hypot(st.x - from.x, st.z - from.z);
         if (d < anyD) { anyD = d; any = st; }
-        if (d < bestD && L.visible(from.x, from.z, st.x, st.z)) { bestD = d; best = st; }
+        if (d < bestD && bodyWorld.sightline(from.x, undefined, from.z, st.x, undefined, st.z)) { bestD = d; best = st; }
       }
       state.roam = null;
       if (roamBar.contains(document.activeElement)) canvas.focus({ preventScroll: true });

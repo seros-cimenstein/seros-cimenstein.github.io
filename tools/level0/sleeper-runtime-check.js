@@ -45,6 +45,7 @@ function game({ floor = () => 0, random = () => 0.04 } = {}) {
       },
     },
   };
+  S.bodyWorld = require('../../level0/feel/body-world.js').raycaster(S.L);
   vm.runInNewContext(driver, { window, Math: Object.assign(Object.create(Math), { random }), setInterval: () => 1, clearInterval() {} });
   window.WorldParts['16-people'](S)();
   return {
