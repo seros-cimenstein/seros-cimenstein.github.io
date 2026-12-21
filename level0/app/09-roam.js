@@ -56,7 +56,7 @@
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
       state.lastField = f;
       const st = state.Q ? state.Q.stats(cx + ',' + cz) : null;
-      vhs.recall = (st && st.recallLoss) || 0;
+      vhs.recall = state.inWorld2 ? state.overrides.length : (st && st.recallLoss) || 0;
       // Span rooms have no classic depth. Keep the same tape through the
       // passage instead of triggering another CV splice on the way back.
       const depth = state.inWorld2 ? 3 : f.depth;
@@ -185,7 +185,8 @@
       if (echoArmed) echoArmed = false;
       else if (walkMs - lastEchoMs < 30000 || hashN(++stopCount, 0xec4, L.seed()) % 3 !== 0) return;
       lastEchoMs = walkMs;
-      state.roam.audio.echo(state.lastField.vari, state.lastField.ceilH, (hashN(stopCount, 0xec5, L.seed()) & 1) ? 0.6 : -0.6);
+      state.roam.audio.echo(state.lastField.vari, state.lastField.ceilH, (hashN(stopCount, 0xec5, L.seed()) & 1) ? 0.6 : -0.6,
+        state.inWorld2 ? state.lastField.stepHz : undefined);
     }
 
     function syncMuteUi() {
@@ -264,7 +265,7 @@
     const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
     const classic = win.BodyWorld.raycaster(L, Storeys);
     const GL = win.Level0GL, seam = win.Level0Seam, tiles = win.WorldTiles;
-    let ways, way, worldSeed, streaming = false;
+    let ways, way, worldSeed, streaming = false, walking = 0, lossTimer, retryTimer;
     if (seam && new URLSearchParams(location.search).get('world') === '2') {
       const screen = document.createElement('canvas');
       const open = !!(GL && win.Worker && GL.attach(screen));
@@ -277,17 +278,40 @@
         screen.style.display = 'none';
         canvas.after(screen);
         state.glCanvas = screen;
-        screen.addEventListener('webglcontextlost', closeWays, { once: true });
+        // Actual device losses normally recover after GL's preventDefault.
+        // The explicit extension also covers a simulated loss in the app.
+        let extension = screen.getContext('webgl2').getExtension('WEBGL_lose_context');
+        screen.addEventListener('webglcontextlost', () => {
+          if (!state.glCanvas) return;
+          notice('Picture lost. Trying to restore it…');
+          retryTimer = setTimeout(() => {
+            if (GL.lost()) extension?.restoreContext();
+          }, 120);
+          lossTimer = setTimeout(() => {
+            if (!GL.lost()) return;
+            closeWays();
+            exitRoam(true);
+            notice('The picture could not be restored. Back to the tour.');
+          }, 5000);
+        });
+        screen.addEventListener('webglcontextrestored', () => {
+          if (!state.glCanvas || GL.lost()) return;
+          extension = screen.getContext('webgl2').getExtension('WEBGL_lose_context');
+          clearTimeout(lossTimer); clearTimeout(retryTimer);
+          dismissNotice();
+          requestFrame();
+        });
         tiles.onError(error => { console.error('WorldTiles:', error.message); closeWays(); });
         // A stopped walker has no frame loop. Refill the streamer's short
         // queue on arrivals and sharpen the view once that batch completes.
         function refresh() {
-          if (!streaming || state.raf || !state.visible) return;
+          if (!streaming || state.raf || !state.visible || GL.lost()) return;
+          if (state.resume) { requestFrame(); return; }
           stream(state.roam);
           if (state.inWorld2) scheduleStill(100);
         }
         tiles.onTile(refresh);
-        tiles.onLight(refresh);
+        tiles.onLight(() => { fieldVersion = -1; refresh(); });
       }
     }
     const bodyWorld = S.bodyWorld = state.glCanvas ? win.BodyWorld.router(classic) : classic;
@@ -303,8 +327,8 @@
     }
     function stopStream() {
       if (streaming) {
+        tiles.discard();
         GL.clearStream();
-        S.$('sketch-map').style.opacity = '';
       }
       streaming = false;
       way = null;
@@ -330,7 +354,10 @@
       if (!state.glCanvas) return;
       const r = state.roam;
       const outside = state.inWorld2 || way;
+      clearTimeout(lossTimer); clearTimeout(retryTimer);
+      S.clearPeople();
       state.inWorld2 = false;
+      state.ways = null;
       state.glCanvas.remove();
       state.glCanvas = null;
       state.fast = null; // restore the 2D moving canvas with its target
@@ -343,20 +370,45 @@
       showSketch();
       requestFrame();
     }
+    S.observeChanges = camera => {
+      const dt = walking;
+      walking = 0;
+      if (!state.inWorld2 || worldSeed !== L.seed() || !state.roomsChange || state.noclip ||
+          state.roam.air || state.roam.climb || GL.lost()) {
+        tiles.discard();
+        return false;
+      }
+      if (!tiles.advance(dt,state.roam,camera)) return false;
+      state.overrides = tiles.overrides();
+      fieldVersion = -1;
+      return true;
+    };
     S.routeRoam = r => {
-      if (GL.lost()) { closeWays(); return; }
+      if (GL.lost()) return;
       if (worldSeed !== L.seed()) {
         if (state.inWorld2 || way) returnToRing(r);
         stopStream();
         worldSeed = L.seed();
-        ways = seam.waysOut(worldSeed);
+        ways = state.ways = seam.waysOut(worldSeed);
         try {
-          tiles.init(worldSeed, 0, { url: new URL('level0/world/60-worker.js', document.baseURI) });
+          tiles.init(worldSeed, 0, { overrides: state.overrides, url: new URL('level0/world/60-worker.js', document.baseURI) });
         } catch (error) {
           console.warn('WorldTiles:', error.message);
           closeWays();
           return;
         }
+      }
+      // Resume only once the worker has supplied collision, light and
+      // geometry at the saved feet. Until then keep the tour picture.
+      if (state.resume) {
+        const p = state.resume;
+        if (!stream({x:p.x,z:p.z,ey:p.y+Body.STAND_EYE})) return;
+        state.resume = null;
+        if (S.validSavedPose(p)) {
+          body.place(r,p.x,p.z,p.y);
+          Object.assign(r,{yaw:p.yaw,pitch:p.pitch});
+          Gait.reset(gait);
+        } else state.checkpoint = 'invalid';
       }
       const outside = seam.side(r.x, r.ey - r.eyeH, r.z) === 'new';
       const passage = ways.find(g => inside(g.entry, r) || inside(g.middle, r));
@@ -365,24 +417,14 @@
       // turns around again. The ring is the end of this stream.
       if (outside || passage) stream(r);
       else if (streaming) stopStream();
-      if (passage && !outside) {
-        // Only the old paper map fades, never either image. Start at the
-        // first bend or 2 m from the plane, whichever comes first.
-        const sw = passage.switch, a = sw.axis;
-        const distance = (sw[a] - 4 * r[a]) * sw.hand;
-        const length = Math.max(8, Math.abs(sw[a] - passage.path[1][a]));
-        S.$('sketch-map').style.opacity = inside(passage.middle, r) ? clamp(distance / length, 0, 1) : '';
-      }
       if (!!state.inWorld2 === outside) return;
+      S.clearPeople();
       state.inWorld2 = outside;
-      if (outside) {
-        S.clearPeople();
-        S.releaseClassic();
-      }
+      if (outside) S.releaseClassic();
       showSketch();
     };
     S.validSavedPose = p => {
-      L.focus(p.x,p.z,p.y+Body.STAND_EYE);
+      if (!state.glCanvas || seam.side(p.x,p.y,p.z) === 'old') L.focus(p.x,p.z,p.y+Body.STAND_EYE);
       const sup = bodyWorld.supportAt(p.x,p.z,p.y), at = body.place({},p.x,p.z,p.y);
       return !sup.solid && sup.storey === p.storey && Math.abs(sup.floorY-p.y)<=.05 &&
         Math.hypot(at.x-p.x,at.z-p.z)<.001 && body.headroomOK(p.x,p.z,p.y);
@@ -497,6 +539,7 @@
     if (nearArg !== null) S.firstStill = () => roamNear(nearArg);
 
     function stepRoam(dt) {
+      if (state.resume || state.glCanvas && GL.lost()) return;
       if ((held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
       // The opening glide plays out; a fresh key press or touch cuts it (keydown, touch pad).
       if (state.roam.intro) { stepIntro(); return; }
@@ -521,6 +564,7 @@
       const dx = r.x - x0, dz = r.z - z0;
       gaitIn.dt = dt;
       gaitIn.moved = Math.min(Math.hypot(dx, dz), Math.hypot(r.vx, r.vz) * dt);
+      if (state.inWorld2 && gaitIn.moved > .001 && !r.air) walking += dt;
       gaitIn.fwd = (dx * sy + dz * cy) / dt;
       gaitIn.lat = (dx * cy - dz * sy) / dt;
       gaitIn.run = bodyIn.fast;
@@ -591,7 +635,9 @@
       if (state.roam.audio && state.visible) state.roam.audio.start(); // Keep Web Audio inside the entry gesture.
       const saved = state.savedPose;
       state.savedPose = null;
-      if (saved && sound && S.validSavedPose(saved)) {
+      if (saved && sound && state.glCanvas && seam.side(saved.x,saved.y,saved.z) === 'new') {
+        state.resume = saved;
+      } else if (saved && sound && S.validSavedPose(saved)) {
         body.place(state.roam,saved.x,saved.z,saved.y);
         Object.assign(state.roam,{yaw:saved.yaw,pitch:saved.pitch});
       } else state.roam.intro = roamIntro(state.roam);
@@ -649,6 +695,7 @@
     function exitRoam(instant) {
       if (!state.roam) return;
       S.saveWorldCheckpoint('exit');
+      if (state.resume) { state.savedPose = state.resume; state.resume = null; }
       state.diagnosticPose = false;
       stopPrewarm();
       held.clear();

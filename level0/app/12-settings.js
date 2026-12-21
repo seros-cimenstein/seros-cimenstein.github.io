@@ -23,10 +23,25 @@
 
     const form = $('roam-settings');
     const f = form.elements;
+    const spans = !!state.glCanvas;
+    const distances = spans ? [64,96,160] : DISTANCES;
+    const distanceKey = spans ? 'world-distance' : 'distance';
     const pick = {
       quality: QUALITY[get('quality')] ? get('quality') : 'normal',
-      distance: DISTANCES.includes(+get('distance')) ? +get('distance') : 36,
+      distance: distances.includes(+get(distanceKey)) ? +get(distanceKey) : spans && S.coarse ? 96 : distances[2],
     };
+    if (spans) {
+      const haze = new URLSearchParams(location.search).get('haze');
+      if (haze === 'today' || haze === 'thin') pick.distance = haze === 'today' ? 64 : 160;
+      distances.forEach((m,i) => {
+        f.distance.options[i].value = m;
+        f.distance.options[i].textContent = `${['Near','Mid','Far'][i]} · ${m} m`;
+      });
+      const input = f.plain;
+      input.name = 'roomsChange';
+      input.parentElement.replaceChildren(input, ' Rooms change');
+      state.roomsChange = get('rooms-change') !== 'off';
+    }
     // Animations: 'off' and 'on' override the system's reduced-motion preference.
     const motion = get('motion');
     root.classList.toggle('calm', motion === 'off');
@@ -51,11 +66,16 @@
       f.look.value = String(aim.speed);
       showLook();
       f.invert.checked = aim.invert;
-      f.plain.checked = !!state.plain;
+      if (spans) f.roomsChange.checked = state.roomsChange;
+      else f.plain.checked = !!state.plain;
     }
 
+    function applyDistance() {
+      if (spans) win.Level0GL.setDistance(pick.distance);
+      L.setDrawDistance(DISTANCES[distances.indexOf(pick.distance)]);
+    }
     function applyView() {
-      L.setDrawDistance(pick.distance);
+      applyDistance();
       setRenderQuality(QUALITY[pick.quality]);
       state.stale = true;
       scheduleStill(0);
@@ -68,7 +88,12 @@
     form.addEventListener('change', (e) => {
       const t = e.target;
       if (t.name === 'quality' && QUALITY[t.value]) { pick.quality = t.value; put('quality', t.value); applyView(); }
-      else if (t.name === 'distance') { pick.distance = +t.value; put('distance', t.value); applyView(); }
+      else if (t.name === 'distance') { pick.distance = +t.value; put(distanceKey, t.value); applyView(); }
+      else if (t.name === 'roomsChange' && spans) {
+        state.roomsChange = t.checked;
+        put('rooms-change', t.checked ? 'on' : 'off');
+        if (!t.checked) win.WorldTiles.discard();
+      }
       else if (t.name === 'vhs') setVhs(t.checked);
       else if (t.name === 'motion') {
         const want = t.checked ? 'on' : 'off';
@@ -103,7 +128,7 @@
     S.syncSettings = syncSettings;
     return function link() {
       ({ setRenderQuality, setVhs, setNoclip, syncMotion, setSketch, scheduleStill, requestFrame } = S);
-      L.setDrawDistance(pick.distance);
+      applyDistance();
       S.applyWorldSettings();
       setRenderQuality(QUALITY[pick.quality]);
       syncSettings();

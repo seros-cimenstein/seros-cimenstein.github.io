@@ -42,6 +42,10 @@
     function wireQuantum() {
       epoch++;
       state.savedPose = null;
+      if (collar !== undefined) {
+        state.overrides = [];
+        state.resume = null;
+      }
       state.diagnosticPose = false;
       state.restoring = false;
       clearTimeout(saveTimer);
@@ -92,7 +96,7 @@
           const tx = db.transaction('checkpoint','readwrite');
           tx.oncomplete = resolve;
           tx.onabort = tx.onerror = reject;
-          tx.objectStore('checkpoint').put(entry.data,'active');
+          tx.objectStore('checkpoint').put(entry.data,entry.key || 'active');
         });
         if (epoch === entry.epoch) report('saved');
       } catch { report('unavailable'); }
@@ -102,7 +106,8 @@
       const r = state.roam;
       clearTimeout(saveTimer);
       saveTimer = 0;
-      if (!r || r.intro || state.restoring || state.diagnosticPose || state.noclip || !state.Q) return;
+      if (!r || r.intro || state.restoring || state.resume || state.diagnosticPose || state.noclip ||
+          !state.Q && !state.glCanvas) return;
       const now = performance.now();
       if (reason === 'dirty' && now-lastWrite < 2000) {
         saveTimer = setTimeout(()=>saveWorldCheckpoint('dirty'),2001-(now-lastWrite));
@@ -110,10 +115,16 @@
       }
       if (r.air || r.climb || r.crouch) return;
       const {x,z,yaw,pitch} = r, y = r.ey-r.eyeH;
-      const sup = L.supportAt(x,z,y);
+      const sup = (state.glCanvas ? S.bodyWorld : L).supportAt(x,z,y);
       if (sup.solid || Math.abs(sup.floorY-y)>.05 || sup.ceilY-y < 1.7) return;
       lastWrite = now;
       try {
+        if (state.glCanvas) {
+          const data = win.WorldChanges.encode(L.seed(),{x,z,y,yaw,pitch,storey:sup.storey},state.overrides);
+          if (new TextEncoder().encode(data).length > MAX_SAVE) return report('unavailable');
+          queued = {data,epoch,key:'world2'};
+          return flush();
+        }
         const snapshot = state.Q.serialize();
         delete snapshot.log;
         const data = JSON.stringify({format:1,seed:L.seed(),generatorRevision:snapshot.generatorRevision,
@@ -163,20 +174,28 @@
       state.savedPose = p;
     }
     async function restoreWorldCheckpoint(seed) {
-      if (!state.Q) return;
+      const spans = !!state.glCanvas;
+      if (!state.Q && !spans) return;
       state.restoring = true;
       const start = epoch;
       let timer;
       try {
         const load = database().then(db=>new Promise((resolve,reject)=>{
-          const req = db.transaction('checkpoint').objectStore('checkpoint').get('active');
+          const req = db.transaction('checkpoint').objectStore('checkpoint').get(spans ? 'world2' : 'active');
           req.onsuccess = ()=>resolve(req.result);
           req.onerror = reject;
         }));
         const data = await Promise.race([load,new Promise((_,reject)=>{timer=setTimeout(reject,1000);})]);
         if (start!==epoch || seed!==L.seed()) return;
         if (data===undefined) return report('fresh');
-        decode(data,seed);
+        if (spans) {
+          if (typeof data !== 'string' || new TextEncoder().encode(data).length > MAX_SAVE) throw Error();
+          const saved = win.WorldChanges.decode(data);
+          L.setSeed(saved.seed,true);
+          wireQuantum();
+          state.savedPose = saved.pose;
+          state.overrides = saved.overrides;
+        } else decode(data,seed);
         report('restored');
       } catch {
         if (start!==epoch) return;
@@ -195,6 +214,13 @@
 
     const prewarmStats = { misses: 0 };
     function observe() {
+      if (state.glCanvas && state.roam && !state.restoring) {
+        if (S.observeChanges(cam)) saveWorldCheckpoint('change');
+        else if (!saveTimer && !state.diagnosticPose && !state.noclip && !state.resume) {
+          saveTimer = setTimeout(()=>saveWorldCheckpoint('dirty'),Math.max(50,2001-(performance.now()-lastWrite)));
+        }
+        return;
+      }
       if (!state.Q || state.restoring) return;
       const builds0 = state.Q.planBuilds();
       const res = state.Q.view({

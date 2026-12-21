@@ -191,4 +191,12 @@ for (const trench of [true, false]) {
   assert.equal(g.renders, n);
   assert.equal(g.S.sleeperAt(), null);
 }
+// The same encounter driver in the generated building, with a real tile
+// cache, upright rig and occlusion checks rather than the flat L mock.
+{
+  const { encounter, stairs } = require('./world-people.js');
+  const world = require('../../level0/world/20-generate.js').create(42);
+  const { treads, rise } = encounter(world, stairs(world));
+  console.log(`SLEEPER spans ok: ambient spawn, restored slot, ${treads} treads, climbed ${rise} m`);
+}
 console.log('SLEEPER runtime ok: 250 ms encounter, room turns, supported walk, mood fallback, trench and swept corrections blocked, floor-loss exit');

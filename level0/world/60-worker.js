@@ -6,7 +6,7 @@ const scripts = fetch('parts.json').then(async response => {
   if (!response.ok) throw Error(`world/parts.json: ${response.status}`);
   importScripts('../../shared/arch.js', ...await response.json());
 });
-let world, scheduled = false, generation = 0;
+let world, trial, scheduled = false, generation = 0;
 const queue = new Map(), regions = new Map(), killed = new Set();
 
 function report(key, error) {
@@ -33,12 +33,22 @@ function build() {
     schedule();
     return;
   }
-  const [job, { op, key, tx, tz, band, rev, lod, dirty }] = queue.entries().next().value;
+  const [job, request] = queue.entries().next().value;
+  const { op, key, tx, tz, band, rev, lod, dirty, serial } = request;
   queue.delete(job);
   try {
     const start = performance.now();
+    if (op === 'propose') {
+      const change = WorldChanges.propose(world, request.samples, request.kind, request.camera);
+      if (change) trial = { serial, change, world: world.preview(change) };
+      postMessage({ op, serial, change });
+      schedule();
+      return;
+    }
+    const source = op === 'stage' ? trial.world : world;
+    const off = killed.size ? new Set([...source.darkLamps, ...killed]) : source.darkLamps;
     if (op === 'light') {
-      const light = WorldBake.bake(world, tx, tz, band, rev, killed, dirty);
+      const light = WorldBake.bake(world, tx, tz, band, rev, off, dirty);
       const buffers = [light.lamps.buffer];
       for (const l of light.levels) buffers.push(l.map.buffer, l.ceil.buffer);
       const reply = { op, key, ms: performance.now() - start, light };
@@ -48,12 +58,17 @@ function build() {
       schedule();
       return;
     }
-    const mesh = WorldMesh.build(world, tx, tz, band, rev, lod);
-    const spans = world.tile(tx, tz, band, rev);
+    const mesh = WorldMesh.build(source, tx, tz, band, rev, lod);
+    const spans = source.tile(tx, tz, band, rev);
+    const light = op === 'stage' && !lod ? WorldBake.bake(source, tx, tz, band, rev, off) : undefined;
     // The page now owns all these buffers. Never reuse a detached span table.
-    world.releaseTile(tx, tz, band, rev);
+    source.releaseTile(tx, tz, band, rev);
     const buffers = [...Object.values(mesh), ...Object.values(spans)].filter(ArrayBuffer.isView).map(a => a.buffer);
-    postMessage({ op: 'tile', key, ms: performance.now() - start, mesh, spans }, buffers);
+    if (light) {
+      buffers.push(light.lamps.buffer);
+      for (const l of light.levels) buffers.push(l.map.buffer, l.ceil.buffer);
+    }
+    postMessage({ op, key, serial, ms: performance.now() - start, mesh, spans, light }, buffers);
     if (buffers.some(b => b.byteLength)) throw Error('Worker retained a transferred tile buffer');
   } catch (error) { report(key, error); }
   schedule();
@@ -64,11 +79,21 @@ onmessage = async ({ data }) => {
   try {
     if (op === 'init') {
       const current = ++generation;
-      world = null; queue.clear(); regions.clear(); killed.clear();
+      world = trial = null; queue.clear(); regions.clear(); killed.clear();
       await scripts;
       if (current !== generation) return;
-      world = WorldGen.create(data.seed, { revision: data.revision, maxTiles: 24, maxRegions: 4 });
+      world = WorldGen.create(data.seed, { revision: data.revision, overrides: data.overrides, maxTiles: 24, maxRegions: 4 });
       postMessage({ op: 'ready' });
+    } else if (op === 'propose') {
+      queue.set(op, data);
+    } else if (op === 'commit' || op === 'discard') {
+      queue.delete('propose');
+      for (const [id, job] of queue) if (job.op === 'stage') queue.delete(id);
+      if (op === 'commit') {
+        if (trial?.serial !== data.serial) throw Error('Stale change');
+        world.commit(trial.change);
+      }
+      trial = null;
     } else if (op === 'warm') {
       const { rx, rz } = data;
       if (!Number.isSafeInteger(rx) || !Number.isSafeInteger(rz)) throw Error('Expected integer region coordinates');
@@ -93,7 +118,8 @@ onmessage = async ({ data }) => {
         }
       }
       queue.set(id, { op, key, tx, tz, band, rev, dirty });
-    } else if (op === 'tile') {
+    } else if (op === 'tile' || op === 'stage') {
+      if (op === 'stage' && trial?.serial !== data.serial) throw Error('Stale replacement tile');
       const args = [data.tx, data.tz, data.band, data.rev, data.lod];
       if (!generation || !args.every(Number.isSafeInteger) || ![0, 1].includes(data.lod) || key !== args.join(',')) {
         throw Error('Expected init then tile key tx,tz,band,rev,lod');

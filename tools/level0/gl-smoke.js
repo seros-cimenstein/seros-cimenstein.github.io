@@ -104,7 +104,7 @@ async function smoke() {
     if (!api.stats().drawn || api.stats().lit !== api.stats().drawn || p === '0,0,0,255') throw Error('No fully baked scene');
     return p;
   }
-  const before = scene();
+  const before = scene(), generation = api.generation();
   const ext = gl.getExtension('WEBGL_lose_context');
   if (!ext) throw Error('Missing WEBGL_lose_context');
   const event = name => new Promise(resolve => canvas.addEventListener(name, resolve, { once: true }));
@@ -114,7 +114,7 @@ async function smoke() {
   const restored = event('webglcontextrestored');
   await new Promise(requestAnimationFrame);
   ext.restoreContext(); await restored;
-  if (api.lost() || scene() !== before) throw Error('Restore changed the picture');
+  if (api.lost() || api.generation() !== generation + 1 || scene() !== before) throw Error('Restore changed the picture');
   // Find a real, live, unsteady panel above level carpet. Aim at the
   // glass and test the same geometry before/after the worker's patch.
   let panel;
@@ -203,7 +203,109 @@ async function smoke() {
   return result;
 }
 
+// Real app, disposable browser profile. Enter on the far side via a real
+// format-2 checkpoint, not a diagnostic teleport (which cannot save).
+async function roamRecovery() {
+  const Gen = require('../../level0/world/20-generate.js');
+  const Changes = require('../../level0/world/58-changes.js');
+  const world = Gen.create(42), route = Array.from(require('./world-walker.js').walk(world,{distance:120}));
+  const p = route.find(q=>q.distance>=35 && !q.crouched && q.mode==='walk' && q.feet===0);
+  const change = Changes.propose(world,route,'dark') || Changes.propose(world,route,'gap');
+  if (!p || !change) throw Error('No real route and edit for the recovery fixture');
+  const pose = { x:p.x,z:p.z,y:p.feet,yaw:0,pitch:0,storey:0 };
+  const data = Changes.encode(world.seed,pose,[change]);
+  const page = await launch({ timeout:60000 });
+  try {
+    async function open() {
+      await page.open('/index.html?world=2&bench');
+      await page.evaluate(`(async () => {
+        while (!window.__l0?.settled()) await new Promise(requestAnimationFrame);
+      })()`);
+    }
+    await open();
+    const db = `await new Promise(resolve => {
+      const r=indexedDB.open('level0-world',1); r.onsuccess=()=>resolve(r.result);
+    })`;
+    await page.evaluate(`(async () => {
+      const db=${db}, tx=db.transaction('checkpoint','readwrite');
+      tx.objectStore('checkpoint').put(${JSON.stringify(data)},'world2');
+      tx.objectStore('checkpoint').put('classic','active');
+      await new Promise(resolve=>tx.oncomplete=resolve);
+      db.close();
+    })()`);
+    await open();
+    const saved = await page.evaluate(`(async () => {
+      if (__l0.checkpoint()!=='restored' || Level0.seed()!==42) throw Error('No checkpoint');
+      const settings=document.getElementById('roam-settings').elements;
+      if (!settings.roomsChange.checked) throw Error('Changes not on by default');
+      settings.roomsChange.click();
+      if (localStorage.getItem('level0-rooms-change')!=='off') throw Error('Setting lost');
+      for (const m of [96,160,64]) {
+        settings.distance.value=String(m);
+        settings.distance.dispatchEvent(new Event('change',{bubbles:true}));
+        if (Level0GL.distance()!==m) throw Error('Wrong GL distance');
+      }
+      const tour=document.querySelector('[data-roam]');
+      tour.click();
+      const raf=()=>new Promise(requestAnimationFrame);
+      while (!Level0GL.stats().drawn || !Level0GL.stats().lit) await raf();
+      const p=__l0.roam(), api=Level0GL, canvas=document.getElementById('scene-gl');
+      if (Math.hypot(p.x-(${p.x}),p.z-(${p.z}))>.01 || WorldTiles.overrides().length!==1) throw Error('Wrong restored pose/overrides');
+      const gen=api.generation(), gl=canvas.getContext('webgl2');
+      const event=name=>new Promise(resolve=>canvas.addEventListener(name,resolve,{once:true}));
+      const loss=event('webglcontextlost'), restore=event('webglcontextrestored');
+      gl.getExtension('WEBGL_lose_context').loseContext();
+      await loss;
+      if (!api.lost() || document.getElementById('scene-status').hidden) throw Error('No loss notice');
+      await restore;
+      while (!api.stats().lit) await raf();
+      const q=__l0.roam();
+      if (api.lost() || api.generation()!==gen+1 || !q || p.x!==q.x || p.z!==q.z || gl.getError()) throw Error('Roam did not recover');
+      __l0.look(43,0);
+      tour.click();
+      const db=${db};
+      const get=k=>new Promise(resolve=>{
+        const r=db.transaction('checkpoint').objectStore('checkpoint').get(k); r.onsuccess=()=>resolve(r.result);
+      });
+      if (await get('active')!=='classic') throw Error('Overwrote classic save');
+      const saved=await get('world2');
+      db.close();
+      return saved;
+    })()`);
+    if (saved !== Changes.encode(world.seed,{...pose,yaw:43},[change])) throw Error(`New checkpoint mismatch: ${saved}`);
+    await open();
+    await page.evaluate(`(async () => {
+      const raf=()=>new Promise(requestAnimationFrame);
+      const settings=document.getElementById('roam-settings').elements;
+      if (settings.roomsChange.checked || Level0GL.distance()!==64) throw Error('Settings not persisted');
+      document.querySelector('[data-roam]').click();
+      while (!Level0GL.stats().lit) await raf();
+      // The browser really loses the context. Simulate a device rejecting
+      // recovery by withholding the test extension's explicit restore.
+      const canvas=document.getElementById('scene-gl');
+      const ext=canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+      let tried=false;
+      ext.restoreContext=()=>{ tried=true; };
+      ext.loseContext();
+      while (canvas.isConnected) await raf();
+      if (!tried || __l0.roam() || WorldTiles.bytes() || !Level0GL.lost() ||
+          !document.getElementById('scene-status').textContent.includes('tour')) throw Error('No safe fallback');
+      const db=${db}, tx=db.transaction('checkpoint','readwrite');
+      tx.objectStore('checkpoint').put('broken','world2');
+      await new Promise(resolve=>tx.oncomplete=resolve);
+      db.close();
+    })()`);
+    await open();
+    if (!await page.evaluate(`__l0.checkpoint()==='invalid' && Level0.seed()===20261109 && !__l0.roam()`)) {
+      throw Error('Bad checkpoint did not fall back to the tour');
+    }
+    if (page.errors.length) throw Error(page.errors.join('\n'));
+    console.log('ok world2 Roam: settings, IndexedDB seed/pose/overrides, automatic GL recovery and re-upload, failed restore and invalid save fallbacks');
+  } finally { await page.close(); }
+}
+
 async function main() {
+  await roamRecovery();
   await withPreview(async page => {
     await atPose(page, 'stair', 384, 216, 32);
     const s = await page.evaluate(`(${smoke})()`);

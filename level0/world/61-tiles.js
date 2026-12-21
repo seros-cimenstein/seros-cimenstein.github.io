@@ -12,15 +12,23 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./03-spans.js') : root.WorldSpans,
-    node ? require('./04-world.js') : root.World, root.document?.currentScript?.src);
+    node ? require('./04-world.js') : root.World,
+    node ? require('./58-changes.js') : root.WorldChanges, root.document?.currentScript?.src);
   root.WorldTiles = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (S, World, script) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (S, World, Changes, script) {
   const limits = Object.freeze({ js: 48 * 1024 ** 2, gpu: 40 * 1024 ** 2 });
   const empty = S.build().pack(), cache = new Map(), pending = new Set(), pinned = new Set();
   const tiles = new Set(), drops = new Set(), errors = new Set();
   const lights = new Set(), baking = new Set(), killed = new Set();
   let worker, revision = 0, js = 0, gpu = 0, budget = limits;
+  const revisions = new Map(), overrides = [], swaps = new Set();
+  let clock, trial, serial = 0;
+  const revisionAt = (tx,tz,band = 0) => revisions.get(`${tx},${tz},${band}`) ?? revision;
+  function record(change) {
+    overrides.push(change);
+    for (const id of Changes.affected(change)) revisions.set(id, (revisions.get(id) ?? revision) + 1);
+  }
   const size = object => Object.values(object).reduce((n, a) => n + (ArrayBuffer.isView(a) ? a.byteLength : 0), 0);
   // Match GL's extra two-component edge attributes, two RGBA zone texels
   // and minimum one-row fixture texture. IDs stay in JS, not on the GPU.
@@ -55,6 +63,8 @@
     for (const fn of drops) fn(key);
   }
   function room(key, total, upload) {
+    // A speculative change must not evict visible tiles to make space.
+    if (trial && js + trial.bytes + total > budget.js) discard();
     for (const oldest of cache.keys()) {
       if (js + total <= budget.js && gpu + upload <= budget.gpu) return true;
       if (oldest !== key && !pinned.has(oldest)) release(oldest);
@@ -87,11 +97,26 @@
   function receive({ data }) {
     const { op, key, mesh, spans } = data;
     if (op === 'ready') return;
+    if (op === 'propose' || op === 'stage') {
+      if (trial?.serial !== data.serial) return;
+      if (op === 'propose') {
+        if (!data.change) { trial = null; return; }
+        trial.change = data.change;
+        trial.ids = new Set(Changes.affected(data.change));
+        stage();
+      } else {
+        trial.bytes += size(mesh) + size(spans) + (data.light ? lightBytes(data.light) : 0);
+        if (js + trial.bytes > budget.js) return discard();
+        trial.ready.set(key, data);
+      }
+      return;
+    }
+    if (op === 'error' && trial?.ready.has(key)) { discard(); return fail(data); }
     if (op === 'light') return receiveLight(data);
     if (op === 'error' && (key === undefined || key.split(',').length === 2 || baking.has(key))) return fail(data);
     if (!pending.delete(key)) return;
     if (op === 'error') return fail(data);
-    if (mesh.rev !== revision || spans.revision !== revision) return;
+    if (mesh.rev !== revisionAt(mesh.tx, mesh.tz, mesh.band) || spans.revision !== mesh.rev) return;
     const upload = meshGPU(mesh, spans), total = size(mesh) + size(spans);
     if (!room(key, total, upload)) {
       return fail({ op: 'error', key, message: 'Tile exceeds remaining unpinned cache budget' });
@@ -102,16 +127,20 @@
   function dispose() {
     if (worker) { worker.onmessage = worker.onerror = null; worker.terminate(); worker = null; }
     pending.clear(); pinned.clear(); baking.clear(); killed.clear();
+    overrides.length = 0; revisions.clear(); trial = clock = null;
     for (const key of cache.keys()) release(key);
   }
   function init(seed, rev = 0, options = {}) {
     dispose();
     revision = rev;
+    for (const change of options.overrides || []) record(change);
+    // Mesh-only clients load the span/query/store subset without the scheduler.
+    clock = Changes?.schedule(seed, overrides.length);
     budget = { js: Math.min(options.js ?? limits.js, limits.js), gpu: Math.min(options.gpu ?? limits.gpu, limits.gpu) };
     worker = new Worker(options.url ?? new URL('60-worker.js', script));
     worker.onmessage = receive;
     worker.onerror = event => fail({ op: 'error', message: event.message });
-    worker.postMessage({ op: 'init', seed, revision });
+    worker.postMessage({ op: 'init', seed, revision, overrides });
     return api;
   }
   function get(key) {
@@ -125,10 +154,10 @@
   }
   function request(tx, tz, band = 0, lod = 0) {
     if (!worker) throw Error('WorldTiles.init must precede request');
-    const key = `${tx},${tz},${band},${revision},${lod}`;
+    const rev = revisionAt(tx,tz,band), key = `${tx},${tz},${band},${rev},${lod}`;
     if (!get(key) && !pending.has(key)) {
       pending.add(key);
-      worker.postMessage({ op: 'tile', key, tx, tz, band, rev: revision, lod });
+      worker.postMessage({ op: 'tile', key, tx, tz, band, rev, lod });
     }
     return key;
   }
@@ -170,15 +199,84 @@
     }
     return true;
   }
-  function tile(tx, tz, band = 0) {
-    const prefix = `${tx},${tz},${band},${revision},`;
-    return (get(prefix + '0') || get(prefix + '1'))?.spans ?? empty;
+  function discard() {
+    if (trial) worker.postMessage({ op: 'discard', serial: trial.serial });
+    trial = null;
   }
-  const queries = { tile, ...World.queries(tile) };
+  // Reconcile with the live cache again at publication. The walker may
+  // have crossed another tile edge while this batch was in the worker.
+  function stage() {
+    const items = [];
+    let complete = true;
+    for (const id of trial.ids) {
+      const [tx,tz,band] = id.split(',').map(Number), old = revisionAt(tx,tz,band), rev = old+1;
+      for (const lod of [0,1]) {
+        const prior = `${id},${old},${lod}`, key = `${id},${rev},${lod}`;
+        if (!cache.has(prior)) continue;
+        if (!trial.ready.has(key)) {
+          trial.ready.set(key,null);
+          worker.postMessage({op:'stage', serial:trial.serial, key,tx,tz,band,rev,lod});
+        }
+        const data = trial.ready.get(key);
+        if (!data) complete = false;
+        else items.push({ prior, data });
+      }
+    }
+    return complete && items;
+  }
+  function advance(dt, p, camera) {
+    if (!clock) return;
+    if (!trial) {
+      if (!dt) return;
+      const request = clock.walk(dt,p,camera);
+      if (!request) return;
+      trial = { serial:++serial, bytes:0, ready:new Map() };
+      worker.postMessage({ op:'propose', serial, ...request });
+      return;
+    }
+    if (!trial.change) return;
+    // Never publish in a message callback: use this frame's final eye,
+    // after looking, physics, head sway and any turn back toward the room.
+    const { change, ids } = trial;
+    if (!Changes.unseen(change,camera)) return discard();
+    const items = stage();
+    if (!items) return;
+    let total = gpu;
+    for (const { prior, data } of items) {
+      const old = cache.get(prior);
+      total += meshGPU(data.mesh,data.spans) - meshGPU(old.mesh,old.spans) +
+        (data.light ? lightBytes(data.light,true) : 0) - (old.light ? lightBytes(old.light,true) : 0);
+    }
+    if (total > budget.gpu) return discard();
+    for (const key of pending) if (ids.has(key.split(',').slice(0,3).join(','))) release(key);
+    worker.postMessage({ op:'commit', serial:trial.serial });
+    trial = null;
+    record(change);
+    const replaced = new Map();
+    for (const { prior, data } of items) {
+      const { key, mesh, spans, light } = data;
+      if (pinned.has(prior)) pinned.add(key);
+      release(prior);
+      cache.set(key,data);
+      js += size(mesh) + size(spans) + (light ? lightBytes(light) : 0);
+      replaced.set(prior,key);
+    }
+    gpu = total;
+    clock.reset();
+    for (const fn of swaps) fn(replaced);
+    return change;
+  }
+  function resident(tx, tz, band = 0) {
+    const prefix = `${tx},${tz},${band},${revisionAt(tx,tz,band)},`;
+    return get(prefix + '0') || get(prefix + '1');
+  }
+  const tile = (tx,tz,band) => resident(tx,tz,band)?.spans ?? empty;
+  const queries = { tile, light: (tx,tz,band) => resident(tx,tz,band)?.light, ...World.queries(tile) };
   const api = { init, dispose, request, warm, get, release, limits, world: () => queries,
+    revisionAt, advance, discard, changing: () => !!trial, overrides: () => overrides.slice(), onSwap: fn => listen(swaps,fn),
     requestLight, light: key => get(key)?.light, onLight: fn => listen(lights, fn), killLamp, lightBytes, meshGPU,
     spansFor: key => get(key)?.spans, has: key => pending.has(key) || cache.has(key),
-    values: () => [...cache.values()].values(), bytes: () => js, gpuBytes: () => gpu,
+    values: () => [...cache.values()].values(), bytes: () => js + (trial?.bytes ?? 0), gpuBytes: () => gpu,
     pin: (key, value = true) => value ? pinned.add(key) : pinned.delete(key),
     onTile: fn => listen(tiles, fn), onRelease: fn => listen(drops, fn), onError: fn => listen(errors, fn) };
   return api;

@@ -62,10 +62,12 @@
       }
       starts = starts.filter(c => touches(c, front));
     } else {
-      // Start at a regional entrance, even on short layouts. Draw from
-      // the gates, not the districts: a corner serving two approaches
-      // gets a chance from each. Grow inland through the same openings.
-      const entries = starts.flatMap(c => c.gates.filter(external).map(() => c));
+      // Draw from regional entrances. A merged plate already covers two
+      // bays, so count it once even if it serves several approaches.
+      const entries = starts.flatMap(c => {
+        const gates = c.gates.filter(external);
+        return c.merged && gates.length ? [c] : gates.map(() => c);
+      });
       if (entries.length) starts = entries;
     }
     const wing = [starts[draw(0, starts.length - 1)]];

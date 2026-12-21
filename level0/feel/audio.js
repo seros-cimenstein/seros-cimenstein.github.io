@@ -419,13 +419,13 @@
     footstep(vari, ceilH, fast, false, (side || 0) * 0.22, 0, 650, stepHz);
   }
 
-  function echo(vari, ceilH, pan = 0) {
-    footstep(vari, ceilH, false, true, pan);
+  function echo(vari, ceilH, pan = 0, stepHz) {
+    footstep(vari, ceilH, false, true, pan, 0, 650, stepHz);
   }
 
   // Someone else walking: k 0..1 loudness, lp the lowpass (darker through walls).
-  function far(vari, ceilH, pan, k, lp) {
-    return k > 0 && footstep(vari, ceilH, false, false, pan, Math.max(0.001, k), lp);
+  function far(vari, ceilH, pan, k, lp, stepHz) {
+    return k > 0 && footstep(vari, ceilH, false, false, pan, Math.max(0.001, k), lp, stepHz);
   }
 
   // A landing, k in 0..1: a falling body thump and a dull floor hit, darker on carpet.

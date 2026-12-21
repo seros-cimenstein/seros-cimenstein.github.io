@@ -159,7 +159,12 @@
         const left = draw(10, w), right = draw(11, w);
         const y = pitch * i, h = [2100, 2600, 4200, 6700][draw(0, 3)];
         b.carve(box(-half, -2, half, 0), y, y + Math.min(h, clear), wing);
-        b.carve(box(-left, 0, right, length), y, y + h, wing);
+        // When the wing reaches the next storey, carry the shaft ceiling
+        // past the metre-deep landing. Otherwise aligning the two roofs
+        // can lift just the outer half of the shaft's 0.5 m wall.
+        const apron = h > pitch ? 6 : 0;
+        if (apron) b.carve(box(-left, 0, right, apron), y, y + clear, wing);
+        b.carve(box(-left, apron, right, length), y, y + h, wing);
         const step = draw(8, 16), wall = draw(2, 6);
         b.solid(box(-left, step, -4, step + wall), y, y + h);
         if (length > 60) {
@@ -393,6 +398,19 @@
         for (const [i, [y, ceiling]] of floors.entries()) {
           const a = end + i * drift, b = a + span, u = mouth + i * drift;
           const room = box(a, 0, b, deep), opening = box(u, deep - 2, u + 4 + 2 * i, deep);
+          // The first bay beside a lateral well makes a corridor on the
+          // upper walk. The far side is a drop, not a second jamb. Carry
+          // the roof out a bay's depth and a metre around the corner:
+          // a shorter recess can put the lip on the facing wall end or
+          // the side aisle instead. Use only unreserved carpet.
+          if (side === '+x' && lateral && high === 0 && y === high &&
+            cut.x0 - r.x0 <= 8 && room.z0 - cut.z1 <= 16) {
+            const apron = rect(r.x0 - deep, cut.z1, r.x0, room.z0 + 4);
+            if (p.fits(map(apron), 0)) {
+              air(apron, 500, ceiling, p.common);
+              ops.push(b => b.solid(apron, ceiling));
+            }
+          }
           const inner = box(a + 2, 2, b - 2, deep - 2);
           const zone = p.zone(inner);
           ops.push(b => b.solid(room, y, ceiling));

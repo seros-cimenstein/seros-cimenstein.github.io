@@ -6,10 +6,11 @@
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./01-base.js') : root.WorldBase,
     node ? require('./02-regions.js') : root.WorldRegions,
-    node ? require('./03-spans.js') : root.WorldSpans);
+    node ? require('./03-spans.js') : root.WorldSpans,
+    () => node ? require('./58-changes.js') : root.WorldChanges);
   root.World = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, Regions, S) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, Regions, S, changes) {
   const { TILE, SNAP, BAND, column, metres } = Base;
   const bandHeight = metres(BAND), tileWidth = metres(TILE);
   const bandAt = (y) => Math.floor(y / bandHeight);
@@ -35,17 +36,42 @@
   // volume in absolute coordinates. Only unbounded floors depend on band;
   // the cutter still owns the region mask and the exact vertical clipping.
   function create(seed, { planRegion = Regions.region, planDistrict = () => empty, maxRegions = 9, maxDistricts = 8,
-    maxTiles = 64, revision = 0, districtBand } = {}) {
+    maxTiles = 64, revision = 0, districtBand, overrides = [], parentRevisions } = {}) {
     const regions = cache(maxRegions), districts = cache(maxDistricts), tiles = cache(maxTiles);
+    const edits = [], revisions = new Map(parentRevisions), darkLamps = new Set();
     let last;
+    function revisionAt(tx, tz, band = 0) {
+      return revisions.get(`${tx},${tz},${band}`) ?? revision;
+    }
+    function commit(c) {
+      edits.push(c);
+      for (const id of changes().affected(c)) revisions.set(id, (revisions.get(id) ?? revision) + 1);
+      if (c.ids) for (const id of c.ids) darkLamps.add(id);
+      // A district can be cached across bands. Only its volume is stale;
+      // old tile keys age out normally, while new queries see the new key.
+      for (const b of [-1,0]) districts.delete(`${c.rx},${c.rz},${c.district},${b}`);
+      last = undefined;
+    }
+    for (const c of overrides) commit(c);
     function region(rx, rz) {
       return regions.get(`${rx},${rz}`, () => planRegion(seed, rx, rz));
     }
     function district(r, index, band = 0) {
       if (districtBand) band = districtBand(r, index, band);
-      return districts.get(`${r.rx},${r.rz},${index},${band}`, () => planDistrict(seed, r, index, band));
+      return districts.get(`${r.rx},${r.rz},${index},${band}`, () => {
+        let t = planDistrict(seed, r, index, band), copied = false;
+        for (const c of edits) {
+          if (c.rx !== r.rx || c.rz !== r.rz || c.district !== index || c.kind === 'dark') continue;
+          if (!copied) { t = { ...t, columns: t.columns.slice() }; copied = true; }
+          changes().apply(t, c);
+        }
+        return t;
+      });
     }
     function tile(tx, tz, band = 0, rev = revision) {
+      // Mesh callers pass their own revision to their halo neighbours.
+      // A neighbour still owns its revision, not the requesting tile's.
+      if (edits.length) rev = revisionAt(tx, tz, band);
       if (last && tx === last.tx && tz === last.tz && band === last.band && rev === last.revision) return last;
       last = tiles.get(`${tx},${tz},${band},${rev}`, () => {
         const r = region(Regions.regionIndex(tx * TILE), Regions.regionIndex(tz * TILE));
@@ -55,10 +81,22 @@
     }
     function releaseTile(tx, tz, band, rev = revision) {
       last = undefined;
-      return tiles.delete(`${tx},${tz},${band},${rev}`);
+      return tiles.delete(`${tx},${tz},${band},${edits.length ? revisionAt(tx, tz, band) : rev}`);
     }
     function clear() { last = undefined; tiles.clear(); districts.clear(); regions.clear(); }
-    return { seed, region, district, tile, releaseTile, clear, ...queries(tile) };
+    // Share immutable plans with a speculative worker build. Only the
+    // changed district's columns and the new tile cuts need their own copy.
+    function preview(c) {
+      const next = create(seed, { revision, districtBand, maxTiles: 9, parentRevisions: revisions,
+        planRegion: (_, x, z) => region(x,z), planDistrict: (_, r, i, b) => district(r,i,b) });
+      next.lighting = world.lighting;
+      for (const id of darkLamps) next.darkLamps.add(id);
+      next.commit(c);
+      return next;
+    }
+    const world = { seed, region, district, tile, releaseTile, clear, ...queries(tile),
+      overrides: edits, revisionAt, darkLamps, commit, preview };
+    return world;
   }
 
   // Allocation-free with caller-supplied outputs. The convenient spans array

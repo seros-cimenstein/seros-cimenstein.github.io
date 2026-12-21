@@ -25,7 +25,9 @@
     const { L, bodyWorld, bench, cam, wrap, DEG } = S;
     let requestFrame, syncSettings;
 
-    const SLOT = 1;                     // figure slot
+    // One live encounter. The close half-resolution pass alone can take
+    // a frame on a software GPU; never stack another body on this one.
+    const SLOT = 1;
     const PI = Math.PI, TAU = PI * 2, R2D = 180 / PI;
     const NEAR = 9, FAR = 18;           // spawn ring, metres from you
     const GONE = 35;                    // unseen and this far: he has wandered off
@@ -47,6 +49,19 @@
     let wait = roll(40, 90);            // seconds of walking until he may come; then 2 to 4 min
     let p = null, lastT = 0, timer = 0, manual = false;
     const body = {};
+    const records = [{ id: SLOT, body }];
+
+    // GL retains the live Figure.place record. A restored context doesn't:
+    // renew the slot even on a still frame or a frozen bench pose.
+    function syncFigures() {
+      const gl = win.Level0GL;
+      if (!p?.gl || gl.lost()) return;
+      const generation = gl.generation();
+      if (generation !== p.generation) {
+        gl.figures.set(records);
+        p.generation = generation;
+      }
+    }
 
     // Keep him out of the player's camera cylinder when approaching on the same storey.
     const pq = [0, 0];
@@ -64,6 +79,8 @@
     }
 
     const wallAt = (x, z, feet) => !!bodyWorld.pushOut(x, z, 0.25, feet, HEIGHT, RISER, 'wall')[2];
+    // The other renderer has no active window beyond the dark switch.
+    const sameSide = (x, z, feet) => !state.glCanvas || (win.Level0Seam.side(x, feet, z) === 'new') === !!state.inWorld2;
 
     function hasFloor(sup, feet) {
       return !sup.solid && Math.abs(sup.floorY - feet) <= STEP && sup.ceilY - sup.floorY >= HEIGHT;
@@ -102,6 +119,7 @@
 
     // A room-sized bit of floor at your level.
     function open(x, z, feet) {
+      if (!sameSide(x, z, feet)) return false;
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (wallAt(x + i * 0.7, z + j * 0.7, feet)) return false;
       const sup = bodyWorld.supportAt(x, z, feet + 0.3);
       return !sup.solid && Math.abs(sup.floorY - feet) < 0.3 && sup.ceilY - sup.floorY > 2.1;
@@ -187,6 +205,9 @@
           if (score > best) { best = score; g = a; }
         }
       }
+      // Don't steer off a clear flight and into a post just because the
+      // next random bearing happened to score higher.
+      if (state.inWorld2 && intent === 'approach' && freeRun(w.x, w.z, toYou, p.feet) >= Math.min(6, d)) g = toYou;
       p.goalTarget = g;
       if (!Number.isFinite(inp.goal)) inp.goal = g;
       p.goalT = intent === 'approach' ? roll(5, 11) : roll(6, 14);
@@ -207,8 +228,13 @@
         }
       }
       if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      if (!sameSide(x, z, feet)) return false;
       const sup = bodyWorld.supportAt(x, z, feet + 0.3);
       if (!hasFloor(sup, feet)) return false;
+      if (state.inWorld2) {
+        const q = bodyWorld.pushOut(x, z, .34, sup.floorY, HEIGHT, RISER, 'person');
+        if (q[2] || q[0] !== x || q[1] !== z) return false;
+      }
       const w = window.Ragdoll.create(window.Figure.SLEEPER, (Math.random() * 4294967296) >>> 0);
       const yawRad = at && at[2] !== undefined ? at[2] * DEG : NaN;
 
@@ -217,7 +243,8 @@
         lookX: x, lookZ: z, chkX: x, chkZ: z, chkT: 2.5,
         mood: 'amble', intent: 'cross', speedGoal: 0.8, runGoal: 0, goalTarget: 0, closeCD: 0,
       };
-      L.figureSeen(SLOT);
+      p.gl = !!state.inWorld2;
+      if (!p.gl) L.figureSeen(SLOT);
       w.x = x; w.z = z;
       inp.goal = NaN;
       // A bench placement with an explicit heading should demonstrate that walk,
@@ -240,7 +267,9 @@
     function show() {
       const w = p.w;
       // Ragdoll's pose already includes the body's world heading and lean.
-      L.figureSet(SLOT, window.Figure.place(window.Figure.SLEEPER, w.x, w.y, w.z, 0, body, w.pose));
+      window.Figure.place(window.Figure.SLEEPER, w.x, w.y, w.z, 0, body, w.pose);
+      if (p.gl) syncFigures();
+      else L.figureSet(SLOT, body);
       state.stale = true;
       S.syncSketch();
     }
@@ -248,8 +277,10 @@
     function clearPeople() {
       if (timer) { clearInterval(timer); timer = 0; }
       if (!p) return;
+      if (p.gl) {
+        if (!win.Level0GL.lost()) win.Level0GL.figures.set([]);
+      } else L.figureClear(SLOT);
       p = null;
-      L.figureClear(SLOT);
       state.stale = true;
       S.syncSketch();
     }
@@ -266,10 +297,12 @@
       const r = state.roam, A = r.audio;
       if (!A || !A.far || d > HEAR) return;
       const fl = bodyWorld.lampFieldAt(x, z, y + 1.5);
-      const clear = p.seen || p.near;
+      // Hearing doesn't depend on where the camera points. Trace to the
+      // source on its own floor; a slab gets the same low pass as a wall.
+      const clear = p.gl ? bodyWorld.sightline(r.x, r.ey, r.z, x, y + .3, z) : p.seen || p.near;
       const k = Math.min(0.5 * loud, 1.6 * loud / Math.max(1, d)) * (clear ? 1 : 0.45) * (0.5 + 0.7 * Math.random());
       const pan = Math.sin(Math.atan2(x - cam.eye[0], z - cam.eye[2]) - cam.yaw * DEG) * 0.8;
-      A.far(fl.vari, fl.ceilH, pan, k, clear ? 1100 : 420);
+      A.far(fl.vari, fl.ceilH, pan, k, clear ? 1100 : 420, p.gl ? fl.stepHz : undefined);
     }
 
     function advance(dt) {
@@ -317,7 +350,10 @@
       if (!hasFloor(start, p.feet)) { leave(start.solid ? 'wall' : 'drop'); return; }
       p.feet = start.floorY;
       window.Ragdoll.step(w, dt, world, inp);
-      if (w.wk.blocked && p.goalT > 0.4) p.goalT = 0.4;
+      // A short tread can interrupt a foot swing without closing the
+      // route. Keep the intent if there is still a clear run up the stairs.
+      if (w.wk.blocked && p.goalT > 0.4 &&
+          (!p.gl || freeRun(w.x, w.z, inp.goal, p.feet) < 1.8)) p.goalT = 0.4;
       const land = bodyWorld.supportAt(w.x, w.z, p.feet + 0.3);
       if (!hasFloor(land, p.feet)) { leave(land.solid ? 'wall' : 'drop'); return; }
       p.feet = land.floorY;
@@ -327,7 +363,8 @@
       if (!p.seen && !p.near) {
         if (d > GONE) { leave('far'); return; }
         if (p.age > LIFE && p.unseen > 8) { leave('old'); return; }
-        if (Math.abs(p.feet - (r.ey - r.eyeH)) > 2) { leave('storey'); return; }
+        // A whole floor can climb six metres in one continuous hall.
+        if (!p.gl && Math.abs(p.feet - (r.ey - r.eyeH)) > 2) { leave('storey'); return; }
       }
       if (w.wk.footfall) {
         const f = w.walkFeet[w.wk.st];
@@ -336,12 +373,16 @@
     }
 
     function sight() {
+      if (p.gl) {
+        syncFigures();
+        if (!win.Level0GL.lost()) p.seen = win.Level0GL.figures.seen(SLOT) === true;
+        return;
+      }
       const n = L.figureSeen(SLOT);
       if (n >= 0) p.seen = n > 6;
     }
 
     function stepPeople(now) {
-      if (state.inWorld2) { lastT = 0; return; }
       const dt = lastT ? Math.min((now - lastT) / 1000, 0.25) : 0;
       lastT = now;
       const r = state.roam;
@@ -360,6 +401,8 @@
       if (!state.visible || !state.roam) { lastT = 0; return; }
       if (state.raf || manual) return;
       stepPeople(performance.now());
+      // The first positive GPU query can arrive after the last RAF.
+      if (p?.gl && p.seen) requestFrame();
       if (p && p.near && !p.seen && Math.hypot(p.w.x - p.lookX, p.w.z - p.lookZ) > 0.4) {
         p.lookX = p.w.x; p.lookZ = p.w.z;
         requestFrame();
@@ -425,7 +468,7 @@
       return false;
     }
 
-    Object.assign(S, { stepPeople, peopleBusy, clearPeople, peopleOn: () => on, setPeople, peopleTool, sleeperAt, meetSleeper, sleeperTerrain });
+    Object.assign(S, { stepPeople, peopleBusy, clearPeople, peopleOn: () => on, setPeople, peopleTool, sleeperAt, meetSleeper, sleeperTerrain, syncFigures });
     return function link() { ({ requestFrame, syncSettings } = S); };
   }
   (win.WorldParts || (win.WorldParts = {}))['16-people'] = install;

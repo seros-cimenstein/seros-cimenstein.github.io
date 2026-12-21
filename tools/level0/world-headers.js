@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-/* Inspect the finished spans, including the openings which have no fitting
-   or join ID. With --mouth, also flag ceiling steps within a metre of
-   a single exposed wall end. Coordinates here are q, heights m. */
+/* Inspect the finished spans, including openings with no fitting or join ID.
+   Gate on named crossings and paired jambs. --bands diagnoses steps across
+   corridor mouths; --mouth diagnoses any step near a single wall end, even
+   in open floor. Coordinates here are q, heights m. */
 'use strict';
 const assert = require('node:assert/strict');
 const { parseArgs } = require('node:util');
@@ -13,7 +14,7 @@ const level = new Set(['wallEnd', 'broad', 'door', 'pair', 'row', 'throat', 'nar
 const across = axis => axis === 'x' ? 'z' : 'x';
 const epsilon = 1e-6;
 
-function inspect(t, openings, owns, report, mouth = false) {
+function inspect(t, openings, owns, report, mouth = false, bands = false) {
   const stride = t.x1 - t.x0, { columns, offsets } = t;
   function air(x, z, y) {
     if (x < t.x0 || x >= t.x1 || z < t.z0 || z >= t.z1) return;
@@ -118,11 +119,77 @@ function inspect(t, openings, owns, report, mouth = false) {
       }
       return true;
     }
+    // The walk goes from the room (-v) into the lane (+v). The
+    // opposite shoulder can be a staggered wall or the edge of a deck;
+    // look up to 2 m along the passage to measure its actual clear width.
+    function corridor(y) {
+      let width = 0, inset = 0;
+      for (; inset <= 8; inset++) {
+        if (!wall(-1, inset, y)) return;
+        width = 0;
+        while (width <= 16 && at(width, inset, y)) width++;
+        if (width <= 16) break;
+      }
+      if (width < 3 || width > 16) return;
+      // Don't turn the corner of a post into a corridor. Two aligned
+      // jambs need only the wall thickness; a single end needs a sustained
+      // lane. Count a symmetric mouth just once.
+      const pair = !inset && wall(width, 0, y) && wall(width, 1, y) && at(width, -1, y);
+      if (pair && side < 0) return;
+      const depth = inset + (pair ? 2 : 4);
+      for (let v = inset; v < depth; v++) {
+        if (!wall(-1, v, y) || at(width, v, y)) return;
+        for (let u = 0; u < width; u++) if (!at(u, v, y)) return;
+      }
+      // A metre of open floor beyond both shoulders and in front of
+      // the lane distinguishes a room from another stretch of corridor.
+      for (let v = -4; v < 0; v++) for (let u = -4; u < width + 4; u++) if (!at(u, v, y)) return;
+      // A short recess can look like a door in plan. Require a body-wide
+      // route through the band, not just two isolated walkable cells.
+      let paths = 0;
+      for (let u = 0; u < width; u++) {
+        let a = at(u, -4, y), v = -3;
+        for (; v < Math.max(4, depth); v++) {
+          const b = at(u, v, y);
+          if (!b || Math.abs(a.floor - b.floor) > STEP_UP + epsilon ||
+            Math.min(a.roof, b.roof) - Math.max(a.floor, b.floor) < CROUCH_H - epsilon) break;
+          a = b;
+        }
+        if (v === Math.max(4, depth)) paths |= 1 << u;
+      }
+      // Each set bit now marks the start of a 3 q clear path.
+      paths &= (paths >> 1) & (paths >> 2);
+      if (!paths) return;
+      const need = Math.max(3, Math.ceil(width * .75));
+      let fault;
+      for (let v = -3; v <= 3; v++) {
+        let run = 0, head, edge;
+        for (let u = 0; u < width; u++) {
+          const a = at(u, v - 1, y), b = at(u, v, y);
+          if (!a || !b || !flat(a.i) || !flat(b.i) || Math.abs(a.roof - b.roof) < epsilon ||
+            Math.abs(a.floor - b.floor) > STEP_UP + epsilon ||
+            Math.min(a.roof, b.roof) - Math.max(a.floor, b.floor) < CROUCH_H - epsilon) {
+            run = 0;
+            continue;
+          }
+          if (a.roof !== head || b.roof !== edge) run = 0;
+          head = a.roof; edge = b.roof;
+          if (++run < need) continue;
+          const start = u + 1 - run;
+          if ((paths >> start) & ((1 << (run - 2)) - 1)) {
+            fault ??= { side, sign, floor: y, width, inset, setback: v, u: start, head, edge };
+          }
+        }
+      }
+      report('band', axis, x, z, fault);
+    }
     const k = columns[index(0, 0)];
     for (let i = offsets[k]; i < offsets[k + 1]; i++) {
       const floor = S.floor(t, i, (x + .5) / 4, (z + .5) / 4);
       if (!Number.isFinite(floor) || !wall(-1, 0, floor) || !wall(-2, 0, floor) ||
         !wall(-1, 1, floor) || !wall(-2, 1, floor) || !at(-1, -1, floor) || !owns(x, z)) continue;
+      if (bands) corridor(floor);
+      if (!mouth) continue;
       let fault;
       for (const direction of [1, -1]) {
         let last = [0, 1, 2].map(u => at(u, direction > 0 ? -1 : 0, floor));
@@ -154,7 +221,7 @@ function inspect(t, openings, owns, report, mouth = false) {
     if (!columns[k]) continue;
     if (!columns[k - stride]) { face(x, z, 'x', 1); face(x, z, 'x', -1); }
     if (!columns[k - 1]) { face(x, z, 'z', 1); face(x, z, 'z', -1); }
-    if (!mouth) continue;
+    if (!mouth && !bands) continue;
     // Only stacks with a different neighbour can border a wall. The
     // shoulder must have air immediately in front of it, too.
     for (const side of [-1, 1]) {
@@ -205,15 +272,43 @@ function controls() {
   assert.equal(oneJamb(4), 0);
   assert.equal(oneJamb(-4), 0);
   console.log('controls: one- and two-jamb headers and short low cut rejected; 1 m setbacks, full height and low passage accepted');
+  function lane(setback, kind) {
+    const b = S.build({ x0: 0, z0: 0, x1: 32, z1: 32 });
+    const zone = b.zone({});
+    b.carve({ x0: 0, z0: 0, x1: 32, z1: 32 }, 0, 3000, zone);
+    b.solid({ x0: 12, z0: 0, x1: 32, z1: 8 });
+    // Open side of the gallery. The edge of its upper walk is the
+    // second side of the passage, not a second jamb at the wall end.
+    b.solid({ x0: 20, z0: 22, x1: 32, z1: 32 });
+    b.carve({ x0: 20, z0: 22, x1: 32, z1: 32 }, -3500, 3000, zone);
+    if (kind === 'parallel') b.solid({ x0: 0, z0: 16, x1: 32, z1: 32 }, 2000);
+    else b.solid({ x0: 12 + setback, z0: 0, x1: 32, z1: 32 }, kind === 'low' ? 1200 : kind === 'blue' ? 1850 : 2000);
+    let errors = 0;
+    inspect(b.pack(), [], () => true, (kind, axis, x, z, fault) => {
+      if (kind === 'band' && fault) errors++;
+    }, false, true);
+    return errors;
+  }
+  assert.equal(lane(0, 'pink'), 1);
+  assert.equal(lane(3, 'pink'), 1);
+  assert.equal(lane(-3, 'pink'), 1);
+  assert.equal(lane(4, 'blue'), 0);
+  assert.equal(lane(0, 'parallel'), 0);
+  assert.equal(lane(-4, 'low'), 0);
+  console.log('bands: pink rejected; blue at 1 m, parallel gallery edge and through low passage accepted');
 }
 
 function main() {
   const { values } = parseArgs({ options: { seed: { type: 'string', default: '42' },
-    seeds: { type: 'string', default: '10' }, verbose: { type: 'boolean' }, mouth: { type: 'boolean' } } });
+    seeds: { type: 'string', default: '10' }, verbose: { type: 'boolean' },
+    mouth: { type: 'boolean' }, bands: { type: 'boolean' } } });
   const first = Number(values.seed), seeds = Number(values.seeds);
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(seeds) || seeds < 1) throw Error('expected integer seed and positive count');
   controls();
   let errors = 0;
+  const totals = { openings: [0, 0] };
+  if (values.bands) totals.bands = [0, 0];
+  if (values.mouth) totals.jambs = [0, 0];
   // The looks census enters all four neighbours as well as home. Check
   // their whole districts, not just the openings the walkers happened to see.
   const regions = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -234,16 +329,18 @@ function main() {
         openings.push({ kind: a.height <= 1500 ? 'lowSide' : 'broad', source: s.kind, axis, rect, y: a.y });
       }
       inspect(t, openings, (x, z) => districtAt(region, x, z) === d.index, (kind, axis, x, z, fault) => {
-        count++;
+        const tally = kind === 'band' ? totals.bands : kind === 'jamb' ? totals.jambs : totals.openings;
+        count++; tally[1]++;
         if (!fault) return;
-        failed++;
+        failed++; tally[0]++;
         byKind[kind] = (byKind[kind] || 0) + 1;
         if (values.verbose) console.log(`${seed} ${rx},${rz} D${d.index} ${kind} ${axis} ${x},${z} ${JSON.stringify(fault)}`);
-      }, values.mouth);
+      }, values.mouth, values.bands);
     }
     console.log(`${seed} ${rx},${rz} headers ${failed}/${count} ${JSON.stringify(byKind)}`);
     errors += failed;
   }
+  for (const [kind, [bad, count]] of Object.entries(totals)) console.log(`${kind}: ${bad}/${count}`);
   console.log(`world-headers ${errors ? 'FAIL' : 'ok'}: ${errors} violations`);
   if (errors) process.exitCode = 1;
 }

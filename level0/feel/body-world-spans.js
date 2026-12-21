@@ -5,7 +5,9 @@
   'use strict';
   const node = typeof module === 'object' && module.exports;
   const BodyWorld = node ? require('./body-world.js') : root.BodyWorld;
-  const { SNAP, metres, column } = node ? require('../world/01-base.js') : root.WorldBase;
+  const { SNAP, TILE, BAND, metres, column } = node ? require('../world/01-base.js') : root.WorldBase;
+  const { BIOMES } = node ? require('../../shared/arch.js') : root.Arch;
+  const width = metres(TILE), heightBand = metres(BAND);
   const S = node ? require('../world/03-spans.js') : root.WorldSpans;
   const { FLOOR, PART } = node ? require('../world/05-kinds.js') : root.WorldKinds;
   const EPS = 1e-8, STEP = 0.35;
@@ -204,20 +206,98 @@
       const dx = bx - ax, dy = by - ay, dz = bz - az, length = Math.hypot(dx, dy, dz);
       return !length || world.ray(ax, ay, az, dx, dy, dz, length, ray).kind === 'none';
     }
+    // The worker's bake contains the actual socket states (including killed
+    // lamps). In Node the same source list is available without a light bake.
+    const fixtures = new WeakMap();
+    function lamps(tx, tz, band) {
+      if (world.light) return world.light(tx, tz, band)?.lamps;
+      if (!node || !world.lighting) return;
+      const t = world.tile(tx, tz, band);
+      if (!fixtures.has(t)) {
+        const list = require('../world/17-lights.js').tile(world, t);
+        const a = new Float32Array(list.length * 8);
+        list.forEach((l, i) => {
+          const off = world.darkLamps?.has(l.id);
+          a.set([l.x / 1000 - tx * width, l.y / 1000 - band * heightBand,
+            l.z / 1000 - tz * width, 0, 0, off ? 0 : l.intensity, off ? 0 : l.state], i * 8);
+        });
+        fixtures.set(t, a);
+      }
+      return fixtures.get(t);
+    }
+
+    const source = {};
     function lampFieldAt(x, z, eyeY = 1.6) {
-      // A retained record. Zone volume is m³, while audio wants a fraction:
-      // use a normal-height room in the old 6 m listening disc as reference.
-      // No lamp bake, bleed, depth or biome presets yet. A circuit is NOT a
-      // fixture hash, and a stair finish is NOT a biome or audio variant.
       const p = world.support(x, eyeY, z, 0, point);
-      const volume = p ? S.zone(p.tile, p.zone, zone).volume : 0;
-      const floor = p ? S.finish(p.tile, p.index, finish).floor : FLOOR.CARPET;
+      const room = p && S.zone(p.tile, p.zone, zone);
+      const surface = p && S.finish(p.tile, p.index, finish);
+      const floor = surface?.floor ?? FLOOR.CARPET;
+      const code = surface?.wall ?? 0, look = code & 15;
+      const { sound, light } = BIOMES[look];
+      // Match the carpet blend in the surface shader, including the last
+      // few classic columns inside a different wing.
+      const u = clamp((15 - (code >> 4)) / 10, 0, 1), mix = u * u * (3 - 2 * u);
+      const base = p?.floor ?? eyeY - 1.6, roof = p?.ceiling ?? base + 2.6;
+      const ceilH = Number.isFinite(roof - base) ? roof - base : heightBand;
+      // Integrate the part of a 6 m disc that opens onto this room. A long
+      // narrow passage can have the same zone volume as an open hall.
+      let open = 0;
+      if (p) for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        const d = world.ray(x, eyeY, z, Math.cos(angle), 0, Math.sin(angle), 6, ray).distance;
+        open += d * d / (8 * 36);
+      }
+      const volume = room?.volume || 0;
+      let nearest = 144, litWeight = 0, deadWeight = 0, crossOpen = 0, crossMuffled = 0;
+      let fixtureHash = 0, tint = 0;
+      // Include the storey either side and the actual roof of tall halls.
+      // A lens crossing a tile edge occurs twice; only its centre owns it.
+      const upper = Math.max(eyeY + 6, Math.min(eyeY + 28, roof));
+      if (p) for (let band = Math.floor((eyeY - 5) / heightBand); band * heightBand < upper; band++) {
+        for (let tx = Math.floor((x - 8) / width); tx * width <= x + 8; tx++) {
+          for (let tz = Math.floor((z - 8) / width); tz * width <= z + 8; tz++) {
+            const a = lamps(tx, tz, band);
+            if (!a) continue;
+            for (let i = 0; i < a.length; i += 8) {
+              if (a[i] < 0 || a[i] >= width || a[i + 2] < 0 || a[i + 2] >= width) continue;
+              const lx = tx * width + a[i], ly = band * heightBand + a[i + 1], lz = tz * width + a[i + 2];
+              const d2 = (lx - x) ** 2 + (lz - z) ** 2;
+              if (d2 > 64 || ly < eyeY - 5 || ly > upper + .001) continue;
+              // Aim just inside the air, not into the ceiling itself.
+              const s = world.support(lx, ly - .05, lz, 0, source);
+              if (!s) continue;
+              const clear = sightline(x, eyeY, z, lx, ly - .05, lz);
+              const power = a[i + 5];
+              const across = Math.abs(s.floor - base) > 2 || ly < base || s.floor >= roof;
+              if (across) {
+                const w = power / (1 + (d2 + (s.floor - base) ** 2) / 12);
+                if (clear) crossOpen += w;
+                else crossMuffled += w;
+              } else if (clear) {
+                const range = d2 + Math.max(0, ly - eyeY - 1) ** 2;
+                if (!power) deadWeight += 1 / (1 + range / 4);
+                else {
+                  litWeight += power / (1 + range / 9);
+                  if (range >= nearest) continue;
+                  nearest = range;
+                  fixtureHash = (Math.imul(Math.round(lx * 1000), 73856093) ^ Math.imul(Math.round(lz * 1000), 19349663)
+                    ^ Math.imul(Math.round(ly * 1000), 83492791)) >>> 0;
+                  tint = +(a[i + 6] === 3);
+                }
+              }
+            }
+          }
+        }
+      }
       return {
-        nearLitDist: 12, litWeight: 1, deadWeight: 0, mood: 1, depth: 0,
-        ceilH: p ? p.ceiling - p.floor : 2.6, openVolume: clamp(volume / (Math.PI * 36 * 2.6), 0, 1),
-        crossOpen: 0, crossMuffled: 0, finish: floor, finishMix: 0, area: 'common', stepHz: 220,
+        nearLitDist: Math.sqrt(nearest), litWeight: litWeight + .65 * crossOpen, deadWeight,
+        mood: room?.circuit === -1 ? 0 : light.mood ?? 1,
+        depth: room?.room === -1 || room?.circuit === -1 ? 3 : 4, ceilH,
+        openVolume: open * volume / (volume + Math.PI * 36 * 2.6), crossOpen, crossMuffled,
+        finish: look, finishMix: mix * sound.damping, area: sound.area,
+        stepHz: 220 + mix * (sound.stepHz - 220),
         vari: floor === FLOOR.STAIR ? 7 : floor === FLOOR.CHUTE ? 8 : floor === FLOOR.WATER ? 12 : 0,
-        tint: 0, fixtureHash: 0,
+        tint, fixtureHash,
       };
     }
     return { supportAt, surfaceKind, pushOut, floorSpan, headroomOK, ceilingOver, ladderHere, sightline, lampFieldAt };

@@ -33,11 +33,16 @@
 window.Level0GL = (function (root) {
   const limit = 96 * 1024 * 1024;
   const parts = ['04-figures', '01-scene', '02-tape', '03-stream'];
-  const haze = new URLSearchParams(root.location.search).get('haze') === 'today' ? 'today' : 'thin';
+  let haze = new URLSearchParams(root.location.search).get('haze') === 'today' ? 'today' : 'thin';
+  function setDistance(metres) {
+    if (![64,96,160].includes(metres)) throw RangeError('Unknown view distance');
+    haze = metres === 64 ? 'today' : metres === 160 ? 'thin' : metres;
+    if (S) S.haze = haze;
+  }
   function range(mode = haze) {
     return typeof mode === 'number' ? mode : mode === false ? 0 : mode === 'today' ? 64 : 160;
   }
-  let canvas, gl, S, offline = false;
+  let canvas, gl, S, offline = false, generation = 0, unsubscribeSwap;
   let scale = 1, budget = 22, lastResize = 0;
   const sample = new Uint8Array(4), times = [];
   const quad = `#version 300 es
@@ -122,6 +127,7 @@ window.Level0GL = (function (root) {
       if (!install) throw Error(`gl.js: load ${name}.js first`);
       install(S);
     }
+    generation++;
     return true;
   }
 
@@ -134,8 +140,13 @@ window.Level0GL = (function (root) {
   }
   function onRestore() {
     const stream = S.streamState;
-    setup();
-    S.streamState = stream;
+    try {
+      setup();
+      S.streamState = stream;
+    } catch (error) {
+      offline = true;
+      console.error('WebGL restore:', error);
+    }
   }
   function attach(el) {
     release();
@@ -144,6 +155,11 @@ window.Level0GL = (function (root) {
     canvas = el;
     canvas.addEventListener('webglcontextlost', onLoss);
     canvas.addEventListener('webglcontextrestored', onRestore);
+    unsubscribeSwap = root.WorldTiles.onSwap?.(replaced => {
+      for (const pair of S.streamState.values()) {
+        for (let i=0;i<pair.length;i++) if (replaced.has(pair[i])) pair[i] = replaced.get(pair[i]);
+      }
+    });
     scale = 1;
     return setup();
   }
@@ -151,8 +167,9 @@ window.Level0GL = (function (root) {
     if (!canvas) return;
     canvas.removeEventListener('webglcontextlost', onLoss);
     canvas.removeEventListener('webglcontextrestored', onRestore);
-    S.clearStream();
-    S.unsubscribe();
+    unsubscribeSwap?.();
+    S.clearStream?.();
+    S.unsubscribe?.();
     if (!lost()) {
       gl.bindVertexArray(null); gl.useProgram(null);
       for (const free of S.cleanup) free();
@@ -216,6 +233,7 @@ window.Level0GL = (function (root) {
     return true;
   }
   return { attach, frame, resize, gpuMs, lost, release, stats,
+    generation: () => generation, distance: () => range(), setDistance,
     get figures() { return S?.figures; },
     stream: (eye, haze, camera) => !lost() && S.stream(eye, haze, camera), clearStream: () => S?.clearStream() };
 })(window);

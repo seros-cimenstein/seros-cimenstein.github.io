@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* node tools/level0/gl-figures.js
+/* node tools/level0/gl-figures.js [--out DIR] [--world]
    A fixed span-table room and constant irradiance isolate the body pass.
    Both halves use the same floor (including the GL contact shadow) and
    world depth. Left: unmodified render/11-figures.js. Right: Level0GL.frame.
@@ -185,7 +185,75 @@ async function check(world) {
   return { images,cost };
 }
 
+// Run the real driver on the worker's spans, not the isolated parity room.
+// The game has one person recipe: show an ordinary encounter and a climb.
+async function preview(base, top) {
+  for (const file of ['shared/figure', 'shared/ragdoll', 'level0/feel/body-world',
+    'level0/feel/body-world-spans', 'level0/app/16-people']) await loadScript('/' + file + '.js');
+  const body = BodyWorld.spans(WorldTiles.world());
+  Math.random = Arch.rng(seed);
+  const S = {
+    bench: true, DEG: Math.PI / 180, wrap: a => ((a + 180) % 360 + 360) % 360 - 180,
+    st: { inWorld2: true, roam: {}, view: { w: 960, f: 640 } },
+    cam: {}, bodyWorld: body, syncSketch() {}, requestFrame() {}, syncSettings() {},
+  };
+  WorldParts['16-people'](S)();
+  canvas.width = 960; canvas.height = 540;
+  const next = () => new Promise(requestAnimationFrame);
+  window.shot = async stair => {
+    S.clearPeople();
+    Level0GL.clearStream();
+    const yaw = stair ? base.yaw : poses.normal.yaw, a = yaw * S.DEG;
+    const eye = stair ? [base.x - 3 * Math.sin(a), base.y + 1.55, base.z - 3 * Math.cos(a)] : poses.normal.eye;
+    const camera = { eye, yaw, pitch: 0, fov: 68, haze: 64, time: 0, sharp: true, vhs: false };
+    do {
+      if (error) throw error;
+      Level0GL.stream(eye, 64, camera);
+      if (!Level0GL.stats().missing) break;
+      await next();
+    } while (true);
+    const [x, ey, z] = eye;
+    Object.assign(S.cam, camera);
+    Object.assign(S.st.roam, { x, z, ey, eyeH: 1.55 });
+    const at = stair ? [base.x, base.z, yaw] : [x + 4 * Math.sin(a), z + 4 * Math.cos(a), yaw + 170];
+    let p = S.peopleTool({ at, manual: true, intent: stair ? 'approach' : 'cross', mood: 'lurch' });
+    if (!('x' in p)) throw Error('No supported placement: ' + at);
+    if (stair) Object.assign(S.st.roam, { x: top.x, z: top.z, ey: top.y + 1.55 });
+    for (let i = 0; i < (stair ? 600 : 50); i++) {
+      p = S.peopleTool({ tick: 1 });
+      if (!('x' in p)) throw Error('Lost walker: ' + p.left);
+      if (stair && p.feet > base.y + .35) break;
+    }
+    if (stair && p.feet <= base.y + .35) throw Error('No climb: ' + JSON.stringify(p));
+    camera.yaw = Math.atan2(p.x - x, p.z - z) / S.DEG;
+    camera.pitch = Math.atan2(p.feet + .94 - ey, Math.hypot(p.x - x,p.z - z)) / S.DEG;
+    Level0GL.frame(camera);
+    for (let i = 0; i < 90 && Level0GL.figures.seen(1) === null; i++) await next();
+    const stats = Level0GL.stats();
+    p = S.peopleTool();
+    if (!p.seen || !stats.lit || stats.lit !== stats.drawn || canvas.getContext('webgl2').getError()) {
+      throw Error('Missing person, unlit tiles or GL error: ' + JSON.stringify({ p, camera, stats }));
+    }
+    return { camera, p, field: body.lampFieldAt(x, z, ey) };
+  };
+}
+
 async function main() {
+  const { values } = require('node:util').parseArgs({ options: { out: { type:'string' }, world: { type:'boolean' } } });
+  const dir = values.out || path.join(OUT,'phase3','GLPeople');
+  fs.mkdirSync(dir,{ recursive:true });
+  if (values.world) {
+    const { base, top } = require('./world-people.js').stairs(require('../../level0/world/20-generate.js').create(42));
+    return require('./gl-smoke.js').withPreview(async page => {
+      await page.evaluate(`(${preview})(${JSON.stringify(base)},${JSON.stringify(top)})`);
+      for (const name of ['person', 'sleeper']) {
+        const pose = await page.evaluate(`shot(${name === 'sleeper'})`);
+        const file = path.join(dir, name + '.png');
+        await page.screenshot(file, '#view');
+        console.log(`${file}: seed 42, ${JSON.stringify(pose)}`);
+      }
+    }, 42);
+  }
   const world = room(World,WorldSpans);
   for (const z of [7,23]) {
     const body = Figure.place(Figure.SLEEPER,16,0,z,180,{});
@@ -200,8 +268,6 @@ async function main() {
     await page.open({ html:'<canvas id="canvas"></canvas>'+files.map(f => `<script src="/${f}"></script>`).join('') });
     const { images,cost } = await page.evaluate(`(${check})((${room})(World,WorldSpans))`);
     if (page.errors.length) throw Error(page.errors.join('\n'));
-    const dir = path.join(OUT,'phase3','GLPeople');
-    fs.mkdirSync(dir,{ recursive:true });
     for (const { name, iou, old, current, both, png } of images) {
       const file = path.join(dir,name+'.png');
       fs.writeFileSync(file,Buffer.from(png,'base64'));

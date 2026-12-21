@@ -131,7 +131,7 @@
       syncPending();
       if (state.mode === 'world') {
         if (state.roam) {
-          if (!state.inWorld2) syncTrail();
+          syncTrail();
           syncField(cam.eye[0], cam.eye[2], cam.eye[1]);
         }
         prewarmNear();

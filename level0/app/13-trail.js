@@ -13,13 +13,26 @@
     const nextStep = () => 1.1 + Math.random() * 0.8;
     const MAX_POINTS = 240;   // the oldest is dropped when the bag is full
 
-    const trail = [];         // { x, z, y } in walking order
-    const eaten = [];         // { x, z, y } where a point vanished, for the sketch map
+    const trail = [];         // { x, z, y } plus { s, band } on span floors
+    const eaten = [];         // where a point vanished, for the sketch map
+    const sample = {};
     let mapOn = true, lastX = NaN, lastZ = NaN, walked = 0, step = nextStep(), checkAt = 0;
     try { mapOn = localStorage.getItem('level0-trail') !== 'off'; } catch (e) { /* private mode */ }
 
     // A point is eaten when its floor is no longer where it was dropped.
+    // The classic window is released beyond the bend; a missing span tile is
+    // equally inconclusive. Never ask one renderer about the other's floor.
     function stillThere(p) {
+      if (p.s !== undefined) {
+        if (!state.inWorld2) return true;
+        const world = win.WorldTiles.world(), { TILE, metres } = win.WorldBase;
+        const w = metres(TILE);
+        if (world.tile(Math.floor(p.x / w), Math.floor(p.z / w), p.band).revision === undefined) return true;
+        const sup = world.support(p.x, p.y, p.z, 0.1, sample);
+        sample.tile = null;
+        return !!sup && Math.abs(sup.floor - p.y) <= 0.1;
+      }
+      if (state.inWorld2) return true;
       const sup = L.supportAt(p.x, p.z, p.y + 0.3);
       return !!sup && !sup.solid && Math.abs(sup.floorY - p.y) <= 0.1;
     }
@@ -31,9 +44,23 @@
       if (mapOn && !state.noclip && !r.air && !r.climb && !r.intro) {
         if (Number.isNaN(lastX)) { lastX = r.x; lastZ = r.z; }
         walked += Math.hypot(r.x - lastX, r.z - lastZ);
-        if (walked >= step) {
+        let p;
+        if (state.inWorld2) {
+          const sup = win.WorldTiles.world().support(r.x, r.ey - r.eyeH, r.z, .35, sample);
+          sample.tile = null;
+          if (sup && Number.isFinite(sup.floor)) {
+            // Keep the first point on a new landing, however short it is.
+            const s = Math.round(sup.floor / 3.5) || 0;
+            if (walked >= step || trail.at(-1)?.s !== s) {
+              const { BAND, metres } = win.WorldBase;
+              // The band probed by stillThere, not necessarily the eye's.
+              p = { x: r.x, z: r.z, y: sup.floor, s, band: Math.floor((sup.floor + .1) / metres(BAND)) };
+            }
+          }
+        } else if (walked >= step) p = { x: r.x, z: r.z, y: r.ey - r.eyeH };
+        if (p) {
           walked = 0; step = nextStep();
-          trail.push({ x: r.x, z: r.z, y: r.ey - r.eyeH });
+          trail.push(p);
           if (trail.length > MAX_POINTS) trail.shift();
         }
       }

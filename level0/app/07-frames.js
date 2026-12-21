@@ -214,6 +214,7 @@
         tape.osd = false;
         tape.hold = now === undefined;
       }
+      if (!target) S.syncFigures();
       GL.frame({ ...cam, fov: 2 * Math.atan(.5 / state.view.kf) / S.DEG, shift: shot.lens / state.view.h,
         old: target?.img, oldWeight: target ? 1 : 0, sharp: now === undefined, vhs: state.vhs, tape });
       screen.style.transform = shotCss();

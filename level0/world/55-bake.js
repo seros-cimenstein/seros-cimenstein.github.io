@@ -281,7 +281,7 @@
     });
   }
 
-  function bake(world, tx, tz, band = 0, rev = 0, killed, dirty) {
+  function bake(world, tx, tz, band = 0, rev = 0, killed = world.darkLamps, dirty) {
     const t = world.tile(tx, tz, band, rev), keys = Lights.levels(t), fixtures = Lights.tile(world, t);
     const lamps = new Float32Array(fixtures.length * 8), ids = [];
     for (const l of fixtures) {
