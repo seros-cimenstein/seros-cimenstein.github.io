@@ -8,7 +8,7 @@ an earlier scout bench so its numbers are comparable in kind. tools/ is not link
 the site.
 
 Usage (repo root; the servers are plain `python3 -m http.server`):
-  # deep poses and tour poses for the deep scenarios and the golden tests
+  # tour poses, look poses and generated-world poses for the scenarios and golden tests
   python3 tools/page/bench.py --poses --cand http://127.0.0.1:8417/ [--base http://127.0.0.1:8418/]
   # A/B, interleaved ABAB, 3 repeats per side, medians, gate table, tools/results/A9.json
   python3 tools/page/bench.py --base http://127.0.0.1:8418/ --cand http://127.0.0.1:8417/ --label A9 --compare
@@ -25,21 +25,24 @@ loaded and settled at 1x before the CPU throttle (--rates) is switched on:
            still, then scrollBy(0, 14) every 16 ms for 3 s (docs/ENGINEERING.md, Bench gates).
   holdW    press the visible [data-roam] button by coordinates (desktop .roam-btn, phone
            .dock-roam), then hold W for 3 s on the keyboard (as the scout did, phone too).
-  deep3    __l0.roamTo to the d = 3 deep pose of tools/level0/poses.json, hold W 3 s.   (?bench)
-  deep6    the same at d = 6.                                                    (?bench)
-  pitched  the d = 6 deep pose at pitch -30 degrees, hold W 3 s.                 (?bench)
+  midwalk  walk out through the first collar way out into the generated world, then
+           __l0.roamTo the mid pose of tools/level0/poses.json (seed 20261109), hold
+           W 3 s.                                                             (?bench)
+  farwalk  the same at the far pose, which requests and bakes new tiles.     (?bench)
+  pitched  the far pose at pitch -30 degrees, hold W 3 s.                  (?bench)
   seed     enter roam in the core, press the page's own "New seed" button (#seed-new,
            world.js seedBtn) with Math.random pinned for that call, so both sides get
            the same seed; the new-seed block is the click handler's synchronous time,
            the minimum over that click and two more first clicks in fresh contexts.
 Every run also measures, at 1x right after load, the first still and an idle window,
-and, after the scenario (throttle still on), another idle window. Deep runs add the bake
-ms per chunk at 1x (the minimum over three 9-chunk teleport bakes: the pose and the two
-poses.json `bakeSets`) and the cost of three chunk crossings (roamTo into the next chunk,
-one row at a time, each new window row freshly generated; poses.json `cross`; median).
-Each crossing and the New seed click are preceded in the same task by a 150 ms busy-spin
-(WARM_SPIN_MS), so these short one-off timings do not depend on how far the idle CPU clock
-fell during the preceding quiet wait.
+and, after the scenario (throttle still on), another idle window. The world scenarios
+enter the procedural world through the collar way out (a real walk), request the target
+tile if it is not resident, then roamTo the fixed pose. New-world tile meshes and light
+bakes arrive asynchronously from the WorldTiles worker; their event ms are recorded in
+the result JSON (entryStream, poseStream, poseStreamMotion) as profile evidence. The
+New seed click is preceded in the same task by a 150 ms busy-spin (WARM_SPIN_MS), so
+that short one-off timing does not depend on how far the idle CPU clock fell during the
+preceding quiet wait.
 
 --compare judges the Standing gates of docs/ENGINEERING.md. The PERF-6x long-task row judges
 the tasks after each run's opening frames (maxAfterAdaptMs): the opening frames are the 1 or 2
@@ -87,23 +90,21 @@ DEVICES = {
     'desktop': {'viewport': {'width': 1440, 'height': 900}, 'device_scale_factor': 1, 'is_mobile': False, 'has_touch': False},
     'phone': {'viewport': {'width': 390, 'height': 844}, 'device_scale_factor': 3, 'is_mobile': True, 'has_touch': True},
 }
-KINDS = ['walk', 'holdW', 'deep3', 'deep6', 'pitched', 'seed']
-HOOK_KINDS = {'deep3', 'deep6', 'pitched'}
-HOLD_KINDS = {'holdW', 'deep3', 'deep6', 'pitched'}
-DEEP_KIND = {'deep3': (3, 0), 'deep6': (6, 0), 'pitched': (6, -30)}   # depth, pitch
+KINDS = ['walk', 'holdW', 'midwalk', 'farwalk', 'pitched', 'seed']
+HOOK_KINDS = {'midwalk', 'farwalk', 'pitched'}
+HOLD_KINDS = {'holdW', 'midwalk', 'farwalk', 'pitched'}
+WORLD_KIND = {'midwalk': ('mid', 0), 'farwalk': ('far', 0), 'pitched': ('far', -30)}   # pose key, pitch
 WALK_Y = 2600                  # desktop scroll target before the walk
 QUIET_MS = 1000
 MOTION_S = 3.0
-DEFAULT_SEED = 20261109        # render.js:67 `let SEED = 20261109`
-ALT_SEED = 296128405
+DEFAULT_SEED = 20261109        # render/01-chunks.js:52 `let SEED = 20261109`
 SEED_RANDOM = 0.123456789      # Math.random() during the bench's New seed click -> seed 530242871
 KB = 1000                      # README "447 KB" is 447,252 B
-# Busy-spin in the page right before each short timed one-off action (each chunk crossing,
-# the New seed click), in the same task. After the bench's 1 s quiet waits the idle cores
-# sit near 0.8 GHz (intel_pstate, powersave), and a 5-25 ms burst then runs partly before
-# the clock ramps: same-build crossings at 1x were bimodal, 6-23 ms without the spin and
-# 5.3-7.4 ms with it (A2 investigation, tools/results/A2-findings.json). The ~200 ms teleport
-# bakes were not helped by it, so teleports are not spun.
+# Busy-spin in the page right before each short timed one-off action (the New seed click),
+# in the same task. After the bench's 1 s quiet waits the idle cores sit near 0.8 GHz
+# (intel_pstate, powersave), and a 5-25 ms burst then runs partly before the clock ramps:
+# same-build chunk crossings at 1x were bimodal, 6-23 ms without the spin and 5.3-7.4 ms
+# with it (A2 investigation, tools/results/A2-findings.json).
 WARM_SPIN_MS = 150
 # PERF-6x long-task guard: the row also fails if cand's full-window longest task exceeds
 # max(LT_GUARD_FLOOR_MS, LT_GUARD_FACTOR x BASE's), so a gross start hitch is not hidden by
@@ -127,7 +128,7 @@ OPENING_MAX_FRAMES = 2
 INIT = r"""(() => {
   if (window.__bench) return;
   const B = window.__bench = { fast: [], still: [], raf: 0, longtasks: [], firstStill: null, statusHiddenAt: null,
-    eye: [null, null, null], stillAt: null };
+    eye: [null, null, null], stillAt: null, tiles: [], lights: [] };
   const put = CanvasRenderingContext2D.prototype.putImageData;
   CanvasRenderingContext2D.prototype.putImageData = function () {
     const r = put.apply(this, arguments);
@@ -164,6 +165,32 @@ INIT = r"""(() => {
       if (v && typeof v.render === 'function') {
         const render = v.render;
         v.render = function (t, e) { if (e) { B.eye[0] = e[0]; B.eye[1] = e[1]; B.eye[2] = e[2]; } return render.apply(this, arguments); };
+      }
+    },
+  });
+  let GL;
+  Object.defineProperty(window, 'Level0GL', {
+    configurable: true, enumerable: true,
+    get() { return GL; },
+    set(v) {
+      GL = v;
+      if (v && typeof v.frame === 'function') {
+        const frame = v.frame;
+        v.frame = function (o) {
+          const r = frame.apply(this, arguments);
+          if (r && o && o.sharp === false && o.eye) {
+            B.eye[0] = o.eye[0]; B.eye[1] = o.eye[1]; B.eye[2] = o.eye[2];
+            const c = document.getElementById('scene-gl'), t = performance.now();
+            const f = [t, c ? c.width : 0, c ? c.height : 0, null, o.eye[0], o.eye[2]];
+            B.fast.push(f);
+            queueMicrotask(() => {
+              const p = document.getElementById('scene-perf');
+              const m = p && /moving (\d+)\D(\d+) \u00b7 ([\d.]+) ms/.exec(p.textContent);
+              if (m && +m[1] === f[1] && +m[2] === f[2]) f[3] = +m[3];
+            });
+          }
+          return r;
+        };
       }
     },
   });
@@ -223,10 +250,69 @@ SEED_JS = """([rnd, spin]) => { const b = document.getElementById('seed-new'), o
 
 TIMINGS_JS = "() => (window.__l0 && window.__l0.timings ? JSON.parse(JSON.stringify(window.__l0.timings)) : null)"
 ROAMTO_JS = "([x, z, yaw, pitch]) => window.__l0.roamTo(x, z, yaw, pitch)"
-# The same with WARM_SPIN_MS of busy-spin first; roamTo's frame follows.
-ROAMTO_SPIN_JS = """([x, z, yaw, pitch, spin]) => { const t = performance.now();
-  while (performance.now() - t < spin) {}
-  return window.__l0.roamTo(x, z, yaw, pitch); }"""
+STREAM_SETUP_JS = """() => { const B = window.__bench;
+  if (B.streamHooked) return true;
+  B.streamHooked = true; B.tiles = []; B.lights = [];
+  WorldTiles.onTile((e) => B.tiles.push([Math.round(performance.now()), Math.round(e.ms || 0), e.key]));
+  WorldTiles.onLight((e) => B.lights.push([Math.round(performance.now()), Math.round(e.ms || 0), e.key]));
+  return true; }"""
+STREAM_READ_JS = """(reset) => { const B = window.__bench;
+  const out = { tiles: B.tiles.slice(), lights: B.lights.slice() };
+  if (reset) { B.tiles = []; B.lights = []; }
+  return out; }"""
+WORLD_READY_JS = """() => ({ missing: window.Level0GL && window.Level0GL.stats ? window.Level0GL.stats().missing : null,
+  settled: window.__l0 && typeof window.__l0.settled === 'function' ? !!window.__l0.settled() : null })"""
+ENTER_WORLD_JS = """async ([wayIndex, beyond]) => {
+  const D = Math.PI / 180;
+  const raf = () => new Promise((r) => requestAnimationFrame(r));
+  const key = (code, down, fast) => document.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup',
+    { code, shiftKey: !!fast, bubbles: true, cancelable: true }));
+  const settle = async (maxMs) => { const t0 = performance.now();
+    while (!__l0.settled() && performance.now() - t0 < maxMs) await raf();
+    return __l0.settled(); };
+  const way = Level0Seam.waysOut(Level0.seed())[wayIndex];
+  if (!way) return { ok: false, error: 'no way out' };
+  const pts = way.path.map((p) => [p.x / 4, p.z / 4]);
+  if (!__l0.roamTo(pts[0][0], pts[0][1], 0, 0)) return { ok: false, error: 'roamTo mouth returned null' };
+  await settle(30000);
+  const walkTo = async (tx, tz, maxMs) => { const t0 = performance.now();
+    while (performance.now() - t0 < maxMs) {
+      const r = __l0.roam(), dx = tx - r.x, dz = tz - r.z;
+      if (Math.hypot(dx, dz) < 0.28) return true;
+      __l0.look(Math.atan2(dx, dz) / D, 0);
+      await raf();
+    }
+    return false;
+  };
+  key('ShiftLeft', true, true); key('KeyW', true, true);
+  let ok = true;
+  for (const [x, z] of pts.slice(1)) if (!await walkTo(x, z, 15000)) { ok = false; break; }
+  if (ok) {
+    const [ax, az] = pts[pts.length - 2], [bx, bz] = pts[pts.length - 1];
+    const len = Math.hypot(bx - ax, bz - az) || 1;
+    if (!await walkTo(bx + (bx - ax) / len * beyond, bz + (bz - az) / len * beyond, 10000)) ok = false;
+  }
+  key('KeyW', false, true); key('ShiftLeft', false, true);
+  await settle(30000);
+  const r = __l0.roam();
+  return { ok, x: +r.x.toFixed(3), z: +r.z.toFixed(3), feet: r.feet, yaw: +r.yaw.toFixed(2),
+    side: Level0Seam.side(r.x, r.feet, r.z), generation: window.Level0GL ? Level0GL.generation() : null,
+    stats: window.Level0GL ? Level0GL.stats() : null };
+}"""
+TILE_JS = """async ([x, z]) => {
+  const raf = () => new Promise((r) => requestAnimationFrame(r));
+  const tx = Math.floor(x / 32), tz = Math.floor(z / 32), band = 0;
+  const key = WorldTiles.request(tx, tz, band, 0);
+  const t0 = performance.now();
+  while (performance.now() - t0 < 20000) {
+    if (WorldTiles.get(key)) {
+      WorldTiles.requestLight(key);
+      return { ok: true, key, ms: Math.round(performance.now() - t0) };
+    }
+    await raf();
+  }
+  return { ok: false, key };
+}"""
 
 
 # ---------------------------------------------------------------- helpers
@@ -337,16 +423,16 @@ def xfer(url):
 
 def load_poses():
     if not POSES_PATH.exists():
-        raise SystemExit(f'bench: {POSES_PATH.relative_to(ROOT)} is missing; the deep and pitched scenarios need it. '
+        raise SystemExit(f'bench: {POSES_PATH.relative_to(ROOT)} is missing; the world scenarios need it. '
                          'Run `python3 tools/page/bench.py --poses --cand http://127.0.0.1:8417/` first.')
     return json.loads(POSES_PATH.read_text())
 
 
-def deep_pose(poses, depth, seed=DEFAULT_SEED):
-    for p in poses['deep']:
-        if p['seed'] == seed and p['d'] == depth:
+def world_pose(poses, key, seed=DEFAULT_SEED):
+    for p in poses.get('world', []):
+        if p['seed'] == seed and p.get('key') == key:
             return p
-    raise SystemExit(f'bench: tools/level0/poses.json has no deep pose at d = {depth}, seed {seed}; rerun --poses')
+    raise SystemExit(f'bench: tools/level0/poses.json has no world pose {key!r}, seed {seed}; rerun --poses')
 
 
 # ---------------------------------------------------------------- page steps
@@ -394,6 +480,25 @@ def tdelta(a, b):
             if 'chunks' in b[k]:
                 out[k]['chunks'] = b[k]['chunks'] - a[k]['chunks']
     return out
+
+
+def stream_summary(ev):
+    """Summarise WorldTiles mesh/light worker events recorded by STREAM_SETUP_JS."""
+    def side(rows):
+        ms = [r[1] for r in rows]
+        return {'n': len(ms), 'totalMs': sum(ms), 'medianMs': r1(median(ms), 2), 'maxMs': max(ms, default=None)}
+    return {'tiles': side(ev.get('tiles', [])), 'lights': side(ev.get('lights', []))}
+
+
+async def wait_world_ready(page, max_ms=45000):
+    """Wait until the streamer has no missing tile near the pose and the app is settled."""
+    start = time.monotonic()
+    while (time.monotonic() - start) * 1000 < max_ms:
+        st = await page.evaluate(WORLD_READY_JS)
+        if st['settled'] and st['missing'] == 0:
+            return {'ok': True, 'waitedMs': round((time.monotonic() - start) * 1000)}
+        await asyncio.sleep(0.1)
+    return {'ok': False, 'waitedMs': round((time.monotonic() - start) * 1000)}
 
 
 async def press_roam(page, device):
@@ -532,19 +637,29 @@ async def run_once(browser, spec, poses):
             out['roamBtn'] = await press_roam(page, device)
             out['preSettle'] = await wait_quiet(page, hooked)
         else:
-            depth, pitch = DEEP_KIND[kind]
-            pose = deep_pose(poses, depth)
-            out['pose'] = {k: pose[k] for k in ('name', 'seed', 'd', 'cx', 'cz', 'x', 'z', 'yaw', 'freeRunM')} | {'pitch': pitch}
+            key, pitch = WORLD_KIND[kind]
+            pose = world_pose(poses, key)
+            out['pose'] = {k: pose[k] for k in ('name', 'key', 'seed', 'x', 'z', 'yaw', 'freeRunM', 'floor', 'ceiling', 'zone')} | {'pitch': pitch}
+            await page.evaluate(STREAM_SETUP_JS)
+            out['entry'] = await page.evaluate(ENTER_WORLD_JS, [0, 3.0])
+            if not out['entry'].get('ok') or out['entry'].get('side') != 'new':
+                raise RuntimeError(f'entry through collar way out failed: {out["entry"]}')
+            out['entry']['settle'] = await wait_quiet(page, hooked, max_ms=60000)
+            out['entry']['ready'] = await wait_world_ready(page)
+            out['entryStream'] = stream_summary(await page.evaluate(STREAM_READ_JS, True))
+            res = await page.evaluate(TILE_JS, [pose['x'], pose['z']])
+            if not res.get('ok'):
+                raise RuntimeError(f'world tile for pose not resident: {res}')
+            out['tilePrefetch'] = res
             t_a = await page.evaluate(TIMINGS_JS)
             got = await page.evaluate(ROAMTO_JS, [pose['x'], pose['z'], pose['yaw'], pitch])
             if not got:
-                raise RuntimeError('__l0.roamTo returned null (Still mode or no still yet)')
+                raise RuntimeError('__l0.roamTo returned null (pose tile not resident or Still mode)')
             out['roamTo'] = got
-            out['preSettle'] = await wait_quiet(page, hooked)
-            tel = tdelta(t_a, await page.evaluate(TIMINGS_JS))
-            out['teleport'] = tel
-            if tel and tel['bake']['chunks']:
-                out['teleport']['bakePerChunkMs'] = round(tel['bake']['ms'] / tel['bake']['chunks'], 2)
+            out['teleport'] = tdelta(t_a, await page.evaluate(TIMINGS_JS))
+            out['ready'] = await wait_world_ready(page)
+            out['preSettle'] = await wait_quiet(page, hooked, max_ms=60000)
+            out['poseStream'] = stream_summary(await page.evaluate(STREAM_READ_JS, True))
 
         await cdp.send('Emulation.setCPUThrottlingRate', {'rate': rate})
         await asyncio.sleep(0.2)
@@ -589,43 +704,8 @@ async def run_once(browser, spec, poses):
         if hooked:
             t_m1 = await page.evaluate(TIMINGS_JS)
             out['timingsMotion'] = tdelta(t_m0, t_m1)
-            if kind in DEEP_KIND:
-                # Three chunk crossings at the run's rate: back to the pose, then one chunk row
-                # at a time along +z, each crossing generating a new window row (5 chunks).
-                yaw, pitch = pose['yaw'], DEEP_KIND[kind][1]
-                await page.evaluate(ROAMTO_JS, [pose['x'], pose['z'], yaw, pitch])
-                await wait_quiet(page, hooked, max_ms=60000)
-                steps = []
-                for cr in pose['cross']:
-                    c0 = await page.evaluate(TIMINGS_JS)
-                    fq = cpu_freqs()
-                    await page.evaluate(ROAMTO_SPIN_JS, [cr['x'], cr['z'], yaw, pitch, WARM_SPIN_MS])
-                    cs = await wait_quiet(page, hooked, max_ms=60000)
-                    dt = tdelta(c0, await page.evaluate(TIMINGS_JS))
-                    n = dt['focus']['n']
-                    steps.append({'to': cr, 'settle': cs, 'timings': dt, 'focusN': n,
-                                  'freqBeforeMHz': [round(sum(fq) / len(fq) / 1000), round(max(fq) / 1000)] if fq else None,
-                                  'crossMs': round(dt['focus']['ms'] / n, 2) if n else None,
-                                  'bakePerChunkMs': round(dt['bake']['ms'] / dt['bake']['chunks'], 2) if dt['bake']['chunks'] else None})
-                out['crossing'] = {'steps': steps, 'crossMs': r1(median([s['crossMs'] for s in steps]), 2),
-                                   'bakePerChunkMs': r1(median([s['bakePerChunkMs'] for s in steps]), 2)}
-                # Two more teleport bakes, at 1x like the first (poses.json bakeSets: fresh 3 x 3 chunk
-                # sets at depth d). Same-build 9-chunk bakes ran 22 ms per chunk, or 25-30 ms in about
-                # a third of samples (whole-episode slowdowns that a warm spin or a forced GC did not
-                # remove). Interference only adds time, so the run's value is the minimum of the three.
-                await cdp.send('Emulation.setCPUThrottlingRate', {'rate': 1})
-                samples, extra = [out['teleport'].get('bakePerChunkMs')], []
-                for bs in pose['bakeSets']:
-                    b0 = await page.evaluate(TIMINGS_JS)
-                    await page.evaluate(ROAMTO_JS, [bs['x'], bs['z'], yaw, pitch])
-                    q = await wait_quiet(page, hooked, max_ms=60000)
-                    bd = tdelta(b0, await page.evaluate(TIMINGS_JS))['bake']
-                    v = round(bd['ms'] / bd['chunks'], 2) if bd['chunks'] else None
-                    extra.append({'to': bs, 'settle': q, 'bake': bd, 'bakePerChunkMs': v})
-                    samples.append(v)
-                ok_s = [v for v in samples if v is not None]
-                out['teleport'].update({'firstBakePerChunkMs': samples[0], 'extraSets': extra, 'samplesPerChunkMs': samples,
-                                        'bakePerChunkMs': min(ok_s) if ok_s else None})
+            if kind in WORLD_KIND:
+                out['poseStreamMotion'] = stream_summary(await page.evaluate(STREAM_READ_JS, True))
             out['timings'] = await page.evaluate(TIMINGS_JS)
             out['timingsFromLoad'] = tdelta(t_start, out['timings'])
         if kind == 'seed':
@@ -745,11 +825,11 @@ def aggregate(runs):
         'loadavg': [r['condBefore']['loadavg'][0] for r in ok],
         'errors': sum(len(r['errors']) for r in ok),
     }
-    if any(r.get('teleport') for r in ok):
-        agg['teleportBakePerChunkMs'] = r1(M(lambda r: (r.get('teleport') or {}).get('bakePerChunkMs')), 2)
-    if any(r.get('crossing') for r in ok):
-        agg['crossMs'] = r1(M(lambda r: r['crossing']['crossMs'] if r.get('crossing') else None), 2)
-        agg['crossBakePerChunkMs'] = r1(M(lambda r: r['crossing']['bakePerChunkMs'] if r.get('crossing') else None), 2)
+    if any(r.get('poseStream') for r in ok):
+        agg['tileBakeMs'] = {'median': r1(M(lambda r: r['poseStream']['tiles']['medianMs']), 2),
+                             'max': max((r['poseStream']['tiles']['maxMs'] or 0 for r in ok if r.get('poseStream')), default=None)}
+        agg['lightBakeMs'] = {'median': r1(M(lambda r: r['poseStream']['lights']['medianMs']), 2),
+                              'max': max((r['poseStream']['lights']['maxMs'] or 0 for r in ok if r.get('poseStream')), default=None)}
     if any(mo(r).get('seed') for r in ok):
         agg['seedSyncMs'] = r1(M(lambda r: mo(r)['seed']['syncMs']), 2)
         agg['seedBlockMs'] = r1(M(lambda r: mo(r)['seed']['blockMs']), 2)
@@ -808,14 +888,14 @@ def gates(scen, runs, xf, aa):
             row('DATA', where, 'ok runs', a['n'], b['n'], '>= 1 each', False, 'no runs')
             continue
         nn = lambda *v: all(x is not None for x in v)
-        if s['rate'] == 1 and s['kind'] in ('walk', 'holdW', 'deep3', 'deep6'):
+        if s['rate'] == 1 and s['kind'] in ('walk', 'holdW', 'midwalk', 'farwalk'):
             lim = min(28, 0.95 * a['fpsWindow']) if nn(a['fpsWindow']) else None
             row('PERF-1x', where, 'fps', a['fpsWindow'], b['fpsWindow'], f'>= {lim:.1f}' if nn(lim) else 'no data',
                 nn(lim, b['fpsWindow']) and b['fpsWindow'] >= lim)
             lim = 0.9 * a['widthMedian'] if nn(a['widthMedian']) else None
             row('PERF-1x', where, 'median width', a['widthMedian'], b['widthMedian'], f'>= {lim:.1f}' if nn(lim) else 'no data',
                 nn(lim, b['widthMedian']) and b['widthMedian'] >= lim)
-        if s['rate'] == 6 and s['kind'] in ('walk', 'deep3', 'deep6', 'pitched'):
+        if s['rate'] == 6 and s['kind'] in ('walk', 'midwalk', 'farwalk', 'pitched'):
             lim = 0.9 * a['fpsWindow'] if nn(a['fpsWindow']) else None
             row('PERF-6x', where, 'fps', a['fpsWindow'], b['fpsWindow'], f'>= {lim:.1f}' if nn(lim) else 'no data',
                 nn(lim, b['fpsWindow']) and b['fpsWindow'] >= lim)
@@ -840,10 +920,7 @@ def gates(scen, runs, xf, aa):
             f'{b["idleLoad"]}; {b["idle"]}', 'cand all 0', not any(il))
         if b['errors']:
             row('ERRORS', where, 'console/page errors', a['errors'], b['errors'], '0', False)
-        if s['kind'] in DEEP_KIND and 'crossMs' in a and a['crossMs'] and b.get('crossMs') is not None:
-            lim = 1.3 * a['crossMs']
-            row('REBUILD', where, 'chunk crossing ms (focus)', a['crossMs'], b['crossMs'], f'<= {lim:.2f}', b['crossMs'] <= lim)
-        if s['kind'] in DEEP_KIND and a.get('teleportBakePerChunkMs') and b.get('teleportBakePerChunkMs') is not None:
+        if s['kind'] in WORLD_KIND and a.get('teleportBakePerChunkMs') and b.get('teleportBakePerChunkMs') is not None:
             lim = 1.2 * a['teleportBakePerChunkMs']
             row('REBUILD', where, 'bake ms per chunk (teleport, 1x)', a['teleportBakePerChunkMs'], b['teleportBakePerChunkMs'],
                 f'<= {lim:.2f}', b['teleportBakePerChunkMs'] <= lim)
@@ -976,105 +1053,111 @@ async def bench(args):
 
 
 # ---------------------------------------------------------------- --poses
-# Depth from the core, exactly as world.js:576 chunkPlacements():
-#   d = max(max(0, -cx, cx - 2), max(0, -cz, cz - 1))
-def depth(cx, cz):
-    return max(max(0, -cx, cx - 2), max(0, -cz, cz - 1))
-
-
-# Headings: world.js:1264 forward = (sin yaw, cos yaw); yaw 0 looks along +z, 90 along +x.
-HEADINGS = [(0, 0, 1), (90, 1, 0), (180, 0, -1), (-90, -1, 0)]
-RUN_CAP = 8       # cells; 3 s of W at 1.6 m/s (world.js stepRoam) is under 4.8 m
-RUN_MIN = 6
-DEEP_SPECS = [(DEFAULT_SEED, d) for d in (2, 3, 4, 6, 8, 10)] + [(ALT_SEED, 4), (ALT_SEED, 8)]
 LOOKS = [
     {'name': 'plaque-pitched', 'stop': {'kind': 'plaque', 'slot': 0}, 'look': {'yaw': 0, 'pitch': 20, 'roll': 0}},
     {'name': 'matrix-pitched-rolled', 'stop': {'kind': 'matrix', 'slot': 0}, 'look': {'yaw': 25, 'pitch': -15, 'roll': 10}},
 ]
-DEEP_RULE = (
-    'Chunk (cx, cz) = (-d, 0), west of the core (depth from world.js:576). Over its 16 x 16 cells, every open cell '
-    '(solid & 3 == 0; today 0/1, render.js isSolid) and the four cardinal headings; free cells = consecutive open cells '
-    'straight ahead from the next cell (neighbour chunks included), counted up to 40. A cardinal line through cell '
-    'centres keeps the 0.3 m body 0.2 m clear of side walls. Pick the largest min(free, 8); ties: smallest '
-    '|i - 7.5| + |j - 7.5| (near the chunk centre, so 3 s of W stays in the chunk), then lower j, lower i, heading '
-    'order 0, 90, 180, -90. freeRunM = free + 0.5 - 0.3 (cell centre to the wall face, minus the body radius). '
-    'cross = for k = 1, 2, 3 the open cell centre in chunk (cx, cz + k) nearest to (x, z + 16 k) (depth max(d, k - 1) = d '
-    'for d >= 2): the bench roamTo()s there in turn to time three single-row chunk crossings. '
-    'bakeSets = the open cell centre nearest to the chunk centre (ties: lower j, lower i) in chunk (d + 2, 0) (east of '
-    'the core) and in chunk (-d, -d), both at depth d: two more teleports, each baking a fresh 3 x 3 chunk set, that '
-    'the bench times after the crossings at 1x to get three bake-per-chunk samples per run (with the pose itself).'
+WORLD_SPECS = [
+    {'key': 'mid', 'name': f'seed{DEFAULT_SEED}-mid', 'target': 42, 'band': [36, 50]},
+    {'key': 'far', 'name': f'seed{DEFAULT_SEED}-far', 'target': 89, 'band': [80, 100]},
+]
+WORLD_RULE = (
+    'Home region of the seed from WorldGen.create(seed, {maxDistricts: 20, maxTiles: 48}). '
+    'world.support(x, 0, z, 0) gives the floor/ceiling spans; flat = |floor| <= 0.01 m, ceiling - floor >= 2.2 m, '
+    'no grade. First way out of Level0Seam.waysOut(seed)[0]; exit = way.path[3] / 4 (metres). '
+    'Candidate grid 0.5 m within +/- 100 m of the exit, on the new side of the collar seam '
+    '(Level0Seam.side(x, 0, z) == new). Open floor: flat at (x, z) and at 8 points 0.37 m around it (body radius). '
+    'Heading: the cardinal of [0, 90, 180, -90] with the longest straight flat run (offset +/- 0.3 m checked every '
+    '0.25 m, capped at 12 m; first heading wins a tie); require >= 8 m. Pick the candidate nearest the target '
+    'distance from the exit (ties: longer run, lower x, lower z). mid targets 42 m, far 89 m. '
+    'The pose is the body at floor 0, eye 1.6 m above the floor, pitch 0; the bench requests the 32 m tile '
+    '(WorldTiles.request, lod 0, band 0) if not resident, then roamTo the pose.'
 )
-
-CHUNKS_JS = """([seed, list]) => { const L = window.Level0;
-  if (L.seed() !== seed) L.setSeed(seed);
-  return { seed: L.seed(), solids: list.map(([cx, cz]) => Array.from(L.chunkInfo(cx, cz).solid)) }; }"""
 
 VIEW_JS = """() => { const c = document.getElementById('scene'), L = window.Level0;
   return { poses: window.__l0.poses(), still: [c.width, c.height], css: [c.clientWidth, c.clientHeight], dpr: devicePixelRatio,
     seed: L.seed(), EYE: L.EYE, CEIL: L.CEIL, CS: L.CS, coarse: matchMedia('(pointer: coarse)').matches,
     scrollRange: document.documentElement.scrollHeight - innerHeight }; }"""
 
-
-def pick_deep(solids, cx, cz, CS):
-    def wall(X, Z):
-        s = solids[(X // CS, Z // CS)]
-        return (s[(Z % CS) * CS + X % CS] & 3) != 0
-
-    best = None
-    for j in range(CS):
-        for i in range(CS):
-            X, Z = cx * CS + i, cz * CS + j
-            if wall(X, Z):
-                continue
-            for hi, (yaw, dx, dz) in enumerate(HEADINGS):
-                n = 0
-                while n < 40 and (X + dx * (n + 1)) // CS - cx in (-1, 0, 1) and (Z + dz * (n + 1)) // CS - cz in (-1, 0, 1) \
-                        and not wall(X + dx * (n + 1), Z + dz * (n + 1)):
-                    n += 1
-                key = (-min(n, RUN_CAP), abs(i - 7.5) + abs(j - 7.5), j, i, hi)
-                if best is None or key < best[0]:
-                    best = (key, i, j, yaw, n)
-    _, i, j, yaw, n = best
-    if n < RUN_MIN:
-        raise SystemExit(f'bench --poses: chunk ({cx}, {cz}) has no straight run of {RUN_MIN} cells')
-    x, z = cx * CS + i + 0.5, cz * CS + j + 0.5
-    cross = []
-    for k in (1, 2, 3):
-        ox, oz = cx, cz + k
-        cands = [(math.dist((ox * CS + a + 0.5, oz * CS + b + 0.5), (x, z + CS * k)), b, a)
-                 for b in range(CS) for a in range(CS) if not wall(ox * CS + a, oz * CS + b)]
-        _, b, a = min(cands)
-        cross.append({'cx': ox, 'cz': oz, 'd': depth(ox, oz), 'x': ox * CS + a + 0.5, 'z': oz * CS + b + 0.5})
-    sets, dd = [], depth(cx, cz)
-    for ox, oz in ((dd + 2, 0), (-dd, -dd)):
-        cands = [(math.dist((ox * CS + a + 0.5, oz * CS + b + 0.5), (ox * CS + 8, oz * CS + 8)), b, a)
-                 for b in range(CS) for a in range(CS) if not wall(ox * CS + a, oz * CS + b)]
-        _, b, a = min(cands)
-        sets.append({'cx': ox, 'cz': oz, 'd': depth(ox, oz), 'x': ox * CS + a + 0.5, 'z': oz * CS + b + 0.5})
-    return {'cell': [i, j], 'x': x, 'z': z, 'yaw': yaw, 'freeCells': n, 'freeRunM': round(n + 0.5 - 0.3, 2), 'cross': cross,
-            'bakeSets': sets}
+WORLD_POSES_JS = """([seed, specs]) => {
+  const World = window.WorldGen;
+  if (!World) throw Error('WorldGen missing');
+  const world = World.create(seed, { maxDistricts: 20, maxTiles: 48 });
+  const way = World.describe(world).home.waysOut[0];
+  if (!way) throw Error('no way out');
+  const exit = [way.path[3].x / 4, way.path[3].z / 4];
+  const sup = (x, z) => world.support(x, 0, z, 0);
+  const slim = (p) => p ? { floor: p.floor, ceiling: p.ceiling, gradeX: p.gradeX, gradeZ: p.gradeZ, zone: p.zone } : null;
+  const flat = (p) => !!p && Math.abs(p.floor) <= 0.01 && p.ceiling - p.floor >= 2.2 && !p.gradeX && !p.gradeZ;
+  const OFF = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.707, 0.707], [-0.707, 0.707], [0.707, -0.707], [-0.707, -0.707]];
+  const open = (x, z) => flat(sup(x, z)) && OFF.every(([ux, uz]) => flat(sup(x + ux * 0.37, z + uz * 0.37)));
+  const HEAD = [[0, 0, 1], [90, 1, 0], [180, 0, -1], [-90, -1, 0]];
+  const runAlong = (x, z, yaw) => {
+    const h = HEAD.find((q) => q[0] === yaw), dx = h[1], dz = h[2];
+    let run = 0;
+    for (let t = 0.25; t <= 12.0001; t += 0.25) {
+      const ok = [[0, 0], [dz * 0.3, -dx * 0.3], [-dz * 0.3, dx * 0.3]]
+        .every(([ox, oz]) => flat(sup(x + dx * t + ox, z + dz * t + oz)));
+      if (!ok) break;
+      run = t;
+    }
+    return run;
+  };
+  const poses = [], probes = [];
+  for (const sp of specs) {
+    let best = null;
+    for (let z = Math.ceil((exit[1] - 100) / 0.5) * 0.5; z <= exit[1] + 100; z += 0.5) {
+      for (let x = Math.ceil((exit[0] - 100) / 0.5) * 0.5; x <= exit[0] + 100; x += 0.5) {
+        const de = Math.hypot(x - exit[0], z - exit[1]);
+        if (de < sp.band[0] || de > sp.band[1]) continue;
+        if (Level0Seam.side(x, 0, z) !== 'new') continue;
+        if (!open(x, z)) continue;
+        let yaw = null, run = 0;
+        for (const h of HEAD) {
+          const r = runAlong(x, z, h[0]);
+          if (r > run) { run = r; yaw = h[0]; }
+        }
+        if (run < 8) continue;
+        const key = [Math.abs(de - sp.target), -run, x, z];
+        if (!best || key.some((v, i) => v < best.key[i] && key.slice(0, i).every((u, j) => u === best.key[j]))) {
+          best = { key, x, z, de, yaw, run };
+        }
+      }
+    }
+    if (!best) throw Error('no pose for ' + sp.key);
+    const p = sup(best.x, best.z);
+    poses.push({ name: sp.name, key: sp.key, seed, x: best.x, z: best.z, yaw: best.yaw,
+      freeRunM: best.run, distanceFromExitM: Math.round(best.de * 100) / 100,
+      floor: p.floor, ceiling: p.ceiling, zone: p.zone, pitch: 0, roll: 0, ey: 1.6,
+      tile: [Math.floor(best.x / 32), Math.floor(best.z / 32)] });
+    probes.push({ key: sp.key, x: best.x, z: best.z, side: Level0Seam.side(best.x, 0, best.z), support: slim(p),
+      circle: OFF.map(([ux, uz]) => ({ x: best.x + ux * 0.37, z: best.z + uz * 0.37, ...slim(sup(best.x + ux * 0.37, best.z + uz * 0.37)) })),
+      runM: best.run, yaw: best.yaw });
+  }
+  return { exit, poses, probes };
+}"""
 
 
 async def poses_mode(args):
     url = with_query(args.cand or 'http://127.0.0.1:8417/', True, None, None)
-    parts = (directory / name for directory in (ROOT / 'level0/app', ROOT / 'level0/render')
+    parts = (directory / name for directory in (ROOT / 'level0/app', ROOT / 'level0/render', ROOT / 'level0/world')
              for name in json.loads((directory / 'parts.json').read_text()))
     out = {
-        'about': 'Poses for tools/page/bench.py (deep scenarios) and the Node golden tests. Written by `python3 tools/page/bench.py --poses`.',
+        'about': 'Poses for tools/page/bench.py (generated-world scenarios) and the Node golden tests. Written by `python3 tools/page/bench.py --poses`.',
         'source': url, 'generated': now_iso(),
         'sha256': {f.relative_to(ROOT).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in parts},
         'conventions': {
-            'units': 'x, z in world metres (cells are 1 m, a chunk is CS = 16 cells; the core is 0-48 x 0-32); yaw, pitch, roll in degrees.',
+            'units': 'x, z in world metres (the core is 0-48 x 0-32; generated-world tiles are 32 m); yaw, pitch, roll in degrees.',
             'yaw': 'heading; 0 looks along +z, 90 along +x (world.js:1264, 1305-1307). Pitch positive looks up.',
             'rotation': 'Level0.setRotation(yaw, pitch, roll): R = Rz(roll) . Rx(pitch) . Ry(-yaw) (render.js:650-662).',
             'eye': 'eye = [x, ey, z]. At a tour stop the still is drawn at stopScroll(i) = start of the crane, where world.js poseAt() '
-                   '(world.js:392-397) gives ey = eyArrive; stored as `ey`. In free roam (deep poses) ey = Level0.EYE = 1.6 (world.js:441).',
+                   '(world.js:392-397) gives ey = eyArrive; stored as `ey`. In free roam (world poses) ey = Level0.EYE = 1.6 (world.js:441).',
             'focal': 'kf = f / w with f = 0.5 * sqrt(w * h) / tan(37 deg), w, h = the #scene canvas CSS size (world.js:269-278 measureView); '
                      'render(target, eye, R, 0, target.h, kf) scales it by the target width. Stored per viewport as `kf`.',
             'still': 'the #scene canvas size the still renders at (world.js resizeTarget: DPR 1 on coarse pointers, cap 300000 desktop / 200000 touch).',
             'look': 'camera = stop pose + look offset: yaw = wrap(stop yaw + look yaw), pitch = clamp(look pitch, -60, 60), roll = look roll (world.js:467-470).',
         },
-        'viewports': {}, 'deepRule': DEEP_RULE,
+        'viewports': {}, 'worldRule': WORLD_RULE,
     }
     errors = []
     async with async_playwright() as pw:
@@ -1101,25 +1184,17 @@ async def poses_mode(args):
                 if dev == 'desktop':
                     consts = {k: v[k] for k in ('EYE', 'CEIL', 'CS')}
                     if v['seed'] != DEFAULT_SEED:
-                        raise SystemExit(f'bench --poses: default seed is {v["seed"]}, expected {DEFAULT_SEED} (render.js:67)')
-                    deep_page = page
+                        raise SystemExit(f'bench --poses: default seed is {v["seed"]}, expected {DEFAULT_SEED} (render/01-chunks.js:52)')
+                    world_page = page
             counts = {d: out['viewports'][d]['tourCount'] for d in out['viewports']}
             if len(set(counts.values())) != 1 or 0 in counts.values():
                 raise SystemExit(f'bench --poses: tour pose counts differ or are 0: {counts}')
             out['tourCount'] = counts['desktop']
             out['constants'] = consts
-            CS = consts['CS']
-            deep = []
-            for seed, d in DEEP_SPECS:
-                cx, cz = -d, 0
-                assert depth(cx, cz) == d
-                keys = [(cx + a, cz + b) for b in (-1, 0, 1) for a in (-1, 0, 1)] + [(cx, cz + 2), (cx, cz + 3), (d + 2, 0), (-d, -d)]
-                got = await deep_page.evaluate(CHUNKS_JS, [seed, [list(k) for k in keys]])
-                if got['seed'] != seed:
-                    raise SystemExit(f'bench --poses: setSeed({seed}) left seed {got["seed"]}')
-                pd = pick_deep(dict(zip(keys, got['solids'])), cx, cz, CS)
-                deep.append({'name': f'seed{seed}-d{d}', 'seed': seed, 'd': d, 'cx': cx, 'cz': cz, **pd, 'pitch': 0, 'roll': 0, 'ey': consts['EYE']})
-            out['deep'] = deep
+            wp = await world_page.evaluate(WORLD_POSES_JS, [DEFAULT_SEED, WORLD_SPECS])
+            out['world'] = wp['poses']
+            out['worldExit'] = wp['exit']
+            out['worldProbes'] = wp['probes']
             looks = []
             for lk in LOOKS:
                 per = {}
@@ -1148,11 +1223,10 @@ async def poses_mode(args):
     if errors:
         raise SystemExit(f'bench --poses: page errors {errors}')
     POSES_PATH.write_text(json.dumps(out, indent=1) + '\n')
-    print(f'wrote {POSES_PATH.relative_to(ROOT)}: tour {counts}, look {len(out["look"])}, deep {len(out["deep"])}')
-    for p in out['deep']:
-        print(f'  {p["name"]}: chunk ({p["cx"]}, {p["cz"]}) d {p["d"]} cell {p["cell"]} x {p["x"]} z {p["z"]} yaw {p["yaw"]}'
-              f' free {p["freeCells"]} cells = {p["freeRunM"]} m; cross ' + ' '.join(f'({c["x"]}, {c["z"]}) d{c["d"]}' for c in p['cross'])
-              + '; bakeSets ' + ' '.join(f'({c["x"]}, {c["z"]}) d{c["d"]}' for c in p['bakeSets']))
+    print(f'wrote {POSES_PATH.relative_to(ROOT)}: tour {counts}, look {len(out["look"])}, world {len(out["world"])}')
+    for p in out['world']:
+        print(f'  {p["name"]}: x {p["x"]} z {p["z"]} yaw {p["yaw"]} run {p["freeRunM"]} m, distance from exit {p["distanceFromExitM"]} m,'
+              f' floor {p["floor"]} ceiling {p["ceiling"]} zone {p["zone"]} tile {p["tile"]}')
     if 'baseCheck' in out:
         print(f'  base {out["baseCheck"]["url"]} same tour poses: {out["baseCheck"]["sameTourPoses"]}')
         if not all(out['baseCheck']['sameTourPoses'].values()):

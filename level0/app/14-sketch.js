@@ -29,7 +29,7 @@
     // Walk exactly the cells before the first hit, not a disc around the
     // player (which would see through a partition). Use the centre row of
     // the view, including pitch. At a grid corner advance both axes at once.
-    function reveal(r, half, far) {
+    function reveal(r, half, far, first = 0, stride = 1) {
       const s = floorOf(r.ey - r.eyeH), yaw = r.yaw * Math.PI / 180;
       const pitch = r.pitch * Math.PI / 180, rise = Math.tan(pitch);
       const count = Math.ceil(2 * half * 160);
@@ -54,7 +54,7 @@
         if (sh.version) sh.pending.push(i);
       }
       mark(column(r.x), column(r.z), r.ey, r.x, r.z);
-      for (let i = 0; i <= count; i++) {
+      for (let i = first; i <= count; i += stride) {
         const a = yaw - half + 2 * half * i / count;
         const dx = Math.sin(a), dz = Math.cos(a), sx = Math.sign(dx), sz = Math.sign(dz);
         const end = q.ray(r.x, r.ey, r.z, dx, rise, dz, far, hit).distance * Math.cos(pitch);
@@ -534,6 +534,24 @@
       }
     }
 
+    // The first span fan and its page ink used to share the switch frame.
+    // Keep one snapshot of the look while tracing interleaved rays in slices.
+    let survey = 0;
+    function sketchSpans(r) {
+      const id = ++survey, pose = { ...r }, half = Math.atan(.5 / state.view.kf);
+      const far = win.Level0GL.distance();
+      let first = 0;
+      function step() {
+        if (id !== survey || !on || !state.inWorld2 || state.roam !== r) return;
+        if (first === 8) { draw(); return; }
+        const start = performance.now();
+        do { plan.reveal(pose, half, far, first++, 8); }
+        while (first < 8 && performance.now() - start < 5);
+        setTimeout(step, 0);
+      }
+      setTimeout(step, 0);
+    }
+
     // Called from syncTrail every roaming frame; looks and draws a few times a second at most,
     // and only once the pose (or the trail) changed.
     function syncSketch(force) {
@@ -552,8 +570,9 @@
       lastKey = key;
       lastDraw = now;
       if (state.inWorld2) {
-        plan.reveal(r, Math.atan(.5 / state.view.kf), win.Level0GL.distance());
         odd = 0;
+        if (win.Level0GL.software) { sketchSpans(r); return; }
+        plan.reveal(r, Math.atan(.5 / state.view.kf), win.Level0GL.distance());
       } else reveal();
       draw();
       // The other half of the fan follows shortly, so a look that stops is still seen whole.
@@ -590,6 +609,7 @@
     const toggleSketch = () => setSketch(!on);
 
     function resetSketch() {
+      survey++;
       sheets.clear();
       if (plan) plan.pages.clear();
       lastKey = '';

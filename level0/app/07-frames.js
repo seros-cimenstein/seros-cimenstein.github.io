@@ -164,8 +164,11 @@
       if (still) { resizeTarget(); state.stale = true; scheduleStill(0); }
     }
 
-    function ensureFast() {
-      const w = Math.max(64, Math.round(still.w * fastScale)), h = Math.max(40, Math.round(still.h * fastScale));
+    function ensureFast(output) {
+      // On the classic side of Roam, don't cast a large CPU image just
+      // to shrink it to the GL sizer's smaller moving picture.
+      const w = Math.min(output?.w ?? Infinity, Math.max(64, Math.round(still.w * fastScale)));
+      const h = Math.min(output?.h ?? Infinity, Math.max(40, Math.round(still.h * fastScale)));
       if (state.fast && state.fast.w === w && state.fast.h === h) return;
       state.fast = L.makeTarget(w, h);
       if (state.glCanvas && state.roam) return; // upload ImageData directly
@@ -194,34 +197,41 @@
       L.setSeed(L.seed(), true);
     };
 
-    function present(target, now) {
+    function movingSize() {
+      return win.Level0GL.resize(still.w * FAST_MAX, still.h * FAST_MAX, coarse, true);
+    }
+    function present(target, now, outputSize, frameStart) {
       const screen = state.glCanvas, GL = win.Level0GL;
+      // Hardware draws straight to the resized canvas. Software can leave
+      // the last frame on screen until its replacement has finished.
       if (now === undefined) {
-        // A sharp still isn't subject to the moving-frame budget.
-        if (screen.width !== still.w) screen.width = still.w;
-        if (screen.height !== still.h) screen.height = still.h;
-      } else {
-        // The CPU model sizes the classic source. GL times the whole
-        // pipeline separately, against the same moving-frame size cap.
-        GL.resize(still.w * FAST_MAX, still.h * FAST_MAX, coarse);
-      }
+        if (GL.software) outputSize = { w: still.w, h: still.h };
+        else {
+          if (screen.width !== still.w) screen.width = still.w;
+          if (screen.height !== still.h) screen.height = still.h;
+        }
+      } else if (!outputSize) GL.resize(still.w * FAST_MAX, still.h * FAST_MAX, coarse);
       let tape;
       if (state.vhs) {
         // Size the 4:3 window in output pixels. A moving ray frame may
         // have a different resolution from the GL canvas it feeds.
-        const output = { w: screen.width, h: screen.height };
+        const output = outputSize || { w: screen.width, h: screen.height };
         tape = now === undefined ? vhsParams(output, true) : tapeFrame(now, output);
         tape.osd = false;
         tape.hold = now === undefined;
       }
       if (!target) S.syncFigures();
+      const transform = shotCss();
       GL.frame({ ...cam, fov: 2 * Math.atan(.5 / state.view.kf) / S.DEG, shift: shot.lens / state.view.h,
-        old: target?.img, oldWeight: target ? 1 : 0, sharp: now === undefined, vhs: state.vhs, tape });
-      screen.style.transform = shotCss();
-      screen.style.display = '';
+        old: target?.img, oldWeight: target ? 1 : 0, sharp: now === undefined, outputSize, frameStart, vhs: state.vhs, tape,
+        onPresent() {
+          if (!state.roam) return;
+          screen.style.transform = transform;
+          screen.style.display = '';
+        } });
     }
 
-    function drawFast() {
+    function drawFast(frameStart) {
       if (!still && !resizeTarget()) return;
       state.stillJob++;
       // While moving, the browser may scale the panels' existing bitmaps instead of
@@ -232,7 +242,7 @@
       if (state.inWorld2) {
         const now = performance.now();
         walkClock(now);
-        present(null, now);
+        present(null, now, win.Level0GL.software ? movingSize() : undefined, frameStart ?? now);
         projectPanels();
         syncHud();
         state.stale = true;
@@ -244,7 +254,9 @@
       // not leave the following pitch-0 frames small.
       const path = fastPath() ? 'fast' : 'slow';
       sizeFor(path);
-      ensureFast();   // (allocating a new target is not part of the render cost)
+      const screen = state.roam && state.glCanvas;
+      const output = screen && win.Level0GL.software ? movingSize() : undefined;
+      ensureFast(output);
       const t0 = performance.now();
       L.render(state.fast, cam.eye, L.R, 0, state.fast.h, state.view.kf, shot.lens / state.view.h);
       if (state.roam) {
@@ -253,7 +265,7 @@
         if (!state.glCanvas && state.vhs && window.VHS) tapeFrame(t0);
       }
       const t1 = performance.now();
-      if (state.glCanvas && state.roam) present(state.fast, t0);
+      if (screen) present(state.fast, t0, output);
       else {
         fastCtx.putImageData(state.fast.img, 0, 0);
         const css = shotCss();
@@ -300,6 +312,7 @@
     }
 
     function drawStill() {
+      if (state.glCanvas && win.Level0GL.pending()) { scheduleStill(16); return; }
       if (!still && !resizeTarget()) return;
       const job = ++state.stillJob;
       computeCamera();
@@ -409,13 +422,24 @@
     // (16-people.js). Capped at ~30 fps.
     const animating = () => !!state.blend || roamMoving() || peopleBusy();
     function loop(now) {
+      // Let the browser commit the finished canvas before submitting more
+      // work. Otherwise its readback waits for the next frame as well.
+      if (state.glCanvas && win.Level0GL.presented(now)) {
+        const id = state.raf;
+        setTimeout(() => { if (state.raf === id) tick(now, true); }, 0);
+      } else tick(now);
+    }
+    function tick(now, afterPaint = false) {
       state.raf = 0;
       if (!canRun()) return;
       // GL's adaptive sizer measures elapsed time between GPU checkpoints;
       // don't charge it the intentional 30 fps sleep of the CPU path.
       const interval = state.glCanvas && state.roam ? 0 : 32;
-      if (now - lastDraw < interval) { state.raf = requestAnimationFrame(loop); return; }
+      if (now - lastDraw < interval || state.glCanvas && win.Level0GL.pending()) {
+        state.raf = requestAnimationFrame(loop); return;
+      }
       lastDraw = now;
+      const start = state.glCanvas && win.Level0GL.software ? performance.now() : undefined;
       if (animating()) {
         if (lastTick && now - lastTick < interval) { state.raf = requestAnimationFrame(loop); return; }
         const dt = lastTick ? Math.min(now - lastTick, 100) : 33;
@@ -423,9 +447,14 @@
         if (state.roam) stepRoam(dt / 1000);
       }
       if (state.roam) stepPeople(now);
-      drawFast();
-      if (animating()) state.raf = requestAnimationFrame(loop);
-      else { lastTick = 0; scheduleStill(80); if (state.roam) roamStopped(); }
+      drawFast(start);
+      if (!animating()) { lastTick = 0; scheduleStill(80); if (state.roam) roamStopped(); }
+      else if (afterPaint && !win.Level0GL.pending()) {
+        // The first immediate blit after a fence ran in a timer, not an
+        // animation callback. Let it reach the compositor before another
+        // draw, or its readback can block on two frames at once.
+        state.raf = requestAnimationFrame(() => { state.raf = requestAnimationFrame(loop); });
+      } else state.raf = requestAnimationFrame(loop);
     }
 
     function dismissNotice() {
@@ -450,7 +479,7 @@
 
     function framesSettled() {
       return state.baked && state.visible && !pumping && !state.raf && !idleTimer && !state.stillScan && !state.resizing &&
-        !state.stale && drawn === state.stillJob;
+        !state.stale && drawn === state.stillJob && !(state.glCanvas && win.Level0GL.pending());
     }
 
     Object.assign(S, {

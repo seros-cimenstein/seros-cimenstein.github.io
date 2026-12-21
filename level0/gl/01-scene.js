@@ -529,6 +529,34 @@
   const exposure = z => z.circuit === -1 ? .02 : .86*(look(z).light.mood ?? root.Arch.ZONE.common.light.mood);
   const glossOf = z => z.floor === root.WorldKinds.FLOOR.WATER ? -1 : look(z).gloss;
 
+  // Software rasterizers pay for every vertex before back-face culling.
+  // Group opaque, axis-aligned faces by the side they face. Only skip a
+  // group when the eye is behind *every* plane; leave slopes and glass alone.
+  function faceGroups({ pos, nrm }, indices, opaque) {
+    const groups = Array.from({ length: 7 }, (_, i) => ({
+      axis: i >> 1, sign: i & 1 ? -1 : 1, near: Infinity, count: 0, end: 0,
+    }));
+    const which = new Uint8Array(opaque / 3);
+    for (let i = 0; i < opaque; i += 3) {
+      const v = indices[i], axis = nrm[4*v] ? 0 : nrm[4*v+1] ? 1 : 2;
+      const p = pos[3*v+axis], sign = nrm[4*v+axis];
+      const flat = sign && p === pos[3*indices[i+1]+axis] && p === pos[3*indices[i+2]+axis];
+      const id = flat ? 2*axis + (sign < 0) : 6;
+      const g = groups[id];
+      which[i/3] = id;
+      g.count += 3;
+      g.near = Math.min(g.near, g.sign*p);
+    }
+    let offset = 0;
+    for (const g of groups) { g.end = offset; offset += g.count; }
+    const sorted = indices.slice();
+    for (let i = 0; i < opaque; i += 3) {
+      const g = groups[which[i/3]];
+      sorted[g.end++] = indices[i]; sorted[g.end++] = indices[i+1]; sorted[g.end++] = indices[i+2];
+    }
+    return { sorted, groups: groups.slice(0,6).filter(g => g.count) };
+  }
+
   function upload(S, { mesh, spans }) {
     const { pos, nrm, mat, zone, idx, origin } = mesh;
     const { gl } = S, vao = gl.createVertexArray(), buffers = [];
@@ -555,18 +583,19 @@
     buffer(mesh.lamp, 5, 1, gl.UNSIGNED_SHORT);
     buffer(mesh.fin, 6, 1, gl.UNSIGNED_BYTE);
     // Group panes at the end of the same index buffer. The depth check
-    // still draws every triangle, while a colour pass blends glass last.
-    let opaque = idx.length;
+    // includes them in its draw, while a colour pass blends glass last.
+    let opaque = idx.length, sorted = idx, groups;
     if (mat.includes(14)) {
-      const sorted = new Uint16Array(idx.length);
+      sorted = new Uint16Array(idx.length);
       for (let j = 0, start = 0; j < idx.length; j += 3) {
         let k;
         if (mat[idx[j]] === 14) { opaque -= 3; k = opaque; }
         else { k = start; start += 3; }
         sorted[k] = idx[j]; sorted[k+1] = idx[j+1]; sorted[k+2] = idx[j+2];
       }
-      buffer(sorted);
-    } else buffer(idx);
+    }
+    if (S.software && opaque) ({ sorted, groups } = faceGroups(mesh, sorted, opaque));
+    buffer(sorted);
     gl.bindVertexArray(null);
     // Two RGBA texels per tile-local zone. Reduce the ceiling grid in whole
     // millimetres on the CPU before passing it to the vertex shader.
@@ -597,7 +626,7 @@
       gl.deleteTexture(zones);
       S.bytes -= bytes;
     }
-    return { vao, zones, opaque, free };
+    return { vao, zones, opaque, groups, free };
   }
 
   // Same positive-Z-forward camera as render/10-raycaster.js. Column-major.
@@ -704,14 +733,21 @@
     const bench = new URLSearchParams(root.location.search).has('bench');
     const gpu = new Map(), fading = new Map();
     let drawn = 0, tris = 0, late = 0, lit = 0, pulse = 0, mirrors = 0;
+    // The worker delivers one tile per message, nearest first. Do the
+    // mesh's CPU work and upload there, not in one burst on a first view.
+    function prepare({ key, mesh, spans }) {
+      if (!mesh.idx.length || gpu.has(key)) return;
+      solids(spans);
+      gpu.set(key, upload(S, { mesh, spans }));
+    }
     function update({ key,dirty,light }) {
       const item = gpu.get(key);
       if (!item) return;
       if (dirty && item.light) item.light.patch(light,dirty);
       else {
         item.light?.free();
-        item.light = null;
-        item.arrived = performance.now();
+        item.light = S.software && light.levels.length ? lighting(S, light) : null;
+        if (item.last !== undefined) item.arrived = performance.now();
       }
     }
     function drop(key) {
@@ -721,10 +757,43 @@
       fading.delete(key);
     }
     const release = tiles.onRelease(drop), rebake = tiles.onLight(update);
-    S.unsubscribe = () => { release(); rebake(); };
+    const arrive = S.software ? tiles.onTile?.(prepare) : null;
+    S.unsubscribe = () => { release(); rebake(); arrive?.(); };
     S.cleanup.push(() => { for (const key of gpu.keys()) drop(key); });
     S.sceneStats = () => ({ uploaded: gpu.size, drawn, tris, lit, mirrors, lateFades: late });
     S.keepCoarse = key => fading.has(key) || gpu.get(key)?.last === S.frames - 1;
+
+    // Linking alone doesn't build the driver's depth-tested and blended
+    // pipelines. Exercise both with a single pixel in the private scene
+    // target, without loading a world or putting anything in the tile cache.
+    S.primeScene = () => {
+      const u = use();
+      const mesh = { pos: new Float32Array([-1,-1,1, -1,3,1, 3,-1,1]),
+        nrm: new Int8Array(12), mat: new Uint8Array(3), zone: new Uint16Array(3),
+        lamp: new Uint16Array(3), fin: new Uint8Array(3), origin: [0,0,0],
+        idx: new Uint16Array([0,1,2]) };
+      const record = upload(S, { mesh, spans: { zones: [0,1000,1000,0,0,0,0,0,0,0,0,0,0] } });
+      gl.uniformMatrix3fv(u.camera,false,view(0,0,0));
+      gl.uniform4f(u.lens,1,1,1,-1);
+      gl.uniform2f(u.screen,1,1);
+      gl.uniform1i(u.finish,5); gl.uniform1i(u.fields,5);
+      gl.uniform1i(u.zones,6); gl.uniform1i(u.fixtures,6);
+      gl.uniform1i(u.tone,8); gl.uniform1i(u.reflection,8);
+      gl.uniform1i(u.depth,true);
+      gl.bindVertexArray(record.vao);
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.drawElements(gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0);
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawElements(gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0);
+      gl.disable(gl.BLEND); gl.depthMask(true);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(null);
+      record.free();
+    };
 
     S.visible = ({ eye, yaw = 0, pitch = 0, roll = 0, fov = 90, shift = 0 }, w, h) => {
       const sx = 1/Math.tan(fov*Math.PI/360);
@@ -834,7 +903,16 @@
         record.last = S.frames;
         if (record.light) lit++;
         bind(record, mesh, fade);
-        gl.drawElements(gl.TRIANGLES, depth ? mesh.idx.length : record.opaque, gl.UNSIGNED_SHORT, 0);
+        let first = 0;
+        if (record.groups) for (const g of record.groups) {
+          if (g.sign * (eye[g.axis] - mesh.origin[g.axis]) >= g.near - .01) continue;
+          const count = g.end - g.count - first;
+          if (count) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first*2);
+          first = g.end;
+          tris -= g.count / 3;
+        }
+        const count = (depth ? mesh.idx.length : record.opaque) - first;
+        if (count) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first*2);
         if (!depth && mesh.idx.length !== record.opaque) glass.push({ record, mesh, fade });
         drawn++; tris += mesh.counts.tris;
       }

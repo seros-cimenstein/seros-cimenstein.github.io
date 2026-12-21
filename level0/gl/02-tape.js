@@ -200,7 +200,7 @@
     gl.clearColor(.5,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
-    S.display = ({ vhs = true, tape = {} }, old, w, h) => {
+    S.display = ({ vhs = true, tape = {} }, old, w, h, output) => {
       if (old) {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, image);
@@ -238,8 +238,11 @@
           draw();
         }
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, w, h);
+      if (output) output(w,h);
+      else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, w, h);
+      }
       const u = display();
       sourceUniforms(u);
       gl.uniform1i(u.tape, vhs);

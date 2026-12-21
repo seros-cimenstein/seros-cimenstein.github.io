@@ -7,6 +7,9 @@
    oldWeight flips 0/1; upload ImageData before applying the same tape to either.
    Pass tape:{...vhsParams, osd:false} under the existing DOM counter.
    resize(width,height,touch) sizes moving frames; stats() includes gpuBytes.
+   Software rasterizers can defer resize with a fourth argument of true.
+   Pass the returned outputSize to frame() and wait for !pending() before
+   drawing again. Standalone readback clients omit this option.
    Start stream(eye,haze) on entering the Z's first leg. Don't switch in the
    middle leg until it returns true. Keep streaming as you walk; clearStream()
    drops those requests. Rendering alone never starts generation on the tour.
@@ -119,7 +122,12 @@ window.Level0GL = (function (root) {
   function setup() {
     offline = false;
     times.length = lastResize = 0;
-    S = { gl, bytes: 0, frames: 0, cleanup: [], program, texture, target, quad, gpuBytes, haze, range };
+    // Only software rasterizers need protection from the browser's synchronous
+    // canvas readback. Keep hardware and masked renderers on the direct path.
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const software = !!info && /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver/i
+      .test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+    S = { gl, software, bytes: 0, frames: 0, deferUntil: 0, cleanup: [], program, texture, target, quad, gpuBytes, haze, range };
     gl.disable(gl.DITHER); // includes the millimetre depth read-back
     S.sceneTarget = target(0, true);
     for (const name of parts) {
@@ -128,6 +136,15 @@ window.Level0GL = (function (root) {
       install(S);
     }
     generation++;
+    if (!software) return true;
+    const current = S;
+    setTimeout(() => {
+      if (current !== S || lost() || S.frames) return;
+      S.sceneTarget(1,1);
+      S.primeScene();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.flush();
+    }, 0);
     return true;
   }
 
@@ -171,6 +188,7 @@ window.Level0GL = (function (root) {
     S.clearStream?.();
     S.unsubscribe?.();
     if (!lost()) {
+      if (S.pending) gl.deleteSync(S.pending);
       gl.bindVertexArray(null); gl.useProgram(null);
       for (const free of S.cleanup) free();
     }
@@ -191,7 +209,7 @@ window.Level0GL = (function (root) {
     const ordered = times.slice().sort((a, b) => a - b);
     return ordered[ordered.length >> 1];
   }
-  function resize(width, height, touch = false) {
+  function resize(width, height, touch = false, defer = false) {
     if (lost() || width < 1 || height < 1) return;
     budget = touch ? 18 : 22;
     const ms = gpuMs();
@@ -202,37 +220,105 @@ window.Level0GL = (function (root) {
     }
     const ratio = scale * Math.min(1, Math.sqrt((touch ? 520000 : 1200000) / (width * height)));
     const w = Math.max(1, Math.round(width * ratio)), h = Math.max(1, Math.round(height * ratio));
+    if (defer && S.software) return { w, h };
+    sizeCanvas(w,h);
+  }
+  function sizeCanvas(w,h) {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
   }
 
+  // Keep the same tape render target even on short software frames:
+  // changing to the default framebuffer compiles a second pipeline.
+  function blit(w,h) {
+    sizeCanvas(w,h);
+    S.output(w,h);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+    gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+  }
+  // A browser can synchronously read the default framebuffer during
+  // compositing. Defer the copy for expensive frames, not every frame.
+  function present(w,h,start,sharp,measure,onPresent) {
+    const current = S;
+    const sync = S.pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    gl.flush();
+    function poll(now) {
+      if (current !== S || lost() || S.pending !== sync) return;
+      const status = gl.clientWaitSync(sync,0,0);
+      if (status === gl.TIMEOUT_EXPIRED) {
+        requestAnimationFrame(poll);
+        return;
+      }
+      gl.deleteSync(sync);
+      S.pending = null;
+      if (status === gl.WAIT_FAILED) {
+        if (!lost()) throw Error('GL frame fence failed');
+        return;
+      }
+      S.presented = now;
+      blit(w,h);
+      if (measure) checkpoint();
+      if (sharp || S.frames === 1) {
+        const ms = performance.now() - start;
+        // Seed the sizer from a completed still instead of first spending
+        // twelve moving frames at maximum resolution on a slow GPU.
+        if (!times.length) scale = Math.max(.28,Math.min(1,Math.sqrt(budget/ms)));
+      }
+      onPresent?.();
+    }
+    requestAnimationFrame(poll);
+  }
+  function checkpoint() {
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
+    const now = performance.now();
+    if (S.time !== undefined) {
+      times.push((now - S.time) / 4);
+      if (times.length > 5) times.shift();
+    }
+    S.time = now;
+  }
   function frame(options) {
     if (lost()) return false;
     const { old, oldWeight = old ? 1 : 0 } = options;
-    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const output = options.outputSize, start = output && performance.now();
+    const w = output?.w ?? gl.drawingBufferWidth, h = output?.h ?? gl.drawingBufferHeight;
     if (options.eye) S.inView = S.visible(options,w,h);
     if (oldWeight < 1) {
       S.sceneTarget(w, h);
       S.drawScene(options, w, h);
     }
     if (oldWeight > 0 && !old) throw Error('Level0GL: missing ray-caster image');
-    S.display(options, oldWeight > 0 ? old : null, w, h);
-    if (gpuBytes() > limit) throw Error('Level0GL: GPU budget exceeded');
+    let defer = false;
+    if (output) {
+      // A backlog beyond the streamer's four jobs means meshes and light
+      // are arriving in bursts. Also protect a slow frame loop when the
+      // foreground work is costly. Hold for a checkpoint interval so one
+      // cheap submission can't queue two frames behind the same commit.
+      const busy = performance.now() - (options.frameStart ?? start) > budget / 6;
+      if (S.missing > 4 || (busy && gpuMs() > 2 * budget)) S.deferUntil = S.frames + 4;
+      defer = oldWeight || options.sharp || !S.sceneReady || S.frames < S.deferUntil;
+      S.sceneReady = !oldWeight;
+      // Unit 6 holds zone data during the scene pass only.
+      S.output ||= target(6,false,true);
+    }
+    S.display(options, oldWeight > 0 ? old : null, w, h, output && S.output);
+    if (S.bytes + 8 * Math.max(w*h, canvas.width*canvas.height) > limit) throw Error('Level0GL: GPU budget exceeded');
     // Measure between synchronized checkpoints, not just CPU submission.
     // Averaging the four frames in each interval charges the stall to all
     // four (a median of individual, mostly unsynchronized gaps would lose it).
-    if ((S.frames++ & 3) === 0) {
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
-      const now = performance.now();
-      if (S.time !== undefined) {
-        times.push((now - S.time) / 4);
-        if (times.length > 5) times.shift();
-      }
-      S.time = now;
+    const measure = (S.frames++ & 3) === 0;
+    if (defer) present(w,h,start,options.sharp,measure,options.onPresent);
+    else {
+      if (output) blit(w,h);
+      if (measure) checkpoint();
+      options.onPresent?.();
     }
     return true;
   }
   return { attach, frame, resize, gpuMs, lost, release, stats,
+    get software() { return !!S?.software; },
+    pending: () => !!S?.pending && !lost(), presented: now => S?.presented === now,
     generation: () => generation, distance: () => range(), setDistance,
     get figures() { return S?.figures; },
     stream: (eye, haze, camera) => !lost() && S.stream(eye, haze, camera), clearStream: () => S?.clearStream() };
