@@ -5,11 +5,18 @@
    A sighting needs two azimuth neighbours at the same pitch each reaching
    1 m into the same volume, or one reaching a void or its rim floor more
    than 2 m inside. For a shaft look for the unbounded well, not merely
-   its approach. Depth is horizontal, measured from the box entry. */
+   its approach. Depth is horizontal, measured from the box entry.
+   Light is the sum of the nominal outputs of visible steady lamps within
+   the bake's 8 m horizontal throw: dark 0, dim (0,1), lit [1,4), bright >=4
+   standard panels. No flicker relay, district labels or indirect light. A
+   new light band must hold 10 s to distinguish two otherwise identical
+   profiles, even when two other fields sustain the change. Finish
+   includes the look ID, not the 16 steps of a blend around its edge. */
 'use strict';
 
 const S = require('../../level0/world/03-spans.js');
-const { metres } = require('../../level0/world/01-base.js');
+const { metres, column, BAND } = require('../../level0/world/01-base.js');
+const Lights = require('../../level0/world/17-lights.js');
 const Reveal = require('./world-reveal.js');
 
 // Look for air reached *inside* a structure, not the bounding wall facing us.
@@ -84,6 +91,30 @@ function sight(world, p, eye, structures, first) {
   return observe;
 }
 
+function visiblePower(world, p, eye, lamps) {
+  let sum = 0;
+  const height = p.feet + eye, hit = {};
+  for (const l of lamps) {
+    if (!l.state || l.unsteady) continue;
+    const dx = l.x / 1000 - p.x, dz = l.z / 1000 - p.z, dy = l.y / 1000 - height;
+    if (dx * dx + dz * dz > 64 || dy <= 0 && l.kind !== 'wallLamp') continue;
+    const length = Math.hypot(dx, dy, dz);
+    if (length && world.ray(p.x, height, p.z, dx, dy, dz, length, hit).distance < length - 0.001) continue;
+    sum += l.intensity;
+  }
+  return sum;
+}
+
+function lightBand(world, p, eye) {
+  if (!world.lighting) return null; // synthetic geometry without a light plan
+  const x = column(p.x), z = column(p.z), band = Math.floor((p.feet + eye) / metres(BAND));
+  let power = 0;
+  Lights.visit(world, x - 32, z - 32, x + 33, z + 33, band, (t, e, lamps) => {
+    power += visiblePower(world, p, eye, lamps);
+  });
+  return power === 0 ? 'dark' : power < 1 ? 'dim' : power < 4 ? 'lit' : 'bright';
+}
+
 function profile(world, p, eye, observe, active) {
   const view = Reveal.map(world, p, eye, active, observe);
   // A second floor needs evidence of a surface at least a standing body
@@ -105,7 +136,7 @@ function profile(world, p, eye, observe, active) {
       }
     }
   }
-  return { ...view, overEye: p.ceiling - p.feet - eye, otherFloor, light: null,
+  return { ...view, overEye: p.ceiling - p.feet - eye, otherFloor, light: lightBand(world, p, eye),
     // Clearance bands use the same eye-to-floor correction for both postures.
     ceilingBand: p.clear < 2.4 - 1e-6 ? 'low' : p.clear <= 2.8 + 1e-6 ? 'ordinary' : p.clear < 5 ? 'high' : 'hall',
     areaBand: view.area < 150 ? 'pocket' : view.area < 500 ? 'room' : 'field',
@@ -113,12 +144,15 @@ function profile(world, p, eye, observe, active) {
     offDatum: Math.abs(p.floor - p.datum) > 0.0005, finish: p.finish };
 }
 
+// WorldLooks encodes the blend depth in the high nibble of mesh.fin.
+const finish = f => `${f.floor}/${f.wall & 15}/${f.ceiling}`;
+
 function sample(world, p, context, first, flatOnly = false) {
   const s = world.support(p.x, p.feet, p.z, 0);
   if (!s) throw new Error(`no air at ${p.distance} m`);
   const zone = S.zone(s.tile, s.zone), f = S.finish(s.tile, s.index);
   Object.assign(p, { floor: s.floor, ceiling: s.ceiling, clear: s.ceiling - s.floor, datum: zone.datum,
-    finish: `${f.floor}/${f.wall}/${f.ceiling}`, rx: s.tile.rx, rz: s.tile.rz, district: zone.district });
+    finish: finish(f), rx: s.tile.rx, rz: s.tile.rz, district: zone.district });
   p.typology = context.district(p)?.typology;
   if (flatOnly) {
     p.active = Reveal.map(world, p, p.crouched ? 1 : 1.6, true);
@@ -136,17 +170,18 @@ function sample(world, p, context, first, flatOnly = false) {
   if (first.great === p.seconds) p.great = true;
 }
 
-const fields = ['ceilingBand', 'areaBand', 'viewBand', 'offDatum', 'otherFloor', 'finish'];
+const space = ['ceilingBand', 'areaBand', 'viewBand', 'offDatum', 'otherFloor', 'finish'];
+const fields = [...space, 'light'];
 
 function measure(path, first) {
   // At least two of the changing entries must hold their new values for
   // the full next 10 s. Other entries may flicker. Novelty is tested at
   // onset against ALL observations, including ones too short to count.
-  const seen = new Map();
+  const seen = new Map(), seenSpace = new Map();
   const times = { short: 0, middle: 0, long: 0, otherFloor: 0 };
   let baseline = path[0].active, previous = 0, worst = 0, changes = 0, outside = 0;
   for (let i = 0; i < path.length; i++) {
-    const p = path[i], a = p.active, key = fields.map((f) => a[f]).join(',');
+    const p = path[i], a = p.active, room = space.map(f => a[f]).join(','), key = room + ',' + a.light;
     if (i) {
       const dt = p.seconds - path[i - 1].seconds;
       if (!p.usual) outside += dt;
@@ -154,15 +189,18 @@ function measure(path, first) {
       if (a.otherFloor) times.otherFloor += dt;
     }
     const novel = p.seconds - (seen.get(key) ?? -Infinity) > 300;
+    const newSpace = p.seconds - (seenSpace.get(room) ?? -Infinity) > 300;
     seen.set(key, p.seconds);
+    seenSpace.set(room, p.seconds);
     if (changes && p.seconds - previous < 10) continue;
-    let changed = fields.filter((f) => a[f] !== baseline[f]);
+    let changed = fields.filter((f) => a[f] !== baseline[f]), steadyLight = true;
     for (let j = i + 1; changed.length >= 2 && j < path.length; j++) {
       const q = path[j];
       changed = changed.filter((f) => q.active[f] === a[f]);
+      if (q.active.light !== a.light) steadyLight = false;
       if (q.seconds - p.seconds < 10 || changed.length < 2) continue;
       baseline = a;
-      if (novel) {
+      if (novel && (newSpace || steadyLight)) {
         p.change = changed;
         changes++;
         worst = Math.max(worst, p.seconds - previous);
@@ -206,6 +244,27 @@ function instrumentTests() {
     }
   }, p, 1.6, null, false);
   const slit = lane(0.2), wide = lane(2);
+  const lamp = { x: 0, y: 2600, z: 1000, state: 1, intensity: 1 };
+  const fixtures = [lamp, { ...lamp, state: 0 }, { ...lamp, unsteady: 1 }, { ...lamp, z: 9000 }, { ...lamp, x: -1000 }];
+  const power = visiblePower({ ray: (x, y, z, dx, dy, dz, limit) => ({ distance: dx < 0 ? 0.5 : limit }) },
+    p, 1.6, fixtures);
+  function changes(secondsLit, finish) {
+    const path = Array.from({ length: 36 }, (_, seconds) => {
+      const on = seconds >= 12 && seconds < 12 + secondsLit;
+      return { seconds, active: { light: on ? 'lit' : 'dark', finish: on && finish ? '0/2/0' : '0/0/0' } };
+    });
+    return measure(path, {}).changes;
+  }
+  // Return to the starting view. A momentary bright band on the way
+  // back must not make this previously seen space novel.
+  function returns(brightSamples) {
+    const path = Array.from({ length: 70 }, (_, seconds) => {
+      const away = seconds >= 20 && seconds < 42;
+      const light = seconds >= 42 && seconds < 42 + brightSamples ? 'bright' : 'lit';
+      return { seconds, active: { offDatum: away, otherFloor: away, light } };
+    });
+    return measure(path, {}).changes;
+  }
   function seen(lengths, shaft = false) {
     const first = {};
     const geometry = { support: () => shaft ? { floor: -Infinity, ceiling: Infinity } : { floor: 0, ceiling: 6 } };
@@ -223,6 +282,14 @@ function instrumentTests() {
   return [
     [slit.rayLongest >= 60 && slit.viewBand === 'short' && wide.viewBand === 'long',
       `0.2 m slit: ${slit.rayLongest.toFixed(1)} m ray, ${slit.longest.toFixed(1)} m bundle; 2 m gap: ${wide.longest.toFixed(1)} m bundle`],
+    [power === 1, 'one steady panel, excluding dead, unsteady, distant and occluded lamps'],
+    [returns(1) === 1 && returns(10) === 1 && returns(11) === 2,
+      'return to a known profile: a flash or 9 s of brightness is not novel; 10 s is'],
+    [finish({ floor: 4, wall: 138, ceiling: 0 }) === '4/10/0' &&
+      finish({ floor: 4, wall: 9, ceiling: 0 }) === '4/9/0',
+      'finish keeps the look and floor, ignores blend depth'],
+    [!changes(20, false) && !changes(10, true) && changes(11, true) === 1,
+      'light alone never counts; light plus finish held for 9 s fails, 10 s passes'],
     [!seen([8, 10.3, 8]) && !seen([10.3, 10.3, 10.3]) && !seen([11.5, 8, 11.5]) && seen([8, 11.5, 11.5]),
       '0.3 m nick and non-neighbours rejected; adjacent 1.5 m penetrations seen'],
     [!seen([8, 10.3, 8], true) && !seen([8, 12, 8], true) && seen([8, 12.1, 8], true),

@@ -28,6 +28,7 @@
       return [ox + x, oz + z];
     };
     return {
+      point,
       rect({ x0, z0, x1, z1 }) {
         const [x, z] = point(x0, z0), [u, v] = point(x1, z1);
         return box(Math.min(x, u), Math.min(z, v), Math.max(x, u), Math.max(z, v));
@@ -37,6 +38,87 @@
         return { x, z, side: sides[(sides.indexOf(side) + turn) % 4], ...opening };
       }
     };
+  }
+
+  // Long rooms end in a return above the approach. The high port opens
+  // onto the district's returning flight; underneath is still clear carpet.
+  function balcony(p, w, d, roof, draw, port) {
+    const left = draw(4, mid(w) - 14), right = draw(mid(w) + 14, w - 4);
+    const z = d - draw(14, 24), y = draw(3150, Math.min(4700, roof - 2100));
+    p.balcony = { ...box(left, z, right, d - 2), y, slab: draw(510, 730) };
+    p.guards = [
+      { ...box(left, z, right, z + 1), y },
+      { ...box(left, z + 1, left + 1, d - 2), y },
+      { ...box(right - 1, z + 1, right, d - 2), y }
+    ];
+    port('+z', draw(left + 10, right - 10), d, draw(4, 7) * 2, y, roof - y, 'top');
+  }
+  // A common order of floors, but opposite cuts. The court keeps its
+  // upper fronts, the chasm cuts right through to reveal the passages.
+  function stack(p, w, d, low, deckCount, court, draw, port) {
+    const { pitch, clear } = p, rim = p.rim = draw(23, Math.min(34, mid(w) - 22));
+    p.void = box(rim, rim, w - rim, d - rim);
+    p.decks = deckCount; p.windows = []; p.guards = []; p.bridges = []; p.returns = [];
+    p.flights = [];
+    // Two flights ascending in opposite directions, on either side of
+    // the well. Each has a parallel bypass on every floor.
+    for (const front of [true, false]) {
+      const n = Math.ceil(pitch / draw(119, 145));
+      const a = draw(10, mid(w) - n - 4), z = draw(8, 11);
+      const strip = front ? box(a, 2, a + n, z) : box(w - a - n, d - z, w - a, d - 2);
+      p.flights.push({ ...strip, front });
+      const x = draw(mid(w) + 9, w - rim - 2);
+      port(front ? '-z' : '+z', front ? x : w - x, front ? 0 : d, draw(5, 9) * 2, 0, clear);
+    }
+    const side = draw(0, 1);
+    port(side ? '+x' : '-x', side ? w : 0, draw(rim + 8, d - rim - 8), draw(4, 7) * 2, 0, clear);
+    if (!court) port(side ? '-x' : '+x', side ? 0 : w, draw(rim + 8, d - rim - 8), draw(4, 8) * 2, 0, clear);
+    const bay = draw(15, 26), sill = draw(780, 1080), count = draw(2, Math.min(5, deckCount - 1));
+    const start = draw(0, 1);
+    for (let i = 1; i < deckCount; i++) {
+      const y = low + i * pitch;
+      if (court) {
+        for (const left of [true, false]) {
+          const x = left ? rim - 2 : w - rim;
+          // Every window has a bay behind it. Partitions project into
+          // the room and stop short of its outer circulation strip.
+          for (let z = rim + draw(3, 7); z + 8 < d - rim;) {
+            const end = Math.min(z + bay - draw(3, 7), d - rim - 2);
+            p.windows.push({ ...box(x, z, x + 2, end), y0: y + sill, y1: y + sill + draw(860, 1110) });
+            z += bay;
+            if (z + 8 < d - rim && draw(0, 2)) {
+              const reach = draw(6, rim - 12);
+              const r = left ? box(x - reach, z - 2, x, z) : box(x + 2, z - 2, x + 2 + reach, z);
+              p.returns.push({ ...r, y });
+            }
+          }
+        }
+      } else {
+        // Choose separate levels without replacement. The walks do not
+        // stack one above the other, so the next one down stays visible.
+        const bridge = Math.floor(i * count / (deckCount - 1)) > Math.floor((i - 1) * count / (deckCount - 1));
+        const width = draw(7, 15);
+        let z;
+        if (bridge) {
+          const upper = (p.bridges.length + start) % 2;
+          z = upper ? draw(mid(d), d - rim - width - 6) : draw(rim + 6, mid(d) - width);
+          p.bridges.push({ ...box(rim, z, w - rim, z + width), y, slab: pitch - clear });
+          for (const lip of [z, z + width - 1]) p.guards.push({ ...box(rim, lip, w - rim, lip + 1), y });
+        }
+        for (const lip of [rim - 1, w - rim]) {
+          p.guards.push({ ...box(lip, rim, lip + 1, bridge ? z : d - rim), y });
+          if (bridge) p.guards.push({ ...box(lip, z + width, lip + 1, d - rim), y });
+        }
+        for (const lip of [rim - 1, d - rim]) p.guards.push({ ...box(rim, lip, w - rim, lip + 1), y });
+      }
+    }
+    // A full-height service core reaches out of a blind end wall.
+    // Keep both window banks, the perimeter walk and every crossing.
+    const front = draw(0, 1), inner = w - 2 * rim;
+    const reach = Math.min(...p.bridges.map(q => front ? q.z0 - rim : d - rim - q.z1), mid(d) - rim);
+    const span = draw(mid(inner / 2), mid(inner)), x = draw(rim + 6, w - rim - span - 6);
+    const deep = draw(Math.min(9, reach - 2), reach - 2);
+    p.core = front ? box(x, rim, x + span, rim + deep) : box(x, d - rim - deep, x + span, d - rim);
   }
 
   function plan(kind, seed, { x, z, salt }, limits = {}) {
@@ -54,7 +136,79 @@
       ports.push({ x, z, y, side, width, height, role, walk: role !== 'view' && role !== 'return' });
     }
     let w, d, floors = 2, y0 = 0, y1;
-    if (kind === 'stairHall') {
+    if (kind === 'mainChamber') {
+      w = pick(Math.max(minX, 240), Math.min(maxX, 440));
+      d = pick(Math.max(minZ, 240), Math.min(maxZ, 440));
+      y1 = draw(5700, 9100);
+      balcony(p, w, d, y1, draw, port);
+      p.pitch = draw(26, 43);
+      p.stem = draw(1, 3); p.arm = p.stem + draw(2, 5);
+      function centres(n) {
+        const off = draw(13, 23), line = [];
+        for (let a = off; a <= n - 13; a += p.pitch) line.push(a);
+        return line;
+      }
+      p.xs = centres(w); p.zs = centres(p.balcony.z0);
+      function lane(line) {
+        const i = draw(1, line.length - 1);
+        return mid(line[i] + line[i - 1]);
+      }
+      port('-z', lane(p.xs), 0, 2 * draw(6, 12), 0, y1);
+      for (const side of ['-x', '+x']) port(side, side === '-x' ? 0 : w, lane(p.zs), 2 * draw(5, 10), 0, y1);
+      // Several bays share a single worn carpet step. Keep the perimeter
+      // walks, post bases' datum and suspended grid on the old level.
+      const margin = () => draw(p.pitch, p.pitch * 2);
+      p.rise = { ...box(margin(), draw(9, 21), w - margin(), p.balcony.z0 - draw(6, 16)),
+        height: draw(9, 15) * 10 };
+      // Subtract a whole corner of the grid, stopping in the aisles.
+      // The front opening and the side entrance still have a clear bay.
+      const left = ports.find(a => a.side === '-z').x > mid(w);
+      const side = ports.find(a => a.side === (left ? '-x' : '+x'));
+      const count = draw(1, Math.max(1, mid(p.xs.length) - 1));
+      const stop = Math.min(side.z - mid(side.width) - 4, p.zs[draw(0, mid(p.zs.length) - 1)] + mid(p.pitch));
+      const edge = left ? p.xs[count] - mid(p.pitch) : p.xs[p.xs.length - count] - mid(p.pitch);
+      p.core = left ? box(2, 2, edge, stop) : box(edge, 2, w - 2, stop);
+    } else if (kind === 'enclosures') {
+      w = pick(Math.max(minX, 72), Math.min(maxX, 120));
+      d = pick(Math.max(minZ, 200), Math.min(maxZ, 360));
+      y1 = draw(6100, 9600);
+      balcony(p, w, d, y1, draw, port);
+      const cx = mid(w) + draw(-5, 5);
+      const [left, right] = p.walk = [cx - draw(6, 10), cx + draw(6, 10)];
+      p.cells = [];
+      for (const west of [true, false]) {
+        for (let z = draw(20, 32); z + 18 < p.balcony.z0 - 16;) {
+          const end = Math.min(z + draw(20, 53), p.balcony.z0 - 16);
+          const near = west ? left - draw(0, 4) : right + draw(0, 4);
+          const far = west ? draw(5, near - 12) : draw(near + 12, w - 5);
+          const door = draw(z + 4, end - 10);
+          p.cells.push({ ...box(Math.min(near, far), z, Math.max(near, far), end),
+            west, door, opening: draw(5, Math.min(12, end - door - 3)), height: draw(2100, 3650) });
+          z = end + draw(4, 16);
+        }
+      }
+      p.entry = draw(7, 12);
+      port('-z', cx, 0, 2 * draw(4, 6), 0, 1200);
+      port('-x', 0, 11, 12, 0, 1200);
+      port('+x', w, p.balcony.z0 - 8, 12, 0, 1200);
+    } else if (kind === 'court' || kind === 'chasm') {
+      const court = kind === 'court';
+      w = pick(Math.max(minX, 120), Math.min(maxX, court ? 226 : 174));
+      d = pick(Math.max(minZ, 150), Math.min(maxZ, court ? 266 : 340));
+      if (court) {
+        y1 = draw(13000, 18000);
+        floors = Math.min(5, Math.floor((y1 + 500) / 3300));
+        p.pitch = Math.floor(y1 / floors);
+      } else {
+        floors = draw(2, 12) + 1;
+        p.pitch = draw(3200, 3850);
+        const below = draw(Math.max(1, floors - 7), Math.min(floors - 1, 7));
+        y0 = -p.pitch * below;
+        y1 = y0 + floors * p.pitch;
+      }
+      p.clear = p.pitch - draw(550, 790);
+      stack(p, w, d, y0, floors, court, draw, port);
+    } else if (kind === 'stairHall') {
       p.rise = draw(3000, 7000);
       p.clear = draw(2300, 2700);
       y1 = draw(Math.max(6000, p.rise + p.clear), 10000);
@@ -165,8 +319,12 @@
       const reach = draw(13, 25), feed = draw(3, 7), back = v > mid(d);
       p.under = box(u - reach, v - draw(12, 25), u + reach, v + draw(12, 25));
       p.feed = box(u - feed, back ? p.under.z1 : 2, u + feed, back ? d - 2 : p.under.z0);
-      p.hole = box(u - 2, v - 2, u + draw(1, 4), v + draw(2, 5));
-      p.holeClear = bay.clear;
+      // A standing lane ends at a real overlook rather than a pinhole
+      // buried under a crouch-only band. Leave a solid rim over the
+      // lower room on all sides, and keep the standing route to the lip.
+      p.hole = box(u - draw(4, 8), v - draw(4, 9), u + draw(4, 8), v + draw(4, 9));
+      p.holeClear = y1;
+      p.rows = p.rows.filter(r => !overlaps(r, grow(p.hole, 5)));
       const opposite = u < mid(w) ? draw(u + 64, w - 24) : draw(24, u - 64);
       const centre = back ? draw(24, w - 24) : opposite, half = draw(6, 13);
       p.lane = box(centre - half, 2, centre + half, field.z0);
@@ -257,7 +415,7 @@
           }
         }
         for (let z = draw(22, 36); z < length - 36;) {
-          const width = draw(7, 10), end = Math.min(length - 22, z + draw(12, 24));
+          const width = draw(7, Math.min(edge - 8, 12)), end = Math.min(length - 22, z + draw(16, 32));
           const x = side ? depth - 6 - width : 6;
           const cut = strip(x, z, x + width, end);
           if (avoid.some(r => overlaps(r, grow(cut, 2)))) { z += 4; continue; }
@@ -291,11 +449,54 @@
         port(side, side === '-x' ? 0 : w, pos, reach * 2, 0, p.clear);
       }
     } else throw new RangeError('unknown structure ' + kind);
-    const f = frame(w, d, turn);
-    return { kind, w: turn % 2 ? d : w, d: turn % 2 ? w : d, floors, y0, y1, ports: ports.map(f.port), params: p };
+    // A sequence returns to a place you can actually stand, not the
+    // bounding-box centre (often air above a pit).
+    const f = frame(w, d, turn), top = ports.find(a => a.role === 'top');
+    let outlook;
+    if (top) outlook = [top.x, top.z, 1];
+    else if (kind === 'lowPlaza') outlook = [p.hole.x0 - 3, mid(p.hole.z0 + p.hole.z1), 0];
+    else if (kind === 'shaft') outlook = [mid(w), p.voids[0].z0 - 3, 1];
+    else if (kind === 'court') {
+      const q = p.windows[0];
+      outlook = [q.x0 - 3, mid(q.z0 + q.z1), 1];
+    } else {
+      const q = p.bridges.at(-1);
+      outlook = [mid(q.x0 + q.x1), mid(q.z0 + q.z1), q.y / p.pitch];
+    }
+    const [vx, vz] = f.point(outlook[0], outlook[1]);
+    return { kind, w: turn % 2 ? d : w, d: turn % 2 ? w : d, floors, y0, y1,
+      ports: ports.map(f.port), params: p, outlook: { x: vx, z: vz, level: outlook[2] } };
   }
 
-  function build(b, ox, oz, baseY, plan, band = 0) {
+  // Register paned openings and guard strips in the same district list
+  // as ordinary galleries. Rotate the actual lip, not just its centre.
+  function fittings(district, item) {
+    const { params: p, rect: r } = item;
+    if (!p.guards) return;
+    const w = r.x1 - r.x0, d = r.z1 - r.z0;
+    const local = frame(p.turn % 2 ? d : w, p.turn % 2 ? w : d, p.turn, r.x0, r.z0);
+    const ids = [];
+    for (let i = 0; i < (p.decks || 2); i++) {
+      const y = p.decks ? item.y0 + i * p.pitch : i * p.balcony.y;
+      const room = p.decks ? r : i ? local.rect(p.balcony) : r;
+      ids.push(district.zone(room, p.room - i, FLOOR.CARPET, p.clear || item.y1 - y, 0, y));
+    }
+    function record(q, id, y, height, flags) {
+      const a = local.rect(q), axis = a.x1 - a.x0 < a.z1 - a.z0 ? 'x' : 'z';
+      joins().record(district, flags.rail ? 'overlook' : 'window', a, axis, y, height, id, id, flags);
+    }
+    for (const q of p.guards) {
+      const id = p.decks ? ids[(q.y - item.y0) / p.pitch] : ids[1];
+      record(q, id, q.y, 1000, { rail: true });
+    }
+    for (const q of p.windows || []) {
+      const i = Math.floor(q.y0 / p.pitch);
+      record(q, ids[i], q.y0, q.y1 - q.y0, { glass: true, view: true, sill: q.y0 - i * p.pitch });
+    }
+    return ids;
+  }
+
+  function build(b, ox, oz, baseY, plan, band = 0, rooms) {
     const { kind, params: p, y1 } = plan, { turn } = p;
     const w = turn % 2 ? plan.d : plan.w, d = turn % 2 ? plan.w : plan.d;
     const { rect } = frame(w, d, turn, ox, oz);
@@ -324,7 +525,78 @@
       if (join !== 1) rail(x0 * 250, z1 * 250, x1 * 250, z1 * 250 + 100);
     }
     let other;
-    if (kind === 'stairHall') {
+    if (kind === 'mainChamber' || kind === 'enclosures') {
+      const deck = p.balcony, hall = rooms?.[0] ?? zone(0, 0, w * d * y1);
+      const landing = rooms?.[1] ?? zone(1, deck.y, area(deck) * (y1 - deck.y));
+      air(box(2, 2, w - 2, d - 2), 0, y1, hall);
+      mass(deck, deck.y - deck.slab, deck.y);
+      air(deck, deck.y, y1, landing);
+      if (kind === 'mainChamber') {
+        const { arm, stem, rise } = p;
+        mass(rise, 0, rise.height);
+        b.finish(rect(rise), { floor: FLOOR.FELT }, hall);
+        mass(p.core, 0, y1);
+        for (const x of p.xs) for (const z of p.zs) {
+          mass(box(x - stem, z - arm, x + stem, z + arm), 0, y1);
+          mass(box(x - arm, z - stem, x + arm, z + stem), 0, y1);
+        }
+      } else {
+        for (const { x0, z0, x1, z1, west, door, opening, height } of p.cells) {
+          const face = west ? x1 - 2 : x0, back = west ? x0 : x1 - 2;
+          mass(box(x0, z0, x1, z0 + 2), 0, height);
+          mass(box(x0, z1 - 2, x1, z1), 0, height);
+          mass(box(back, z0, back + 2, z1), 0, height);
+          mass(box(face, z0, face + 2, door), 0, height);
+          mass(box(face, door + opening, face + 2, z1), 0, height);
+        }
+        // The approach ceiling drops over a stretch of carpet, not a
+        // lintel hung in a full-height wall.
+        mass(box(2, 2, w - 2, p.entry), 1200, y1);
+        mass(box(2, p.entry, p.entry, 18), 1200, y1);
+        mass(box(w - p.entry, deck.z0 - 16, w - 2, deck.z0), 1200, y1);
+      }
+      entrances(hall);
+    } else if (kind === 'court' || kind === 'chasm') {
+      const court = kind === 'court', { pitch, clear, decks, rim } = p;
+      const floor = box(2, 2, w - 2, d - 2), well = p.void;
+      const levels = [];
+      for (let i = 0; i < decks; i++) {
+        const y = plan.y0 + i * pitch;
+        const id = rooms?.[i] ?? zone(i, y, (area(floor) - area(well)) * clear);
+        levels.push(id);
+        air(floor, y, i === decks - 1 ? y1 : y + clear, id);
+      }
+      air(well, plan.y0, y1, levels[0]);
+      mass(p.core, plan.y0, y1);
+      if (court) {
+        // On the ground floor the room continues underneath the upper
+        // rooms. A solid spandrel closes all four upper walls.
+        for (const x of [rim - 2, w - rim]) mass(box(x, rim, x + 2, d - rim), clear, y1);
+        for (const z of [rim - 2, d - rim]) mass(box(rim - 2, z, w - rim + 2, z + 2), clear, y1);
+        for (const q of p.windows) air(q, q.y0, q.y1, levels[Math.floor(q.y0 / pitch)]);
+        for (const q of p.returns) mass(q, q.y, q.y + pitch);
+      } else {
+        for (const q of p.bridges) {
+          mass(q, q.y - q.slab, q.y);
+          air(q, q.y, q.y + clear, levels[(q.y - plan.y0) / pitch]);
+        }
+      }
+      // Overlapping flights use the tread below as their soffit datum.
+      // A horizontal ceiling here would cut the next flight in half.
+      for (const flight of p.flights) {
+        const n = flight.x1 - flight.x0;
+        mass(box(flight.x0, flight.z0 - 2, flight.x1, flight.z1 + 2), plan.y0, y1);
+        for (let i = 0; i < decks - 1; i++) {
+          const low = plan.y0 + i * pitch, stair = zone(i, low, area(flight) * clear, FLOOR.STAIR);
+          for (let j = 0; j < n; j++) {
+            const x = flight.front ? flight.x0 + j : flight.x1 - j - 1;
+            const y = low + Math.round(pitch * (j + 1) / n);
+            air(box(x, flight.z0, x + 1, flight.z1), y, y + clear, stair);
+          }
+        }
+      }
+      entrances(levels[-plan.y0 / pitch]);
+    } else if (kind === 'stairHall') {
       const x = p.x, right = x + p.width, end = p.foot + p.run;
       const vol = p.width * (d - 4) * (y1 - p.rise / 2);
       const hall = zone(0, p.rise, vol), stair = zone(0, p.rise, vol, FLOOR.STAIR);
@@ -420,12 +692,13 @@
     atrium: { w: [60, 104], d: [66, 119], pitch: [3100, 4070], rim: [11, 17], decks: [2, 3], slot: [350, 790] },
     terraces: { w: [38, 86], steps: [3, 8], tread: [4, 9], riser: [100, 186], path: [6, 14], crown: [7, 22] },
     pitField: { cols: [2, 6], rows: [3, 8], pitW: [5, 15], pitD: [5, 17], aisle: [5, 10], pitch: [2920, 4480] },
-    squeezeHall: { w: [16, 43], d: [120, 200], roof: [2450, 3900], lift: [280, 680], throat: [6, 16] },
+    squeezeHall: { w: [16, 43], d: [120, 200], roof: [2450, 3900], lift: [280, 680], throat: [8, 16] },
     restlessFloor: { w: [50, 87], d: [67, 102], pitch: [2860, 3950], pitW: [6, 14], pitD: [7, 15], lift: [190, 360] },
     stairToNowhere: { w: [26, 55], steps: [8, 22], tread: [2, 3], riser: [125, 196], crown: [6, 15] },
     bridge: { w: [33, 72], span: [15, 53], rise: [2530, 4110], path: [6, 15] },
     walkableWall: { w: [10, 22], d: [43, 106], shift: [2, 5], roof: [2050, 3420] },
-    cvEcho: { east: [10, 43], south: [9, 32], north: [3, 16] }
+    cvEcho: { east: [10, 43], south: [9, 32], north: [3, 16] },
+    blackoutHall: { w: [34, 66], d: [82, 151], roof: [2850, 5270], lobby: [18, 31], slot: [6, 12] }
   };
   const LESSER = Object.keys(RANGES);
   function dimensions(kind, seed, { x, z, salt }) {
@@ -452,7 +725,10 @@
     for (let i = 0; i < 12 && !r; i++) {
       // A long hall doesn't fit every plate. Try different proportions and
       // orientations first; spend a leftover bay on a smaller regional kin.
-      if (i === 6) kind = p.region.lean[draw(0, p.region.lean.length - 1)];
+      if (i === 6 || i === 0 && p.look.id && kind === 'cvEcho') {
+        const kin = p.look.id ? p.region.lean.filter(k => k !== 'cvEcho') : p.region.lean;
+        kind = kin[draw(0, kin.length - 1)];
+      }
       if (i === 9) kind = 'walkableWall';
       shape = dimensions(kind, seed, { x: cell.x, z: cell.z, salt: info.rerolls * 12 + i });
       const { w, d, turn } = shape;
@@ -508,7 +784,30 @@
     }
     const cx = mid(w), cz = mid(d);
     let roof = a.roof || drawForm(24, 39) * 100;
-    if (kind === 'cvEcho') {
+    if (kind === 'blackoutHall') {
+      // Two exterior approaches to the lit vestibule but only a single
+      // opening between it and the unlit hall. No borrowed light at rear.
+      const end = a.lobby + 2, west = drawForm(0, 1);
+      const span = drawForm(24, Math.min(36, w - 4));
+      const x = west ? 2 : w - 2 - span;
+      const lobby = a.bright = box(x, 2, x + span, end);
+      // The light stops at the opening, not the ceiling grid. From
+      // the dark side there must be no band of wall above the gap.
+      const bright = p.zone(rect(lobby), undefined, FLOOR.CARPET, roof);
+      const door = x + drawForm(4, span - a.slot - 4);
+      const gap = box(door, end, door + a.slot, end + 2);
+      air(lobby, 0, roof, bright);
+      air(gap, 0, roof);
+      open('broad', gap, axis, 0, roof, bright, main);
+      air(box(2, end + 2, w - 2, d - 2), 0, roof);
+      mouth('-z', x + mid(span), drawForm(4, 7), roof, bright);
+      mouth(west ? '-x' : '+x', mid(end) + 2, drawForm(3, 6), roof, bright);
+      const step = drawForm(18, 28);
+      for (let z = end + step; z + 10 < d; z += step) {
+        const u = drawForm(0, 1) ? 2 : w - drawForm(7, 13);
+        mass(box(u, z, u === 2 ? drawForm(7, 13) : w - 2, z + drawForm(2, 5)));
+      }
+    } else if (kind === 'cvEcho') {
       // render/01-chunks.js:36–43, inclusive metre cells. Room 0 is
       // [2,10)², the west doorway [4,6), A and C both start at 6.
       // Keep the original room and mouths; vary how far A and C survive.
@@ -701,12 +1000,19 @@
         if (!hall) rail(box(right - 1, stop, right, end), rise, top, landing);
         if (!bridge && !hall) rail(box(left + 1, end - 1, right - 1, end), rise, top, landing, axis);
       }
-      mouth('-z', cx, drawForm(3, cx - 3), roof);
-      mouth('+z', cx, drawForm(3, cx - 3), roof);
+      // Turn under the ordinary ceiling before the stair hall rises.
+      // Both entire ends, not just a slot the width of the opening.
+      const head = Math.min(roof, 2600);
+      if (head < roof) {
+        mass(box(2, 2, w - 2, 10), head, roof);
+        mass(box(2, d - 10, w - 2, d - 2), head, roof);
+      }
+      mouth('-z', cx, drawForm(3, cx - 3), head);
+      mouth('+z', cx, drawForm(3, cx - 3), head);
       if (bridge) mouth('+x', mid(stop + end), drawForm(5, mid(end - stop) + 6), roof);
     }
     item.y1 += roof;
   }
 
-  return { plan, build, lesser, dimensions, RANGES, LESSER };
+  return { plan, build, fittings, lesser, dimensions, RANGES, LESSER };
 });

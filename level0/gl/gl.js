@@ -14,12 +14,14 @@
    Look checklist (sources under render/):
    - 07-lighting.js:429-456,481-498,753-765,804,873,938-976 -> world/55-bake.js:
      troffer reach & falloff, cut diffusion, floor contact and exposure.
-     01-scene adds area gain and finish fill from the zone, and multiplies
+     01-scene adds area gain and finish fill from the palette, and multiplies
      the unsteady share and lens together (app/09-roam.js:68-83).
-   - 08-textures.js:22-75,218-231 + 10-raycaster.js:188-201,282-296,309-325,
+   - 08-textures.js:22-234 + 10-raycaster.js:188-201,282-296,309-342,
      665-714,765-812: wallpaper joints, stain, trim at datum, stair crevices,
      nosing, and the exposed carpet/slab/plenum section around openings.
      Wall height follows the local floor/ceiling, not the datum.
+     fin selects the shared wall, floor (including pile), ceiling, dado,
+     skirt, fixture and gloss. A wing edge fades each at a different depth.
    - 10-raycaster.js:363-438,461-466: cream acoustic tiles, frost, metal rim,
      prism, tubes, halo. Taller rooms pick up more local spill near the roof.
    - 10-raycaster.js:204-226: one quarter-size mirror for both gloss and water.

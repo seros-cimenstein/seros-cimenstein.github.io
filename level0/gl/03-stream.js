@@ -36,6 +36,11 @@
       const full = (S.range(haze) || 64) + margin;
       const visible = camera ? S.visible(camera,S.gl.drawingBufferWidth,S.gl.drawingBufferHeight) : S.inView;
       const far = full + apron, wanted = [], owned = S.streamState;
+      // A shallow drop can put a visible floor in the band below the eye.
+      // Carry both sides of nearby height cuts through the longest haze
+      // range and its runway. Keep the extra haze-off reach for the axial
+      // views: two complete 256 m sectors would overflow the tile cache.
+      const storey = S.range('thin') + margin + apron;
       // Reserve an extra tile for the mesher's one-column halo. Planning
       // happens at worker idle, before the first cross-region request.
       warm(x, z, far + 32 + margin);
@@ -52,7 +57,8 @@
             // not through several storeys of slab. Prefetch a sphere around
             // the body, then extend just the visible floor and shaft bands.
             if (d > 64) {
-              if (b !== Math.floor(y/28) && b !== 0 && Math.hypot(dx,dz) > 32) continue;
+              if (b !== Math.floor(y/28) && b !== 0 && Math.hypot(dx,dz) > 32 &&
+                  (dy > margin || d > storey)) continue;
               if (!visible || visible([i*32,b*28,j*32]) < 0) continue;
             }
             const id = `${i},${j},${b}`;

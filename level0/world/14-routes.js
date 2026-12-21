@@ -1,6 +1,6 @@
-/* Region-scale circulation. The two avenues skirt the great structure, not
-   its centre. Every home way starts in a small turning chamber then feeds
-   one of the avenues. These reservations precede every district's infill. */
+/* Region-scale circulation. One or two avenues skirt the great structure.
+   Every home way starts in a small turning chamber then feeds a main line
+   or one of its side streets. Reserve these before district infill. */
 'use strict';
 
 (function (root, factory) {
@@ -27,7 +27,6 @@
       const draw = rng(seed, 'shaft.frontage', x0, z0);
       let best, cost = Infinity;
       function trySite(x, z) {
-        if (Math.abs(x - x0 - 448) > 300 || Math.abs(z - z0 - 448) > 300) return;
         const district = Regions.districtAt(r, x, z), c = r.districts[district].core;
         if (district === r.site.district || Math.min(x - c.x0, c.x1 - x, z - c.z0, c.z1 - z) < 66) return;
         if (chosen.some(p => p.district === district || (p.x - x) ** 2 + (p.z - z) ** 2 < 480 * 480)) return;
@@ -46,9 +45,99 @@
       }
       trySite(old.x, old.z);
       for (let i = 0; i < 110; i++) trySite(x0 + 2 * draw(74, 374), z0 + 2 * draw(74, 374));
-      chosen.push(best || old);
+      // A joined plate may leave only a narrow strip between two
+      // avenues. Search that strip before thinning the shaft tier.
+      // Never put the original anchor back through a reserved walk.
+      if (!best) {
+        for (let z = z0 + 112; z <= z0 + 784; z += 8) {
+          for (let x = x0 + 112; x <= x0 + 784; x += 8) trySite(x, z);
+        }
+      }
+      if (best) chosen.push(best);
     }
     r.shafts = chosen;
+  }
+
+  // Route from the real last bend of each collar exit, including the
+  // climb to a high port. The avenues themselves cross district seams;
+  // the gate graph alone can miss several hundred metres of shortcuts.
+  function homePaths(r, ports) {
+    const { waysOut, bounds } = r.home;
+    const blocked = [bounds, r.great, ...waysOut.map(g => g.turn.core),
+      ...ports.filter(a => a.access).map(a => a.access.shell)];
+    const feeds = r.lanes.filter(a => a.feeder);
+    const dist = (a, b) => Math.abs(b.x - a.x) + Math.abs(b.z - a.z);
+    function path(g, start, destination) {
+      const { side, access } = destination;
+      const foot = access ? D.middle(access.apron) : destination;
+      const tail = access ? [foot, D.middle(access.deck), destination] : [foot];
+      const end = frame(foot.x, foot.z, side).at(0, 18);
+      const axis = g.side[1];
+      const head = [{ x: g.x, z: g.z }, { x: g.x, z: g.z, [axis]: g.turn.turn[axis] },
+        { ...start, [axis]: g.turn.turn[axis] }, start];
+      const from = frame(start.x, start.z, g.side).at(0, 24);
+      const target = rng(r.seed, 'home.distance', g.x, g.z)(675, 966);
+      let choice;
+      function consider(bends) {
+        const points = [from, ...bends, end];
+        const full = [...head, ...points, ...tail];
+        let cost = 0;
+        for (let i = 1; i < full.length; i++) {
+          const a = full[i - 1], b = full[i];
+          if (!dist(a, b)) return;
+          if (i > 1) {
+            const c = full[i - 2];
+            if ((a.x - c.x) * (b.x - a.x) < 0 || (a.z - c.z) * (b.z - a.z) < 0) return;
+          }
+          cost += dist(a, b);
+        }
+        const score = Math.abs(cost - target) + 8 * Math.max(600 - cost, cost - 1200, 0);
+        if (choice && score >= choice.score) return;
+        const roads = [];
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1], b = points[i], rect = line(a, b, 6);
+          if (!D.contains(r.bounds, rect) || blocked.some(q => overlap(rect, q))) return;
+          roads.push({ rect, axis: a.x === b.x ? 'z' : 'x', port: destination, bends: [] });
+        }
+        if (access) roads.push({ rect: line(end, foot, 4), axis: side[1], port: destination, bends: [] });
+        choice = { score, destination, roads, cost, course: full.map(({ x, z }) => ({ x, z })) };
+      }
+      for (const u of ['x', 'z']) {
+        const v = u === 'x' ? 'z' : 'x';
+        consider([{ ...from, [u]: end[u] }]);
+        // Across the street, around either end of a block, or back
+        // along its outer frontage. No reversal to pad the walk.
+        const candidates = [r.great[u + '0'] - 24, r.great[u + '1'] + 24,
+          bounds[u + '0'] - 76, bounds[u + '1'] + 76, r.axes.find(a => a.a[u] === a.b[u]).a[u]];
+        for (let step = 32; step <= 288; step += 32) candidates.push(from[u] - step, from[u] + step);
+        for (const x of candidates) {
+          const corner = { ...from, [u]: x };
+          consider([corner, { ...end, [u]: x }]);
+          for (const z of [r.great[v + '0'] - 24, r.great[v + '1'] + 24]) {
+            consider([corner, { [u]: x, [v]: z }, { ...end, [v]: z }]);
+          }
+        }
+      }
+      return choice;
+    }
+    const options = waysOut.map((g, i) => ports.map(a => path(g, feeds[i].start, a)).filter(Boolean));
+    let solution, score = Infinity;
+    function assign(chosen, total) {
+      if (total >= score) return;
+      if (chosen.length === waysOut.length) { solution = chosen; score = total; return; }
+      for (const item of options[chosen.length]) {
+        if (chosen.some(s => s.destination.side === item.destination.side && s.destination.y === item.destination.y)) continue;
+        assign([...chosen, item], total + item.score);
+      }
+    }
+    assign([], 0);
+    if (!solution) throw Error('no distinct home approaches');
+    r.home.walks = [];
+    for (const [i, { roads, cost, course, destination }] of solution.entries()) {
+      Object.assign(waysOut[i], { cost, course, destination });
+      for (let j = 4; j < course.length; j++) r.home.walks.push(line(course[j - 1], course[j], 2));
+      r.lanes.push(...roads);
+    }
   }
 
   function plan(seed, r, great, ports) {
@@ -95,7 +184,8 @@
       const axis = way.side[1], hand = axis === 'x' ? sz : sx;
       const { box, at } = frame(way.x, way.z, way.side, hand);
       const half = way.width / 2, a = draw(7, 11) * 2, b = a + draw(3, 4) * 2;
-      const edge = draw(11, 16) * 2, aperture = draw(2, 3) * 2, end = b + draw(4, 6) * 2;
+      const edge = draw(11, 16) * 2, endWidth = r.site.kind === 'stairHall' ? 3 : 2;
+      const aperture = draw(endWidth, endWidth + 1) * 2, end = b + draw(4, 6) * 2;
       const u = even(edge + aperture / 2), start = at(u, end);
       const stop = { ...start, [axis]: axis === 'x' ? x : z };
       const core = box(-half - 6, 0, edge + aperture + 6, end);
@@ -127,6 +217,7 @@
     // A feeder with the right heading can turn into this arm earlier.
     const arms = [];
     for (const port of ports) {
+      if (port.y) continue;
       const axis = port.side[1], outward = port.side[0] === '+' ? 1 : -1;
       const { box, at } = frame(port.x, port.z, port.side);
       const half = Math.max(port.width / 2 + 2, 2 * draw(5, 8));
@@ -146,6 +237,18 @@
       }
     }
     r.lanes.push(...arms);
+    if (r.home) homePaths(r, ports);
+    if (r.home && axes.length === 1) {
+      // The other arm is a local street serving the perpendicular
+      // approaches. Stop it short of the intersection where possible;
+      // the surveyed turns to the hall have their own reservations.
+      const { rect, axis } = r.lanes[1], sign = axis === 'x' ? sx : sz;
+      const key = axis + (sign > 0 ? '1' : '0'), start = rect[axis + (sign < 0 ? '1' : '0')];
+      const feeds = r.lanes.filter(l => l.feeder && l.axis !== axis);
+      const run = Math.max(...feeds.map(l => sign * (l.stop[axis] - start))) + draw(50, 138);
+      rect[key] = start + sign * Math.max(156, Math.min(580, run));
+      r.axes.pop();
+    }
     anchorShafts(seed, r);
     // Stations are regional, like the lines themselves. A wing belonging
     // to the next district must not cut a hole back through the partition.
@@ -197,7 +300,16 @@
       if (!overlap(r, p.info.bounds)) continue;
       // A tile on the far side of a jog must get the same continuous floor.
       // District ownership is applied once, by the cutter, after the carve.
-      p.close(r); p.air(r, 0, 2600);
+      // The ports can be centred on odd quarters. Join an approach
+      // skimming the plate to its edge instead of leaving a 25 cm skin.
+      const floor = { ...r };
+      if (port) for (const pad of p.pads) if (overlap(grow(r, 2), pad)) {
+        for (const k of ['x', 'z']) {
+          if (r[k + '0'] === pad[k + '1'] + 1) floor[k + '0'] = pad[k + '1'];
+          if (r[k + '1'] === pad[k + '0'] - 1) floor[k + '1'] = pad[k + '0'];
+        }
+      }
+      p.close(floor); p.air(floor, 0, 2600);
       p.taken.push(r);
       // Carry the low ceiling of each home turn all the way out to the
       // avenue. The change in section belongs at that crossing.

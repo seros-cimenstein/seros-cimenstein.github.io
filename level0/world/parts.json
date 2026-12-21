@@ -1,5 +1,5 @@
 [
-  "01-base.js", "02-regions.js", "03-spans.js", "04-world.js", "05-kinds.js",
+  "01-base.js", "02-regions.js", "03-spans.js", "04-world.js", "05-kinds.js", "06-looks.js",
   "30-structures.js", "40-joins.js",
   "10-district.js", "11-levels.js", "16-passages.js", "15-enclosure.js",
   "12-layout.js", "13-section.js", "14-routes.js", "70-seam.js", "45-parts.js", "17-lights.js", "20-generate.js",

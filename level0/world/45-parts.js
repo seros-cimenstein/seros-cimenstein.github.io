@@ -35,6 +35,13 @@
 
   function fit(seed, region, info, t) {
     const boxes = list(t), original = boxes.length, stride = t.x1 - t.x0;
+    // Keep the exact silhouettes on the uncut volume. Do not mount fittings
+    // on the quarter-metre approximation used for collision and lighting.
+    t.prisms = info.prisms;
+    const keepClear = (info.prisms || []).map(({ pts, y0, y1 }) => {
+      const x = pts.map(p => p[0]*250), z = pts.map(p => p[1]*250);
+      return { x0: Math.min(...x)-1, x1: Math.max(...x)+1, z0: Math.min(...z)-1, z1: Math.max(...z)+1, y0, y1 };
+    });
     const owns = (x,z) => x >= t.x0 && z >= t.z0 && x < t.x1 && z < t.z1 && Regions.districtAt(region,x,z) === info.index;
     const column = (x,z) => t.columns[(z-t.z0)*stride+x-t.x0];
     // A district can have hundreds of posts. Index only accepted boxes,
@@ -59,13 +66,20 @@
     // of a fitting buried, unsupported or cropped at the ownership boundary.
     function fits(b, contact = '') {
       if (b.x0 >= b.x1 || b.z0 >= b.z1 || b.y0 >= b.y1 || conflicts(b)) return false;
+      if (keepClear.some(r => overlaps(r,b))) return false;
       for (let z = Math.floor(b.z0/250); z*250 < b.z1; z++) for (let x = Math.floor(b.x0/250); x*250 < b.x1; x++) {
         if (!owns(x,z)) return false;
         const k = column(x,z);
         let i = t.offsets[k];
         for (; i < t.offsets[k+1]; i++) {
           const f = 6*t.floor[i], c = 6*t.ceiling[i], p = t.planes;
-          if (p[f+3] || p[f+4] || p[c+3] || p[c+4] || p[f+2] > b.y0 || p[c+2] < b.y1) continue;
+          if (p[f+3] || p[f+4] || p[c+3] || p[c+4]) {
+            if (contact !== 'slope') continue;
+            // Test the extreme corners of both planes across this column.
+            const u = (x + (p[f+3] > 0)) / 4, v = (z + (p[f+4] > 0)) / 4;
+            const a = (x + (p[c+3] < 0)) / 4, h = (z + (p[c+4] < 0)) / 4;
+            if (S.floor(t,i,u,v)*1000 > b.y0 || S.ceiling(t,i,a,h)*1000 < b.y1) continue;
+          } else if (p[f+2] > b.y0 || p[c+2] < b.y1) continue;
           if (contact.includes('f') && p[f+2] !== b.y0 || contact.includes('c') && p[c+2] !== b.y1) continue;
           break;
         }
@@ -82,7 +96,11 @@
       if (j.rail) {
         // Posts support the rail rather than an invisible solid fence. The
         // upper bar alone is already too low to duck under, even crouched.
-        const n = Math.ceil((right-left)/1800), top = y+h-54;
+        // The exposed galleries carry long, continuous runs of rail.
+        // Span a full bay between supports instead of a half bay there.
+        const bay = info.structures.some(s => s.kind === 'chasm' && r.x0 >= s.rect.x0 &&
+          r.x1 <= s.rect.x1 && r.z0 >= s.rect.z0 && r.z1 <= s.rect.z1) ? 3600 : 1800;
+        const n = Math.ceil((right-left)/bay), top = y+h-54;
         const bars = [put('rail',left,right,mid-28,mid+28,top,y+h)];
         for (let i=0; i<=n; i++) {
           const x = left + Math.round((right-left-42)*i/n);
@@ -158,8 +176,41 @@
 
     // Intercept walls on a sparse comb of survey lines. This reads final
     // solids, never guessed rectangles, and never walks every span in a
-    // large district. Leave the collar and blackout circuits untouched.
+    // large district. Keep the collar and the interiors of blackouts dark.
     const draw = Base.rng(seed,'parts.walls',t.x0,t.z0,info.index);
+    const blackouts = info.lighting.wings.filter(w => w.kind === 'blackout').map(w => w.rect);
+    // Split banks rely on a dead lane beside a live one. A continuous
+    // run of independent sconces would bypass that circuit.
+    const split = info.lighting.wings.filter(w => w.kind === 'split').map(w => w.rect);
+    const composed = blackouts.slice();
+    if (info.lesser?.kind === 'blackoutHall') composed.push(info.lesser.rect);
+    for (const s of info.structures) {
+      if (['enclosures','court','chasm','mainChamber'].includes(s.kind)) composed.push(s.rect);
+    }
+    // A sloping ceiling has no level cells for troffers. Carry the light
+    // down the two solid side walls, following the falling clear height.
+    if (info.lesser?.kind === 'squeezeHall') {
+      const { rect: r, ports: [entry], baseY, params } = info.lesser;
+      const u = entry.side[1], v = across(u), length = r[u+'1'] - r[u+'0'];
+      const sign = entry.side[0] === '-' ? 1 : -1;
+      for (let n = 1; n <= 3; n++) {
+        const along = entry[u] + sign * Math.round(n * length / 5);
+        const side = n % 2 ? 1 : -1, wall = side > 0 ? r[v+'0'] + 2 : r[v+'1'] - 2;
+        const cell = wall - (side < 0);
+        const x = u === 'x' ? along : cell, z = u === 'z' ? along : cell;
+        if (composed.some(r => x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1)) continue;
+        const k = column(x,z);
+        for (let i=t.offsets[k]; i<t.offsets[k+1]; i++) {
+          const floor = S.floor(t,i,x/4,z/4)*1000, roof = S.ceiling(t,i,x/4,z/4)*1000;
+          if (floor > baseY + params.lift || roof < baseY + 1200) continue;
+          const hi = Math.floor(Math.min(floor + 2050, roof - 160));
+          const q = box('wallLamp',v,along*250-155,along*250+155,
+            wall*250-(side<0?105:0),wall*250+(side>0?105:0),hi-240,hi,null,(side>0?'+':'-')+v);
+          if (fits(q,'slope')) boxes.push(q);
+          break;
+        }
+      }
+    }
     // The stack may also contain shifted copies of another storey. Only
     // spans in the mounting range affect this wall, never the presence of
     // a remote basement in one of the two overlapping band builds.
@@ -171,32 +222,95 @@
       }
     }
     const open = k => face[t.columns[k]];
+    const crossAisles = info.typology === 'comb' || info.typology === 'lanes';
     for (const v of ['x','z']) {
       const u = across(v), dv = v === 'x' ? 1 : stride, du = v === 'x' ? stride : 1;
-      for (let a=t[u+'0']+draw(3,14); a<t[u+'1']-3; a+=12) {
-        for (let b=t[v+'0']+1; b<t[v+'1']-1; b++) {
-          const x = v === 'x' ? b : a, z = v === 'x' ? a : b, k = (z-t.z0)*stride+x-t.x0;
-          if (!open(k) || open(k-dv) && open(k+dv)) continue;
+      const start = t[v+'0'], end = t[v+'1'];
+      for (let line=t[u+'0']+draw(3,14); line<t[u+'1']-3; line+=12) {
+        // One side of a metre-wide run can take a sconce where an
+        // uncut grid panel won't fit. Check every third bay (9 m).
+        const survey = Math.floor(line / 12) % 3 === 0;
+        const row = (line-t[u+'0'])*du;
+        for (let b=start+1, cell=row+dv; b<end-1; b++, cell+=dv) {
+          if (!open(cell) || open(cell-dv) && open(cell+dv)) continue;
           // Shaft bands expose different numbers of wall edges. Never
           // advance the district's stream in response to a band-local cut.
-          const roll = Base.hash(seed, 'parts.fitting', x, z, dv) % 144;
-          if (roll >= 9 || !owns(x,z)) continue;
-          if (info.structures.some(s => s.kind === 'shaft' && x >= s.rect.x0 && x < s.rect.x1 && z >= s.rect.z0 && z < s.rect.z1)) continue;
-          const side = open(k-dv) ? -1 : 1, back = k-side*dv;
+          const roll = Base.hash(seed, 'parts.fitting', v === 'x' ? b : line, v === 'x' ? line : b, dv) % 144;
+          const junction = !survey && roll >= 9;
+          if (junction && !crossAisles) continue;
+          const side = open(cell-dv) ? -1 : 1;
+          let a = line, k = cell;
+          // In combs and parallel lanes a low cross-aisle or a large
+          // ceiling grid can lose every socket at a T. Use spare survey
+          // lines to centre a sconce on the wall facing a 1–3 m mouth.
+          if (junction) {
+            const i = open(cell)-1, zone = t.zone[i]*13, floor = t.planes[t.floor[i]*6+2];
+            if (Math.abs(floor-t.zones[zone]) > 250 || b+side*8 < start || b+side*8 >= end) continue;
+            if (t.planes[t.ceiling[i]*6+2]-floor > 2250 && t.zones[zone+(v==='x'?1:2)] < 1500) continue;
+            // Across a 1–1.5 m aisle, the jambs are solid at 1.5 m,
+            // but both sides must still be open just short of 1 m.
+            const opposite = cell+side*6*dv;
+            if (!open(opposite)) continue;
+            let lo = line, hi = line+1;
+            while (lo > t[u+'0'] && hi-lo <= 12 && open(opposite+(lo-line-1)*du)) lo--;
+            while (hi < t[u+'1'] && hi-lo <= 12 && open(opposite+(hi-line)*du)) hi++;
+            if (lo === t[u+'0'] || hi === t[u+'1'] || hi-lo < 4 || hi-lo > 12) continue;
+            const aisle = cell+side*3*dv;
+            if (!open(aisle+(lo-line-1)*du) || !open(aisle+(hi-line)*du)) continue;
+            a = Math.floor((lo+hi)/2);
+            k += (a-line)*du;
+            if (!open(k) || open(k-side*dv) || t.zone[open(k)-1] !== t.zone[i]) continue;
+          }
+          const x = v === 'x' ? b : a, z = v === 'x' ? a : b, back = k-side*dv;
+          const inside = r => x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1;
+          if (junction && (!info.lighting.wings.some(w => w.kind === 'working' && inside(w.rect)) ||
+              info.lighting.runs.some(w => inside(w.rect)) || info.structures.some(s => inside(s.rect)) ||
+              info.lesser && inside(info.lesser.rect))) continue;
+          const dark = survey && blackouts.find(inside);
+          let width = 0;
+          if (survey || junction) {
+            while (width < 9 && b+side*width >= start && b+side*width < end && open(k+side*width*dv)) width++;
+            if (junction && width < 9) continue;
+          }
+          // A separate emergency fitting grazes the open perimeter of
+          // failed wings, never the interior or the dedicated dark hall.
+          const edge = dark && width === 9 && Math.min(x-dark.x0,dark.x1-x,z-dark.z0,dark.z1-z) < 8 &&
+            !info.structures.some(s => inside(s.rect)) && !(info.lesser && inside(info.lesser.rect));
+          const i = open(k)-1, zone = t.zone[i]*13, y = t.zones[zone];
+          const narrow = width === 4 && side > 0 && t.zones[zone+(v==='x'?1:2)] >= 1000 && !split.some(inside);
+          const lamp = roll === 0 || edge || narrow || junction;
+          if (!lamp && roll >= 9 || lamp && !edge && composed.some(inside)) continue;
+          if (!owns(x,z) || t.zones[zone+5] < 0 || Math.abs(y) > 250) continue;
+          // The backing cell matters too: a shaft entrance carved only at
+          // ground level is not a wall for an outlet in a replayed band.
+          if (info.structures.some(s => s.kind === 'shaft' && x >= s.rect.x0-1 && x <= s.rect.x1 &&
+              z >= s.rect.z0-1 && z <= s.rect.z1)) continue;
           if (open(back-du) || open(back+du) || open(back-2*du)) continue;
-          const i = open(k)-1;
           if (![k-du,k+du,k-2*du].every(p => open(p) && t.zone[open(p)-1] === t.zone[i])) continue;
-          const zone = t.zone[i]*13, y = t.zones[zone];
-          if (t.zones[zone+5] < 0 || Math.abs(y) > 250) continue;
           const behind = b-side;
           if (![a-2,a-1,a,a+1].every(q => v === 'x' ? owns(behind,q) : owns(q,behind))) continue;
-          const lamp = roll === 0;
-          if (lamp && info.lighting.wings.some(w => w.kind === 'blackout' && x >= w.rect.x0 && x < w.rect.x1 && z >= w.rect.z0 && z < w.rect.z1)) continue;
           const [kind,half,depth,lo,hi] = lamp ? ['wallLamp',155,105,1810,2050] :
             roll >= 3 ? ['outlet',46,12,280,400] : ['vent',325,26,1950,2240];
+          // Clearance is measured from the carpet, not the trim datum.
+          // Include the approach on both sides of a step: the body can
+          // still be on the higher tread when its shoulder meets the lamp.
+          let mount = y;
+          if (edge || narrow || junction) {
+            for (let along = -2; along <= 1; along++) for (let inward = 0; inward <= 1; inward++) {
+              const key = k + along*du + inward*side*dv, p = open(key);
+              if (!p) continue;
+              const floor = t.floor[p-1]*6;
+              const xq = t.x0 + key%stride + (t.planes[floor+3] > 0);
+              const zq = t.z0 + Math.floor(key/stride) + (t.planes[floor+4] > 0);
+              mount = Math.max(mount, Math.ceil(S.floor(t,p-1,xq/4,zq/4)*1000));
+            }
+            // The backing survey covers only the ground-storey wall.
+            // Never lift a fitting into an unsurveyed upper opening.
+            if (mount+hi > 2500) continue;
+          }
           const wall = (b+(side<0))*250;
           const q = box(kind,v,a*250-half,a*250+half,wall-(side<0?depth:0),wall+(side>0?depth:0),
-            y+lo,y+hi,null,(side>0?'+':'-')+v);
+            mount+lo,mount+hi,null,(side>0?'+':'-')+v);
           if (fits(q)) boxes.push(q);
         }
       }

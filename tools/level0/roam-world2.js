@@ -11,7 +11,65 @@ const { parseArgs } = require('node:util');
 const { values } = parseArgs({ options: { out: { type: 'string' } } });
 const dir = path.resolve(values.out || path.join(homedir(), '.cache/level0/phase2/roam'));
 
-async function start() {
+// The Room 0 route is fixed up to the north edge of the classic ring.
+// Use world-walk's collar centre lines and way.path from there, then a
+// standing, reversible stretch of the same walk that world-eye follows.
+function excursion(seed) {
+  const Gen = require('../../level0/world/20-generate.js');
+  const { walk } = require('./world-walker.js');
+  const world = Gen.create(seed), { home } = Gen.describe(world);
+  const body = require('../../level0/feel/body-world-spans.js').spans(world);
+  const { BODY_R, STAND_H, STEP_UP } = require('../../level0/feel/body.js');
+  const [north,south,west,east] = home.corridor;
+  const x = r => (r.x0+r.x1)/8, z = r => (r.z0+r.z1)/8;
+  const entry = [-4.5,z(north)];
+  const routes = home.waysOut.map((way,index) => {
+    const mouth = way.path[0], rim = way.side === '-x' ? west : way.side === '+x' ? east :
+      Math.abs(mouth.x/4-x(west)) < Math.abs(mouth.x/4-x(east)) ? west : east;
+    const ring = [entry];
+    if (way.side !== '-z') ring.push([x(rim),z(north)]);
+    if (way.side === '+z') ring.push([x(rim),z(south)]);
+    ring.push([mouth.x/4,mouth.z/4]);
+    const length = ring.reduce((n,[a,b],i) => i ? n+Math.hypot(a-ring[i-1][0],b-ring[i-1][1]) : 0,0);
+    return { way,index,ring,length };
+  });
+  // Omit redundant steering targets only along a clear, level corridor.
+  // Include the approach tolerance in the swept radius in both directions.
+  function clear(a,b) {
+    const n = Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)*8);
+    for (let i=0; i<=n; i++) {
+      const x = a.x+(b.x-a.x)*i/n, z = a.z+(b.z-a.z)*i/n;
+      const s = body.supportAt(x,z,a.feet);
+      const [px,pz,overlap] = body.pushOut(x,z,BODY_R+.14,a.feet,STAND_H,STEP_UP);
+      if (s.solid || s.floorY !== a.feet || overlap || px !== x || pz !== z) return false;
+    }
+    return true;
+  }
+  for (const {way,index,ring} of routes.sort((a,b) => a.length-b.length)) {
+    const end = way.path.at(-1), sign = way.side[0] === '+' ? 1 : -1;
+    const start = { x:end.x/4, z:end.z/4, feet:way.y/1000, hx:0, hz:0 };
+    start['h'+way.side[1]] = sign;
+    const path = [];
+    for (const p of walk(world,{start,distance:100})) {
+      if (p.mode !== 'walk' || p.crouched) break;
+      path.push(p);
+      if (Math.hypot(p.x-way.x/4,p.z-way.z/4) < 35) continue;
+      const trail = [];
+      for (let i=0; i<path.length-1;) {
+        let j = Math.min(i+16,path.length-1);
+        while (j>i && !clear(path[i],path[j])) j--;
+        if (j === i) break;
+        trail.push([path[j].x,path[j].z]);
+        i = j;
+      }
+      if (trail.at(-1)?.[0] === p.x && trail.at(-1)[1] === p.z) return { index,ring,trail };
+      break;
+    }
+  }
+  throw Error('No reversible standing walk 35 m beyond the collar');
+}
+
+async function start({ index,ring,trail }) {
   const raf = () => new Promise(requestAnimationFrame);
   async function settle() {
     const start = performance.now();
@@ -24,19 +82,24 @@ async function start() {
   __l0.setSeed(42);
   await settle();
   const gl = document.querySelector('#scene-gl').getContext('webgl2');
-  const way = Level0Seam.waysOut(42)[0], cut = way.switch;
+  const way = Level0Seam.waysOut(42)[index], cut = way.switch;
   const metres = p => [p.x / 4, p.z / 4];
-  const [mouth, bend, turn, exit] = way.path.map(metres);
+  const [, bend, turn, exit] = way.path.map(metres);
   const near = metres(cut), far = metres(cut);
   const axis = cut.axis === 'x' ? 0 : 1;
   near[axis] -= .48 * cut.hand; far[axis] += .48 * cut.hand;
-  // Seed 42: Room 0's west door, through the guard, then along the lit
-  // ring. Two more bends beyond the far mouth lead to the open floor.
+  // Seed 42: Room 0's west door, through the guard to the lit ring.
   const home = [6, 5];
   const approach = [home, [-.5, 4.5], [-.5, 1.5], [-1.5, 1.5], [-1.5, -7.5],
-    [-3.5, -7.5], [-3.5, -27.5], [-4.5, -27.5], [-4.5, -34.5], mouth, bend];
-  const wing = [turn, exit, [-19.5, -54], [-27, -54], [-27, -59], [-28, -59], [-28, -81]];
-  const route = [[...approach, near], [far], wing, [...wing.slice(0, -1).reverse(), ...approach.reverse()]];
+    [-3.5, -7.5], [-3.5, -27.5], [-4.5, -27.5], ...ring, bend];
+  const wing = [turn, exit, ...trail];
+  // Keep the same 16 s per-target limit on the long straight ring legs.
+  const route = [[...approach, near], [far], wing, [...wing.slice(0, -1).reverse(), ...approach.reverse()]]
+    .map(points => points.flatMap(([x,z],i) => {
+      const [a,b] = points[i-1] || [x,z];
+      const n = Math.max(1,Math.ceil(Math.hypot(x-a,z-b)/16));
+      return Array.from({length:n},(_,k) => [a+(x-a)*(k+1)/n,b+(z-b)*(k+1)/n]);
+    }));
   const old = BodyWorld.raycaster(Level0, Arch.level0), spans = BodyWorld.spans(WorldTiles.world());
   const times = [], flips = [], problems = [];
   let previous, lastFrame, walking, streamReady, streamed, frames = 0, dist = 0, tape;
@@ -61,7 +124,7 @@ async function start() {
     check(!overlap && Math.hypot(x - r.x, z - r.z) < 1e-5, 'Overlapping wall');
     if (previous) {
       const step = Math.hypot(previous.x - r.x, previous.z - r.z);
-      check(step <= .321, 'Discontinuous position');
+      check(step <= .321, `Discontinuous position: ${step} m from ${previous.x},${previous.z}`);
       dist += step;
       if (side !== previous.side) {
         const signed = p => (p[cut.axis] - cut[cut.axis] / 4) * cut.hand;
@@ -85,7 +148,8 @@ async function start() {
   window.walk = async i => {
     let hurry;
     walking = true;
-    for (const [x, z] of route[i]) {
+    // One bounded browser call per group; a circuit can now be >400 m.
+    for (const [x, z] of route[i].splice(0, 5)) {
       const start = performance.now();
       for (;;) {
         const r = __l0.roam(), dx = x - r.x, dz = z - r.z, distance = Math.hypot(dx, dz);
@@ -100,6 +164,7 @@ async function start() {
     key('KeyW', false);
     walking = false;
     await settle();
+    if (route[i].length) return null;
     if (i === 2) {
       if (Math.hypot(previous.x - way.x / 4, previous.z - way.z / 4) < 30) throw Error('Short walk beyond collar');
       key('KeyV', true); key('KeyV', false);
@@ -128,14 +193,18 @@ async function main() {
   const page = await launch({ timeout: 100000 });
   try {
     await page.open('/index.html?world=2&bench');
-    await page.evaluate(`(${start})()`);
+    const route = excursion(42);
+    console.log('ring and trail:', JSON.stringify(route));
+    await page.evaluate(`(${start})(${JSON.stringify(route)})`);
     for (const [i, name] of ['before', 'after', '30m', 'home'].entries()) {
-      const pos = await page.evaluate(`walk(${i})`);
+      let pos;
+      do { pos = await page.evaluate(`walk(${i})`); } while (!pos);
       await page.screenshot(path.join(dir, name + '.png'), '#scene-gl');
       console.log(`${name}: ${pos.map(v => v.toFixed(2)).join(', ')} m`);
     }
     const { frames, dist, flips, p95 } = await page.evaluate('results()');
     assert.deepEqual(flips, ['new', 'old']);
+    assert(dist >= 180, `Round trip too short: ${dist} m`);
     assert.deepEqual(page.errors, []);
     console.log(`ok roam-world2: ${dist.toFixed(1)} m, ${frames} frames, two switches, PNGs in ${dir}`);
     console.log(`Moving frame p95: ${p95.toFixed(2)} ms (SwiftShader, not a phone)`);

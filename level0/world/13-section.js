@@ -25,7 +25,11 @@
     const begin = bounds[axis + '0'];
     const drop = draw(8, 15) * (draw(0, 3) ? -10 : 10);
     const roofs = { low: draw(19, 22), ordinary: 26, high: draw(33, 46), hall: draw(62, 83) };
-    const roof = roofs[section.band] * 100;
+    // The spine and its side rooms already keep a normal ceiling. In a
+    // low-ceiling look carry the contrast across the larger wing too,
+    // rather than losing it when the rooms consume the smaller one.
+    const lowSpine = p.info.typology === 'spine' && section.band === 'ordinary' && p.look.dials.ceilingBand === 'low';
+    const roof = roofs[lowSpine ? 'low' : section.band] * 100;
     // When like wings meet across a region seam, one floor rises towards
     // its roof and the other sinks away. Reverse the relation for the high
     // wings so even adjacent low and high wings vary in both surfaces.
@@ -64,11 +68,21 @@
       const cut = Math.min(run - 64, even(run * draw(62, 77) / 100));
       const gap = draw(36, (length - run) / 2) * 2;
       const start = begin + draw(0, (length - run - gap) / 2) * 2;
-      wing(start, start + cut, primary, roof, section.band === 'ordinary' ? FLOOR.FELT : FLOOR.CARPET);
+      // A broad raised wing can run the full length of a district. Let
+      // one bank of offices retain its old low roof and felt underfoot
+      // rather than repeating a single high section through every room.
+      if (!p.home && section.band === 'high' && cut >= 160 && p.info.typology === 'openField') {
+        const bank = p.stream('section.bank');
+        const edge = start + even(cut * bank(40, 60) / 100);
+        wing(start, edge, primary, roof, FLOOR.CARPET);
+        wing(edge, start + cut, 0, bank(20, 23) * 100, FLOOR.FELT);
+      } else wing(start, start + cut, primary, roof, section.band === 'ordinary' ? FLOOR.FELT : FLOOR.CARPET);
       // The finer perimeter grid carries the low wing back to the edge
       // across a run of ordinary office instead of a recessed tall room.
       const paired = perimeter && !p.region.wideTiles && section.band === 'low';
-      const second = roof <= 2300 && !paired ? draw(56, 77) * 100 : draw(19, 22) * 100;
+      const secondary = roof <= 2300 && !paired ? draw(56, 77) : draw(19, 22);
+      const bias = p.look.dials.ceilingBand;
+      const second = (p.look.id && bias !== section.band ? roofs[bias] : secondary) * 100;
       // A tall return room starts inside the low floor. Keep a low apron
       // at its ends so a gate doesn't give the whole section away.
       const inset = second > 5000 ? even((run - cut) * 2 / 3) : 0;
@@ -106,7 +120,10 @@
       for (const r of p.pads) {
         const box = rect(Math.max(start, r.x0), Math.max(top, r.z0),
           Math.min(start + w, r.x1), Math.min(top + d, r.z1));
-        if (width(box) < 2 || depth(box) < 2) continue;
+        // Never leave a narrow transom where a ceiling change would
+        // meet a gate. Carved rooms and openings replace this plate.
+        if (Math.min(width(box), depth(box)) < 10 || p.info.gates.some(g =>
+          D.overlap(box, frame(g.x, g.z, opposite(g.side)).box(-g.width / 2, 0, g.width / 2, p.setback + 8)))) continue;
         p.ops.push(b => b.solid(box, p.info.datum + h, Infinity));
         p.info.section.spaces.push({ rect: box, floor: 'existing', ceiling: 'dropped', height: h });
         p.info.section.oddities.push({ kind: 'ceilingDrop', rect: box, height: h });
@@ -129,10 +146,30 @@
       if (p.fits(test, 0)) return { r, axis: g.side[1], gate: g };
     }
     const across = draw(0, 1);
-    for (const [run, span] of [[104, 36], [88, 24], [80, 16], [78, 12]]) {
+    for (const [run, span] of [[232, 54], [170, 46], [104, 36], [88, 24], [80, 16], [78, 12]]) {
       for (const x of [across, !across]) {
         const r = p.place(draw, x ? run : span, x ? span : run, 5, span === 12 ? 400 : 90);
         if (r) return { r, axis: x ? 'x' : 'z' };
+      }
+    }
+  }
+
+  // After the galleries and their stairs are in, a full landing will
+  // rarely fit at a random point. Find a flight-width strip first, then
+  // carry each side as far as its own wall, street or stair permits.
+  function widen(p, r, axis, length, span) {
+    const cross = axis === 'x' ? 'z' : 'x';
+    for (const [u, limit] of [[axis, length], [cross, span]]) {
+      let grew = true;
+      while (grew && r[u + '1'] - r[u + '0'] < limit) {
+        grew = false;
+        for (const k of [0, 1]) {
+          const edge = u + k, next = { ...r, [edge]: r[edge] + (k ? 2 : -2) };
+          if (!p.fits(next, 4)) continue;
+          r[edge] = next[edge];
+          grew = true;
+          if (r[u + '1'] - r[u + '0'] >= limit) break;
+        }
       }
     }
   }
@@ -314,8 +351,24 @@
     if (typology === 'splitLevel') {
       const strip = split(p, draw);
       if (!strip) return false;
+      if (!strip.gate) widen(p, strip.r, strip.axis, 232, 54);
       shape(p, strip.r, strip.axis, 'raised', 'flat', draw, strip.gate);
       p.taken.push(grow(strip.r, 3)); remaining -= area(strip.r);
+      // Carry the direction of the step into the other bays. The
+      // stream of landings can be interrupted by a gallery or core.
+      const long = strip.axis === 'x', bands = p.stream('section.split');
+      const b = p.info.bounds;
+      let left = bands(1, 3);
+      for (let z = b.z0 + 2 * bands(0, 3); left && z < b.z1; z += 8) {
+        for (let x = b.x0 + 2 * bands(0, 3); left && x < b.x1; x += 8) {
+          const r = rect(x, z, x + (long ? 78 : 12), z + (long ? 12 : 78));
+          if (!p.fits(r, 4)) continue;
+          widen(p, r, strip.axis, bands(46, 92) * 2, bands(10, 19) * 2);
+          shape(p, r, strip.axis, 'raised', 'flat', bands);
+          p.taken.push(grow(r, 4)); remaining -= area(r);
+          left--;
+        }
+      }
     }
     const details = p.stream('section.oddities');
     const choices = ['carpetPit', 'hangingWall', 'stairsIntoCeiling', 'ledge', 'curb', 'telescoping', 'missingTiles'];
@@ -351,6 +404,7 @@
     // Keep the raised strip and a walk down the centre of each flight.
     p.taken.length = count;
     p.taken.push(...runs);
+    p.indexReservations();
     return true;
   }
   return { plate, soffits, apply };

@@ -148,29 +148,41 @@
         head[p] = samples.push(sample) - 1;
       }
     }
-    // Neighbours must share actual air, including the intervening quarter
-    // column. Allow a step, not a slab, to carry diffuse light.
-    function neighbour(a, p, d) {
+    // The direct beam already traverses every intervening slab in visible().
+    // Bounce normally follows the carpet. At a rim the tall air column can
+    // also exchange light with several galleries, but only through their
+    // exposed faces. Never link two floors merely because they stack.
+    const rims = [];
+    function neighbour(i, p, d) {
+      const a = samples[i];
+      let peer = 0;
       for (let n = head[p]; n; n = samples[n].next) {
         const b = samples[n];
-        if (b.dark || Math.abs(a.floor - b.floor) > .64) continue;
-        const y = Math.max(a.floor, b.floor) + .12;
-        if (y >= Math.min(a.roof, b.roof)) continue;
-        const s = cells[a.k + d];
-        if (s && !s.dark && !s.slope && s.f < y && s.c > y ||
-            through(s, (a.x + b.x) / 2, (a.z + b.z) / 2, y, 0, 0, 0, 0, 1)) return n;
+        if (b.dark) continue;
+        const y = Math.max(a.floor, b.floor) + .12, opening = Math.min(a.roof, b.roof) - y;
+        if (opening <= 0) continue;
+        const rise = Math.abs(a.floor - b.floor);
+        if (rise > .64) {
+          if (rise < 12 && visible(g, a.k, a.x, a.z, y, b.x - a.x, b.z - a.z, 0)) {
+            rims.push({ a: i * 3, b: n * 3, gain: .14 * Math.min(1, opening) / (1 + .6 * rise) });
+          }
+        } else {
+          const s = cells[a.k + d];
+          if (s && !s.dark && !s.slope && s.f < y && s.c > y ||
+              through(s, (a.x + b.x) / 2, (a.z + b.z) / 2, y, 0, 0, 0, 0, 1)) peer = n;
+        }
       }
-      return 0;
+      return peer;
     }
     for (let i = 1; i < samples.length; i++) {
       const a = samples[i];
       if (a.dark) continue;
       if (a.p % width < width - 1) {
-        const east = neighbour(a, a.p + 1, 1);
+        const east = neighbour(i, a.p + 1, 1);
         if (east) { a.east = east; samples[east].west = i; }
       }
       if (a.p < head.length - width) {
-        const south = neighbour(a, a.p + width, step);
+        const south = neighbour(i, a.p + width, step);
         if (south) { a.south = south; samples[south].north = i; }
       }
     }
@@ -178,9 +190,9 @@
       const a = samples[i];
       a.divisor = 1 / (2 + !!a.west + !!a.east + !!a.north + !!a.south);
     }
-    return { samples, head };
+    return { samples, head, rims };
   }
-  function irradiance(g, width, depth, samples, head) {
+  function irradiance(g, width, depth, samples, head, rims) {
     // Scratch only. Diffuse a white base, the fraction from tinted circuits,
     // and the unsteady contribution. Only quantised RGBA leaves the bake.
     const direct = new Float32Array(samples.length * 3);
@@ -218,6 +230,16 @@
         for (let c = 0; c < 3; c++) {
           const k = 3 * i + c;
           b[k] = (2 * a[k] + a[w + c] + a[e + c] + a[n + c] + a[h + c]) * s.divisor;
+        }
+      }
+      // Jacobi (read only the previous pass): a rim consumes one of
+      // the same ten half-metre hops as a flat neighbour. The patch and
+      // shared-border aprons still cover every possible light path.
+      for (const link of rims) {
+        for (let c = 0; c < 3; c++) {
+          const i = link.a + c, j = link.b + c;
+          b[i] += link.gain * (a[j] - b[i]);
+          b[j] += link.gain * (a[i] - b[j]);
         }
       }
       const tmp = a === direct ? spare : a;
@@ -273,8 +295,8 @@
     const width = rect.w + pad * 2, depth = rect.h + pad * 2;
     const x0 = t.x0 - 1 + (rect.x - pad) * 2 - 32, z0 = t.z0 - 1 + (rect.z - pad) * 2 - 32;
     const g = field(world, band, x0, z0, width * 2 + 64, depth * 2 + 64, killed);
-    const { samples, head } = probes(g, band, width, depth);
-    const energy = irradiance(g, width, depth, samples, head);
+    const { samples, head, rims } = probes(g, band, width, depth);
+    const energy = irradiance(g, width, depth, samples, head, rims);
     return { levels: pack(keys, band, rect, samples, head, energy, width), lamps, ids };
   }
   return { bake };

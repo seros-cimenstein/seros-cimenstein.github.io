@@ -10,6 +10,8 @@
     layout(location=3) in uint zone;
     layout(location=4) in vec2 edges;
     layout(location=5) in uint lamp;
+    layout(location=6) in uint fin;
+    uniform vec2 phase;
     uniform highp sampler2D zones, fixtures;
     uniform mat3 camera;
     uniform vec3 tile, eye;
@@ -20,11 +22,10 @@
     out vec3 local;
     out vec2 lip;
     flat out vec3 n;
-    flat out int mat;
+    flat out int mat, code;
     flat out vec4 room;
     flat out vec4 panel;
     flat out vec3 circuit;
-    flat out float fill;
     void main() {
       // Add the exact whole-tile displacement BEFORE subtracting the
       // fractional eye so both copies of a seam produce the same clip point.
@@ -37,13 +38,13 @@
       gl_Position = vec4(p.xy * lens.xy, p.z * lens.z + lens.w, p.z);
       gl_Position.y -= shift * p.z;
       mat = int(material);
+      code = int(fin);
       n = normal.xyz;
       vec4 z = texelFetch(zones, ivec2(0, zone), 0);
       local = pos;
       lip = edges * .001;
       vec4 detail = texelFetch(zones, ivec2(1, zone), 0);
       room = vec4(z.x, z.w, round(normal.w*127.), detail.z);
-      fill = detail.w;
       panel = vec4(0.);
       circuit = vec3(0.);
       if (lamp > 0u && lamp <= uint(textureSize(fixtures,0).y)) {
@@ -54,8 +55,11 @@
       }
       // Wallpaper and carpet repeat every half metre; all tile and band
       // origins are exact multiples. Acoustic tile phase comes from the zone.
-      if (mat == 2 || mat == 8) uv = room.y < .5 ? pos.xz * 2. : pos.xz / z.yz + detail.xy;
+      if (mat == 2 || mat == 8 || (code != 0 && (mat == 10 || mat == 11)))
+        uv = room.y < .5 ? pos.xz * 2. : pos.xz / z.yz + detail.xy;
       else if (abs(n.y) > .5) uv = pos.xz * 2.;
+      else if (n.x != 0. && n.z != 0.)
+        uv = vec2(dot(pos.xz + phase, vec2(n.z,-n.x)), -pos.y) * 2.;
       else uv = vec2(abs(n.x) > .5 ? pos.z : pos.x, -pos.y) * 2.;
     }`;
 
@@ -64,8 +68,8 @@
     precision highp int;
     uniform highp sampler2DArray finish, fields;
     uniform highp sampler2D tone, reflection;
-    uniform vec4 skirt;
-    uniform vec3 fog, tint;
+    const int count = ${root.Arch.BIOMES.length};
+    uniform vec4 layers[count], skirts[count], surfaces[count], lamps[count], mists[count];
     uniform vec2 screen;
     uniform mat3 camera;
     uniform vec4 lens;
@@ -75,10 +79,9 @@
     in vec3 ray, local;
     in vec2 uv, lip;
     flat in vec3 n;
-    flat in int mat;
+    flat in int mat, code;
     flat in vec4 room, panel;
     flat in vec3 circuit;
-    flat in float fill;
     out vec4 pixel;
     ${S.figureShadow}
 
@@ -104,6 +107,20 @@
       float grooves = saturate((.006-edge)/aa+.5) + saturate((edge-.041)/aa+.5);
       rim -= min(1.,.01/aa)*grooves*(.09 + .32*ambient);
       return vec3(1.,1.048,1.082)*mix(rim, lens, saturate((edge-.05)/aa+.5));
+    }
+
+    // A downlight or a strip occupies only part of its grid cell. Keep
+    // the painted ceiling and the dark services visible around the bezel.
+    vec3 fixture(float kind, vec3 ceiling, vec3 roof, float foot, float facing) {
+      if (kind == 0.) return troffer(roof,foot,facing);
+      vec2 p = abs(local.xz-panel.xy);
+      float aa = clamp(foot/facing,.001,.045);
+      float edge = kind == 1. ? .11-length(p) : min(.06-p.x, .5*panel.w-.03-p.y);
+      float lens = saturate(.5+(edge-.028)/aa);
+      float emit = circuit.y == 2. ? .31 : .95*min(1.25,circuit.x);
+      vec3 white = circuit.y == 3. ? vec3(.89,1.,1.13) : vec3(1.);
+      vec3 glass = .07+.32*roof + lens*(.07+.35*roof+emit*(1.-pulse*circuit.z)*white);
+      return mix(ceiling,glass*vec3(1.,1.048,1.082),saturate(.5+edge/aa));
     }
 
     // Two-sided opal letter box. Face X is reversed on the opposite side
@@ -150,11 +167,7 @@
       if (mat == 14) {
         float rim = min(.5-d.x,.5-d.y);
         if (rim < .032) return light*steel*(rim < .009 ? .53 : 1.25);
-        // Screen-door transparency writes ordinary depth only on covered
-        // samples. Kept out of the diagnostic linear-depth pass.
-        float threshold = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
         float grazing = 1.-abs(dot(dir,n));
-        if (threshold > .08+.27*grazing) discard;
         float streak = 1.-smoothstep(.03,.19,abs(p.x+.24*p.y-.69));
         return vec3(.044,.054,.055)+light*vec3(.45,.51,.52)+(.028+.09*grazing)*streak;
       }
@@ -197,7 +210,7 @@
       vec3 dir = normalize(vec3((2.*gl_FragCoord.xy/screen - 1. + vec2(0.,shift))/lens.xy, 1.) * camera);
       // A shallow grade can round to 127 in Y while X or Z still carries
       // slope. Its quantised normal is not a precise depth plane.
-      bool sloped = n.y != 0. && (n.x != 0. || n.z != 0.);
+      bool sloped = (n.y != 0. && (n.x != 0. || n.z != 0.)) || (n.x != 0. && n.z != 0.);
       vec3 plane = sloped ? normalize(cross(dFdx(ray), dFdy(ray))) : n;
       float d = abs(dot(plane,ray) / dot(plane,dir));
       if (depth) {
@@ -211,8 +224,36 @@
       // 18 wall lamp, 19 handrail, 20 guard, 21 felt, 22 open plenum.
       bool carpet = mat == 1 || mat == 4 || mat == 5 || mat == 21;
       bool ceiling = mat == 2 || mat == 8 || mat == 22;
+      bool roofFace = ceiling || mat == 10 || mat == 11;
       float above = local.y - room.x;
-      vec3 colour = texture(finish, vec3(uv, ceiling ? 2. : carpet ? 1. : 0.)).rgb;
+      vec3 tint = lamps[0].rgb, fog = mists[0].rgb, colour;
+      vec4 surface = surfaces[0], skirt = skirts[0];
+      float amount = 1., fill = 0.;
+      float classic = ceiling ? 2. : carpet ? 1. : 0.;
+      // The original 64-texel classic repeats twice across the atlas.
+      if (code == 0) {
+        colour = texture(finish,vec3(.5*uv,classic)).rgb;
+      } else {
+        int id = code & 15;
+        // On entering a wing the new floor reaches past the paper, then
+        // the last of the old ceiling disappears. No tint discontinuity.
+        float edge = 15. - float(code >> 4);
+        amount = carpet ? smoothstep(0.,10.,edge) : roofFace ? smoothstep(5.,15.,edge) : smoothstep(1.,14.,edge);
+        surface = surfaces[id];
+        vec4 layer = layers[id];
+        float slice = roofFace ? layer.z : carpet ? layer.y : above < surface.x && above >= 0. ? layer.w : layer.x;
+        vec2 st = roofFace && surface.w == 3. ? local.xz : uv;
+        // Woven runners include the cross-thread pattern in a 2 m repeat.
+        colour = texture(finish, vec3(st * (carpet ? .25 : .5), slice)).rgb;
+        if (amount < 1.) {
+          vec3 old = texture(finish,vec3(.5*uv,roofFace ? 2. : classic)).rgb;
+          colour = mix(old,colour,amount);
+        }
+        tint = mix(tint,lamps[id].rgb,amount);
+        fog = mix(fog,mists[id].rgb,amount);
+        skirt = mix(skirt,skirts[id],amount);
+        fill = lamps[id].w * amount;
+      }
       if (mat == 0 || mat == 6) {
         float aa = max(.0001, fwidth(above));
         float base = abs(above - .5 * skirt.w) - .5 * skirt.w;
@@ -240,19 +281,20 @@
       // through a half-metre partition to light its unlit back.
       vec2 p = local.xz + (abs(n.y) < .5 ? .3*n.xz : vec2(0.));
       vec2 tc = (2.*p+1.)/66.;
-      float layer = room.z*2.;
-      vec4 energy = texture(fields,vec3(tc,layer));
-      vec4 heights = texture(fields,vec3(tc,layer+1.));
+      float level = room.z*2.;
+      vec4 energy = texture(fields,vec3(tc,level));
+      vec4 heights = texture(fields,vec3(tc,level+1.));
       vec3 light = energy.rgb * (2.*room.y*(1.-pulse*energy.a));
-      light += fill/(1.+4.*light);
+      // Pale finishes return light; without incident light they stay dark.
+      light += fill*min(1.,10.*light.g)/(1.+4.*light);
       float halo = heights.r * (1.-pulse*heights.g);
       vec2 bounds = heights.ba*51.-10.;
       float height = max(1.,bounds.y-bounds.x);
       float tall = smoothstep(2.6,9.,height);
       float foot = max(.0001,2.*d/(screen.x*lens.x));
-      float stain = texture(finish, vec3(local.xz/8.,3.)).r;
+      float stain = texture(finish, vec3(local.xz/16.,3.)).r;
       float side = 1. - .07*abs(n.x);
-      if (ceiling || mat == 10 || mat == 11) {
+      if (roofFace) {
         // Floor illuminance is a poor estimate of light next to a
         // high diffuser. Blend in the near-panel field, not a height
         // multiplier on the ambient (which would light blackout wings).
@@ -261,8 +303,10 @@
         if (mat == 22) {
           vec2 rib = abs(fract(local.xz*2.)-.5);
           colour = vec3(.35,.31,.24)*roof*(max(rib.x,rib.y) > .47 ? 1.4 : .84);
-        } else if (ceiling) colour *= vec3(1.,1.055,1.12)*roof;
-        else colour = troffer(roof, foot, max(.15,dir.y));
+        } else {
+          colour *= vec3(1.,1.055,1.12)*roof;
+          if (!ceiling) colour = fixture(surface.z,colour,roof,foot,max(.15,dir.y));
+        }
       } else if (carpet) {
         if (mat == 21) colour *= vec3(.72,.65,.53);
         if (mat == 5) {
@@ -305,20 +349,22 @@
         colour = (mat == 7 ? colour : vec3(.51,.45,.31))*light*side;
       }
       colour *= tint;
-      float amount = gloss != 0. ? gloss : room.w;
-      if (!mirrored && mat == 1 && amount != 0. && abs(ray.y-mirrorY) < .002 && d < 14.) {
+      float shine = gloss != 0. ? gloss : room.w < 0. ? -1. : surface.y*amount;
+      if (!mirrored && mat == 1 && shine != 0. && abs(ray.y-mirrorY) < .002 && d < 14.) {
         float g = 1. - abs(dir.y);
-        float weight = amount < 0. ? .03+.94*g*g : amount*(.25+.75*g*g*g);
+        float weight = shine < 0. ? .03+.94*g*g : shine*(.25+.75*g*g*g);
         vec3 reflected = texture(reflection, gl_FragCoord.xy/screen).rgb*4.;
         colour = mix(colour,reflected,weight*saturate((14.-d)/4.));
       }
       float distance = mirrored ? max(0.,d-mirrorY/max(.001,dir.y)) : d;
       colour = mix(fog,colour,developed*exp(-hazeDensity*floor(distance*32.)/32.));
-      if (mirrored) { pixel = vec4(.25*colour,1.); return; }
+      vec2 bezel = abs(lip-.5);
+      float alpha = mat == 14 && max(bezel.x,bezel.y) <= .468 ? .08+.27*(1.-abs(dot(dir,n))) : 1.;
+      if (mirrored) { pixel = vec4(.25*colour,alpha); return; }
       int x = int(gl_FragCoord.x), y = int(screen.y-gl_FragCoord.y);
       float grain = float(((x*73+y*151)^(x*y))&7)*.004-.014;
       colour = colour*vig + grain;
-      pixel = vec4(grade(colour.r),grade(colour.g),grade(colour.b),1.);
+      pixel = vec4(grade(colour.r),grade(colour.g),grade(colour.b),alpha);
     }`;
 
   function materials(S) {
@@ -332,26 +378,49 @@
     const t = gl.createTexture(), target = gl.TEXTURE_2D_ARRAY;
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(target, t);
-    gl.texStorage3D(target, 7, gl.RGBA8, 64, 64, 4);
-    const rgba = new Uint8ClampedArray(64 * 64 * 4);
-    [src.WALL, src.CARPET, src.CEILING].forEach(({ size, tex }, layer) => {
-      for (let y = 0, i = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-        const at = (Math.floor(y * size / 64) * size + Math.floor(x * size / 64)) * 3;
-        for (let c = 0; c < 3; c++) rgba[i++] = tex[at + c] * 255;
+    // Deduplicate by the texture generator's identity (the standard
+    // ceiling, for example, serves several wings). Keep the first four
+    // slices wallpaper, carpet, acoustic tile, stain as in the tour.
+    const ids = new Map(), layers = [], skirts = [], surfaces = [], lamps = [], mists = [];
+    function layer(tex) {
+      if (!ids.has(tex)) ids.set(tex,ids.size);
+      return ids.get(tex);
+    }
+    root.Arch.BIOMES.forEach((b,i) => {
+      const wall = layer(src.WALLS[i]), floor = layer(src.FLOORS[i]), ceiling = layer(src.CEILS[i]);
+      if (!i) layer(src.stain);
+      layers.push(wall,floor,ceiling,src.DADOS[i] ? layer(src.DADOS[i]) : wall);
+      skirts.push(...b.skirt.rgb,b.skirt.h);
+      surfaces.push(src.DADO_H[i],src.GLOSS[i],src.FIXTURE[i],src.CEIL_KIND[i]);
+      const row = src.TINT_LUT[2+i];
+      lamps.push(...row.slice(0,3),b.light.fill || 0);
+      mists.push(...row.slice(3),0);
+    });
+    const side = 128, rgba = new Uint8ClampedArray(side * side * 4);
+    gl.texStorage3D(target, 8, gl.RGBA8, side, side, ids.size);
+    for (const [source,id] of ids) {
+      const { size, tex, thread } = source;
+      const repeat = thread ? side : 64;
+      for (let y = 0, i = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        if (source === src.stain) {
+          rgba[i] = 255 * src.stain[(y % 64) * 64 + x % 64];
+          i += 4;
+          continue;
+        }
+        const at = (Math.floor(y % repeat * size / repeat) * size + Math.floor(x % repeat * size / repeat)) * 3;
+        const pile = thread ? 1 + thread[y * side + x] : 1;
+        for (let c = 0; c < 3; c++) rgba[i++] = tex[at + c] * pile * 255;
         rgba[i++] = 255;
       }
-      gl.texSubImage3D(target, 0, 0, 0, layer, 64, 64, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-    });
-    for (let i = 0; i < src.stain.length; i++) rgba[4*i] = 255 * src.stain[i];
-    gl.texSubImage3D(target, 0, 0, 0, 3, 64, 64, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      gl.texSubImage3D(target, 0, 0, 0, id, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    }
     gl.generateMipmap(target);
     gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const ext = gl.getExtension('EXT_texture_filter_anisotropic');
     if (ext) gl.texParameterf(target, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-    S.bytes += 4 * 4 * (64 * 64 * 4 - 1) / 3;
+    S.bytes += ids.size * 4 * (side * side * 4 - 1) / 3;
     S.cleanup.push(() => gl.deleteTexture(t));
-    const row = src.TINT_LUT[2];
-    return { skirt: [...src.SKIRT_RGB.subarray(0, 3), src.SKIRT_H[0]], tint: row.slice(0,3), fog: row.slice(3) };
+    return { layers, skirts, surfaces, lamps, mists };
   }
 
   // The mesher splits each face at every neighbouring vertex. Use connected
@@ -454,10 +523,9 @@
     };
   }
 
-  // The ceiling finish selects the room's light recipe, not the floor
-  // override (stair, chute, water). Match the classic exposure with the
-  // extra energy retained by thin haze. The collar has its own ambient.
-  const look = z => root.Arch.BIOMES[z.ceiling] || root.Arch.BIOMES[0];
+  // The zone's wall byte sets the district default, independent of floor
+  // physics or plenum cuts. Per-column overrides fade at the wing edges.
+  const look = z => root.Arch.BIOMES[z.wall & 15];
   const exposure = z => z.circuit === -1 ? .02 : .86*(look(z).light.mood ?? root.Arch.ZONE.common.light.mood);
   const glossOf = z => z.floor === root.WorldKinds.FLOOR.WATER ? -1 : look(z).gloss;
 
@@ -485,7 +553,20 @@
       buffer(nosing(mesh,spans), 4, 2, gl.UNSIGNED_SHORT);
     }
     buffer(mesh.lamp, 5, 1, gl.UNSIGNED_SHORT);
-    buffer(idx);
+    buffer(mesh.fin, 6, 1, gl.UNSIGNED_BYTE);
+    // Group panes at the end of the same index buffer. The depth check
+    // still draws every triangle, while a colour pass blends glass last.
+    let opaque = idx.length;
+    if (mat.includes(14)) {
+      const sorted = new Uint16Array(idx.length);
+      for (let j = 0, start = 0; j < idx.length; j += 3) {
+        let k;
+        if (mat[idx[j]] === 14) { opaque -= 3; k = opaque; }
+        else { k = start; start += 3; }
+        sorted[k] = idx[j]; sorted[k+1] = idx[j+1]; sorted[k+2] = idx[j+2];
+      }
+      buffer(sorted);
+    } else buffer(idx);
     gl.bindVertexArray(null);
     // Two RGBA texels per tile-local zone. Reduce the ceiling grid in whole
     // millimetres on the CPU before passing it to the vertex shader.
@@ -499,7 +580,7 @@
       root.WorldSpans.zone(spans, i, z);
       data.set([z.datum - origin[1], z.tileX, z.tileZ, exposure(z),
         phase(origin[0], z.offsetX, z.tileX, 4), phase(origin[2], z.offsetZ, z.tileZ, 5),
-        glossOf(z), look(z).light.fill || 0], i * 8);
+        glossOf(z), 0], i * 8);
     }
     const zones = gl.createTexture();
     gl.activeTexture(gl.TEXTURE6);
@@ -516,7 +597,7 @@
       gl.deleteTexture(zones);
       S.bytes -= bytes;
     }
-    return { vao, zones, free };
+    return { vao, zones, opaque, free };
   }
 
   // Same positive-Z-forward camera as render/10-raycaster.js. Column-major.
@@ -601,6 +682,7 @@
       const [x,y,z] = mesh.origin;
       if (!mesh.idx.length || eye[1] <= y || eye[1] >= y+28) return false;
       if (project(x,z,x+32,z+32,false)) return true;
+      if (mesh.prisms) return false; // a stepped raster can over-cover a slant
       for (const box of solids(spans)) project(box[0],box[1],box[2],box[3],true);
       return false;
     };
@@ -616,7 +698,7 @@
 
   function install(S) {
     const { gl } = S, tiles = root.WorldTiles;
-    const use = S.program(vertex, fragment(S)), { skirt, tint, fog } = materials(S);
+    const use = S.program(vertex, fragment(S)), palette = materials(S);
     const mirror = S.target(10,true);
     const reduced = root.matchMedia('(prefers-reduced-motion: reduce)');
     const bench = new URLSearchParams(root.location.search).has('bench');
@@ -667,7 +749,7 @@
           for (let n = 0; n < 3; n++) rgb[n] += level.map[k+n]*w*2/255;
         }
         const gain = exposure(zone), fill = look(zone).light.fill || 0;
-        return rgb.map(e => e*gain+fill/(1+4*e*gain));
+        return rgb.map(e => e*gain+fill*Math.min(1,10*rgb[1]*gain)/(1+4*e*gain));
       }
       return [.02,.02,.02];
     };
@@ -681,6 +763,8 @@
       const under = !depth && tiles.world().support(...eye,0);
       const mirrorY = under && !under.gradeX && !under.gradeZ ? under.floor : -Infinity;
       const surface = under && root.WorldSpans.zone(under.tile,under.zone);
+      const i = surface ? 4*(surface.wall & 15) : 0;
+      const tint = palette.lamps.slice(i,i+3), fog = palette.mists.slice(i,i+3);
       pulse = flicker(time ?? (bench || reduced.matches || sharp ? 0 : performance.now()/1000));
       mirrors = 0;
       const camera = { eye,yaw,R,sx,sy,near,far,shift,reach,hazeDensity,fog,tint,mirrorY,depth,clear,gloss,sharp };
@@ -697,7 +781,7 @@
       if (!depth) S.drawFigures(camera,w,h);
     };
 
-    function pass({ eye,yaw,R,sx,sy,near,far,shift,hazeDensity,mirrorY,depth,clear,gloss,sharp },w,h,mirrored) {
+    function pass({ eye,yaw,R,sx,sy,near,far,shift,hazeDensity,mirrorY,depth,clear,gloss,sharp,fog },w,h,mirrored) {
       // Principal-point shift is measured in image heights, positive down.
       // Keep both sides of the shifted view inside the culling planes.
       const distance = frustum(eye, R, sx, sy / (1 + 2*Math.abs(shift)), far);
@@ -721,8 +805,7 @@
       gl.uniform4f(u.lens, sx, sy, (far+near)/(far-near), -2*far*near/(far-near));
       gl.uniform1f(u.shift, 2*shift);
       gl.uniform1i(u.finish, 5); gl.uniform1i(u.zones, 6);
-      gl.uniform4fv(u.skirt, skirt);
-      gl.uniform3fv(u.fog, fog); gl.uniform3fv(u.tint,tint);
+      for (const key in palette) gl.uniform4fv(u[key+'[0]'],palette[key]);
       gl.uniform1f(u.hazeDensity,hazeDensity); gl.uniform1f(u.pulse,pulse);
       gl.uniform1i(u.tone,8); gl.uniform1i(u.reflection, mirrored || !mirrors ? 8 : 10);
       gl.uniform1i(u.mirrored,mirrored);
@@ -736,7 +819,7 @@
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.CULL_FACE); gl.frontFace(mirrored ? gl.CCW : gl.CW);
       drawn = tris = lit = 0;
-      const now = performance.now();
+      const now = performance.now(), glass = [];
       function draw({ key, mesh }, fade = 0) {
         if (!mesh.idx.length) return;
         let record = gpu.get(key);
@@ -748,22 +831,30 @@
           const light = tiles.light(key);
           if (light?.levels.length) record.light = lighting(S,light);
         }
+        record.last = S.frames;
+        if (record.light) lit++;
+        bind(record, mesh, fade);
+        gl.drawElements(gl.TRIANGLES, depth ? mesh.idx.length : record.opaque, gl.UNSIGNED_SHORT, 0);
+        if (!depth && mesh.idx.length !== record.opaque) glass.push({ record, mesh, fade });
+        drawn++; tris += mesh.counts.tris;
+      }
+      function bind(record, mesh, fade) {
         gl.uniform1i(u.preview,!record.light);
         // A late light map replaces only previously visible provisional
         // geometry, never the whole view or a lamp-kill patch.
         gl.uniform1f(u.developed,record.arrived && !sharp ? Math.min(1,(now-record.arrived)/1000) : 1);
         gl.uniform1i(u.fields,record.light ? 7 : 5);
         gl.uniform1i(u.fixtures,record.light ? 9 : 6);
-        if (record.light) { record.light.bind(); lit++; }
+        if (record.light) record.light.bind();
         gl.activeTexture(gl.TEXTURE6);
-        record.last = S.frames;
         const o = mesh.origin;
         gl.uniform3f(u.tile, o[0]-base[0], o[1]-base[1], o[2]-base[2]);
+        // Slanted wallpaper projects onto the signed-byte tangent / 127.
+        // Reducing first keeps the phase precise at distant tile seams.
+        gl.uniform2f(u.phase, o[0]%127, o[2]%127);
         gl.uniform1f(u.fade, fade);
         gl.bindTexture(gl.TEXTURE_2D, record.zones);
         gl.bindVertexArray(record.vao);
-        gl.drawElements(gl.TRIANGLES, mesh.idx.length, gl.UNSIGNED_INT, 0);
-        drawn++; tris += mesh.counts.tris;
       }
       const hidden = occlusion(eye,yaw);
       for (const pair of Array.from(selected.values()).sort((a, b) => a.d - b.d)) {
@@ -776,6 +867,17 @@
           fading.delete(coarse.key);
         }
         draw(full || coarse);
+      }
+      if (glass.length) {
+        gl.depthMask(false);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        for (const { record, mesh, fade } of glass.reverse()) {
+          bind(record, mesh, fade);
+          gl.drawElements(gl.TRIANGLES, mesh.idx.length-record.opaque, gl.UNSIGNED_SHORT, record.opaque*2);
+        }
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
       }
       for (const key of fading.keys()) if (gpu.get(key)?.last !== S.frames) fading.delete(key);
       gl.bindVertexArray(null);

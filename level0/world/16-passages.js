@@ -41,7 +41,8 @@
       mouths.push(box(-left + 4, front - a, half, front - 4));
       mouths.push(box(offset - half, back + 4, offset + right - 4, back + b));
     } else if (form === 2) { // low side opening in a deep return
-      low = box(10, front, offset - 10, back);
+      const apron = Math.min(10, Math.floor((offset - 8) / 2));
+      low = box(apron, front, offset - apron, back);
     } else if (form === 3) { // far corner of the pocket carries on
       mouths.push(box(offset + 6, front - 4, offset + right, back + b));
       mouths.push(box(offset - half, back + b - 2, offset + right, back + b));
@@ -164,8 +165,40 @@
     }
     for (const r of p.cell.views) protect(p, r);
     for (const t of p.cell.turns) build(p, { ...t });
-    for (const g of p.info.gates) p.taken.push(frame(g.x, g.z, opposite(g.side))
-      .box(-g.width / 2, 0, g.width / 2, p.setback + 5));
+    for (const g of p.info.gates) {
+      const { box } = frame(g.x, g.z, opposite(g.side));
+      const half = g.width / 2;
+      // A gate with a protected reveal keeps its two deep sight lines.
+      // At a plain change of finish, shape the cheeks on this side only;
+      // both districts must still agree on the full opening at the seam.
+      if (p.look.id && (g.rx !== p.region.rx || g.rz !== p.region.rz || p.look.id !== p.region.districts[g.district].look)) {
+        const kind = p.look.edgeJoin, start = p.setback + 6;
+        const end = start + (kind === 'throat' || kind === 'narrowLane' ? 22 : 10);
+        const width = Math.min(half, p.look.dials.corridorQ / 2);
+        const pad = box(-half - 4, start - 4, half + 4, end + 4);
+        if (p.inside(pad) && p.free(pad)) {
+          p.taken.push(pad); p.close(pad); p.air(pad, 0, 2600);
+          const opening = (a, b) => Joins.record(p, kind, box(a, start, b, end),
+            g.side[1], 0, 2600, p.common, p.common);
+          const pier = (a, b, u = start, v = end) => p.wall(box(a, u, b, v));
+          if (kind === 'row') {
+            pier(-2, 2);
+            opening(-half, -2); opening(2, half);
+          } else if (kind === 'dogleg') {
+            pier(-half, 1, start, start + 2);
+            pier(-1, half, end - 2, end);
+            Joins.record(p, kind, box(-half, start + 2, half, end - 2),
+              g.side[1] === 'x' ? 'z' : 'x', 0, 2600, p.common, p.common);
+          } else {
+            const w = kind === 'broad' || kind === 'wallEnd' ? half : width;
+            pier(-half - 2, -w);
+            if (kind !== 'wallEnd') pier(w, half + 2);
+            opening(-w, w);
+          }
+        }
+      }
+      p.taken.push(box(-half, 0, half, p.setback + 5));
+    }
   }
 
   // Slide along a thick piece of wall. A plain gap is preferable to a
@@ -378,28 +411,34 @@
   // the outer wall. Sink one edge of the reserved strip, keeping a straight
   // central walk and the axial view from the blind corner. On a long run
   // the first opening can be well away from the stair into the same room.
-  function arrivals(p) {
-    const draw = p.stream('joins.arrival');
+  function arrivals(p, midblock = false) {
+    const draw = p.stream(midblock ? 'joins.midblock' : 'joins.arrival');
     const lanes = p.region.lanes.filter(l => !l.port).map(l => l.rect);
-    const routes = p.crossings.flatMap(({ route: t }) => t.sights);
+    const routes = midblock ? [] : p.crossings.flatMap(({ route: t }) => t.sights);
     let left = 2;
     for (const r of [...routes, ...lanes]) {
       if (!overlap(r, p.info.bounds)) continue;
       const axis = D.width(r) > D.depth(r) ? 'x' : 'z', u = axis === 'x' ? 'z' : 'x';
       const lo = Math.max(r[axis + '0'], p.info.bounds[axis + '0']) + 12;
       const hi = Math.min(r[axis + '1'], p.info.bounds[axis + '1']) - 12;
-      const width = Math.min(draw(10, 14), D.even((r[u + '1'] - r[u + '0'] - 4) / 2));
+      // A pair at one end of a long avenue leaves the next hundred
+      // metres blind. Give its middle another landing, but only if the
+      // nearest lower room is still more than a full sight strip away.
+      if (midblock && hi - lo < 3 * reach) continue;
+      const width = Math.min(draw(10, midblock ? 12 : 14), D.even((r[u + '1'] - r[u + '0'] - 4) / 2));
       if (width < 10 || hi - lo < 64) continue;
       const pitch = draw(30, 36) * 100, run = Math.ceil(pitch / 140), depth = draw(12, 18);
-      const n = Math.min(hi - lo, run + depth + draw(32, 60)), tail = n - run - depth - 4;
-      const side = draw(0, 1), reverse = draw(0, 1), start = draw(0, hi - lo - n);
+      const n = Math.min(hi - lo, run + depth + (midblock ? draw(21, 32) : draw(32, 60))), tail = n - run - depth - 4;
+      const side = draw(0, 1), reverse = draw(0, 1);
+      const margin = midblock ? reach / 2 : 0, slack = hi - lo - n - 2 * margin;
+      const start = draw(0, slack);
       let built = false;
-      for (let i = 0; i <= hi - lo - n && !built; i += 12) for (const k of [side, 1 - side]) {
-        const v = lo + (start + i) % (hi - lo - n + 1);
+      for (let i = 0; i <= slack && !built; i += midblock ? 4 : 12) for (const k of [side, 1 - side]) {
+        const v = lo + margin + (start + i) % (slack + 1);
         const origin = { [axis]: v + (reverse ? n - tail : tail), [u]: r[u + k] };
         const f = frame(origin.x, origin.z, (reverse ? '-' : '+') + axis, k ? -1 : 1);
         const test = D.grow(f.box(0, -tail, width, n - tail), 2);
-        if (!p.clear(test)) continue;
+        if (!p.clear(test) || midblock && p.sunken?.some(b => overlap(D.grow(b.rect, reach), test))) continue;
         underwalk(p, f, axis, width, run, pitch, depth, tail, draw);
         built = true;
         break;
@@ -473,8 +512,14 @@
       if (t.kind !== 'gate') lead(t.sights[0], opposite(t.side), t.mouths[0]);
       lead(t.sights[1], t.side, t.mouths[1]);
     }
+    // The central walk on a reserved home arm crosses other streets.
+    // Cut their stairwells beside that path, never into it.
+    if (p.region.home) for (const walk of p.region.home.walks) {
+      if (overlap(p.info.bounds, walk)) p.taken.push(walk);
+    }
     arrivals(p);
     shoulders(p);
+    if (p.info.typology === 'openField' && !p.info.section.calm) arrivals(p, true);
   }
   function describe(p) {
     p.info.passages = p.crossings.map(({ route: t }) => ({

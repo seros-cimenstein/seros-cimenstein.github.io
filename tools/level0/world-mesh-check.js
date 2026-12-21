@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* node tools/level0/world-mesh-check.js [--worker]
+/* node tools/level0/world-mesh-check.js [--worker | --fixture | --seed N --seeds N]
    Samples generated neighbourhoods, not pre-made rooms. Each neighbourhood
    is checked as a single oriented triangle soup across both tiles and bands. */
 'use strict';
@@ -7,9 +7,11 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { SNAP, TILE, BAND } = require('../../level0/world/01-base.js');
 const S = require('../../level0/world/03-spans.js');
+const World = require('../../level0/world/04-world.js');
 const Gen = require('../../level0/world/20-generate.js');
 const Mesh = require('../../level0/world/50-mesh.js');
 const Lights = require('../../level0/world/17-lights.js');
+const { KIND } = require('../../level0/world/45-parts.js');
 const W = TILE * SNAP, H = BAND * SNAP;
 const sub = (a, b) => a.map((v, j) => v - b[j]);
 const dot = (a, b) => a.reduce((v, k, i) => v + k * b[i], 0);
@@ -18,9 +20,14 @@ const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b
 function scenes(world, allShafts = false) {
   const home = Gen.describe(world), first = home.home.waysOut[0];
   const result = [{ kind: 'home', x: first.x, z: first.z }];
-  const structures = [...home.districts, ...Gen.describe(world, 1, 0).districts].flatMap(d => d.structures);
-  for (const kind of ['lowPlaza', 'stairHall', 'shaft']) {
-    const matches = structures.filter(s => s.kind === kind);
+  const districts = [...home.districts,...Gen.describe(world,1,0).districts];
+  const shafts = districts.flatMap(d => d.structures);
+  for (let rx=2; rx<6; rx++) districts.push(...Gen.describe(world,rx,0).districts);
+  const structures = districts.flatMap(d => d.structures);
+  const lesser = districts.map(d => d.lesser).filter(Boolean);
+  for (const kind of ['lowPlaza','stairHall','shaft','mainChamber','court','chasm','enclosures','blackoutHall']) {
+    const source = kind === 'shaft' ? shafts : kind === 'blackoutHall' ? lesser : structures;
+    const matches = source.filter(s => s.kind === kind);
     assert(matches.length, `no ${kind} for seed ${world.seed}`);
     // Include shafts straddling tile edges: sub-column ladder and rail
     // corners must split the opposite mesh, even on an adjacent landing.
@@ -28,6 +35,16 @@ function scenes(world, allShafts = false) {
       result.push({ kind, x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 });
       if (kind !== 'shaft' || !allShafts) break;
     }
+  }
+  const prisms = districts.flatMap(d => d.prisms);
+  for (const kind of ['slant','cut']) {
+    const choices = prisms.filter(p => p.kind === kind);
+    const crossing = choices.find(({pts}) => pts.some(([x,z]) => Math.floor(x/TILE) !== Math.floor(pts[0][0]/TILE) ||
+      Math.floor(z/TILE) !== Math.floor(pts[0][1]/TILE)));
+    assert(choices.length, `no ${kind} for seed ${world.seed}`);
+    const { pts } = crossing || choices[0];
+    const centre = axis => pts.reduce((sum,p) => sum+p[axis],0)/pts.length;
+    result.push({kind,x:centre(0),z:centre(1)});
   }
   return result.map(({ kind, x, z }) => ({ kind, tx: Math.floor(x / TILE), tz: Math.floor(z / TILE), x, z }));
 }
@@ -43,7 +60,22 @@ function digest(mesh) {
 
 // Solid at the face centre, including the exact clipping boxes. Never use
 // the mesher's surfaces or normals to choose which span should be open.
-function air(world, x, y, z) {
+function inside({ pts }, x, z) {
+  return pts.every(([a,b],i) => {
+    const [c,d] = pts[(i+1)%pts.length];
+    return (c-a)*(z-b) >= (d-b)*(x-a);
+  });
+}
+
+function air(world, x, y, z, prisms = []) {
+  // A cut cell agrees with its centre for collision, but the two 10 µm
+  // probes must straddle the *exact* polygon, not a raster stair step.
+  for (const p of prisms) {
+    if (y*1000 < p.y0 || y*1000 >= p.y1) continue;
+    const u = x/SNAP, v = z/SNAP;
+    if (inside(p,u,v)) return false;
+    if (inside(p,Math.floor(u)+.5,Math.floor(v)+.5)) return true;
+  }
   const { tile: t, start, end } = world.range(Math.floor(x / SNAP), Math.floor(z / SNAP), Math.floor(y / H));
   for (let j = start; j < end; j++) {
     if (y < S.floor(t, j, x, z) || y >= S.ceiling(t, j, x, z)) continue;
@@ -71,7 +103,14 @@ function walls(world, x0, z0, n, counts) {
     for (let j = 0; j < n; j++) {
       const k = data[i * (step === 1 ? n : 1) + j * step];
       if (!k) continue;
-      if (k === 2 && prev >= 0 && prev < j - 1) counts[Math.min(j - prev - 1, 9)]++;
+      if (k === 2 && prev >= 0 && prev < j - 1) {
+        const length = j - prev - 1;
+        if (length === 1 && !counts[1]) {
+          const x = x0 + (step === 1 ? prev+1 : i), z = z0 + (step === 1 ? i : prev+1);
+          console.error(`seed ${world.seed} first 0.25 m wall: q ${x},${z} along ${step === 1 ? 'x' : 'z'}`);
+        }
+        counts[Math.min(length, 9)]++;
+      }
       prev = k === 2 ? j : -1;
     }
   }
@@ -80,7 +119,9 @@ function walls(world, x0, z0, n, counts) {
 function inspect(world, scene, lod, totals) {
   const x0 = Math.round(scene.x / TILE) - 1, z0 = Math.round(scene.z / TILE) - 1;
   const top = scene.kind === 'shaft' ? 2 : 1;
-  const lo = [x0 * W, -H, z0 * W], hi = [lo[0] + 2 * W, top * H, lo[2] + 2 * W];
+  const bottom = scene.kind === 'chasm' ? -2 : -1;
+  const lo = [x0 * W, bottom * H, z0 * W], hi = [lo[0] + 2 * W, top * H, lo[2] + 2 * W];
+  let oblique = 0;
   const edges = new Map(), hashes = [], errors = {}, material = new Set();
   function error(kind, detail) {
     const e = errors[kind] ??= { count: 0, first: detail };
@@ -95,14 +136,20 @@ function inspect(world, scene, lod, totals) {
     }
     e.n++; e.balance += ka < kb ? 1 : -1;
   }
-  for (let band = -1; band < top; band++) for (let tx = x0; tx < x0 + 2; tx++) for (let tz = z0; tz < z0 + 2; tz++) {
+  for (let band = bottom; band < top; band++) for (let tx = x0; tx < x0 + 2; tx++) for (let tz = z0; tz < z0 + 2; tz++) {
     const args = [tx, tz, band, 0, lod];
     const m = Mesh.build(world, ...args), tile = world.tile(tx, tz, band);
+    const r = world.region(tile.rx,tile.rz);
+    const prisms = Array.from(tile.districts).flatMap(d => world.district(r,d,band).prisms)
+      .filter(p => p.y0 < (band+1)*H*1000 && p.y1 > band*H*1000 &&
+        p.pts.some(([x]) => x >= tile.x0) && p.pts.some(([x]) => x <= tile.x1) &&
+        p.pts.some(([,z]) => z >= tile.z0) && p.pts.some(([,z]) => z <= tile.z1));
     hashes.push([args, digest(m)]);
     totals.tiles++; totals.tris += m.counts.tris;
     assert.deepEqual(m.origin, [tx * W, band * H, tz * W]);
     assert(m.pos instanceof Float32Array && m.nrm instanceof Int8Array && m.mat instanceof Uint8Array &&
-      m.zone instanceof Uint16Array && m.lamp instanceof Uint16Array && m.idx instanceof Uint32Array);
+      m.fin instanceof Uint8Array && m.zone instanceof Uint16Array && m.lamp instanceof Uint16Array && m.idx instanceof Uint16Array);
+    assert.equal(m.fin.length, m.mat.length);
     const fixtures = Lights.tile(world, tile), layers = Lights.levels(tile);
     const housing = new Float64Array(fixtures.length), lens = new Float64Array(fixtures.length);
     assert.equal(m.lamp.length, m.mat.length);
@@ -126,6 +173,7 @@ function inspect(world, scene, lod, totals) {
     for (let i = 0; i < m.idx.length; i += 3) {
       const u = m.idx[i], v = m.idx[i + 1], w = m.idx[i + 2];
       const a = points[u], b = points[v], c = points[w];
+      assert(m.fin[u] === m.fin[v] && m.fin[u] === m.fin[w]);
       assert(m.lamp[u] === m.lamp[v] && m.lamp[u] === m.lamp[w]);
       assert(m.nrm[u * 4 + 3] === m.nrm[v * 4 + 3] && m.nrm[u * 4 + 3] === m.nrm[w * 4 + 3]);
       edge(a, b, keys[u], keys[v], c); edge(b, c, keys[v], keys[w], a); edge(c, a, keys[w], keys[u], b);
@@ -136,12 +184,13 @@ function inspect(world, scene, lod, totals) {
         if (m.mat[u] === 10) lens[row] += area / 2;
       }
       const centre = a.map((p, j) => (p + b[j] + c[j]) / 3);
+      if (!m.nrm[4*u+1] && m.nrm[4*u] && m.nrm[4*u+2]) oblique++;
       if (area < 1e-10) error('degenerate', [a, b, c]);
       if (dot(normal, m.nrm.subarray(u * 4, u * 4 + 3)) < 125 * area) error('winding', [a, b, c]);
       if (!lod) {
         const offset = d => centre.map((p, j) => p + d * normal[j] / area);
-        if (!air(world, ...offset(0.00001))) error('hidden', [centre, m.mat[u], normal]);
-        if (air(world, ...offset(-0.00001))) error('floating', [centre, m.mat[u], normal]);
+        if (!air(world, ...offset(0.00001), prisms)) error('hidden', [centre, m.mat[u], normal]);
+        if (air(world, ...offset(-0.00001), prisms)) error('floating', [centre, m.mat[u], normal]);
       }
     }
     for (let i = 0; i < fixtures.length; i++) {
@@ -152,6 +201,7 @@ function inspect(world, scene, lod, totals) {
       assert(Math.abs(lens[i] - (l.state ? surface(.05) : 0)) < .00001, `lens area ${l.id}`);
     }
   }
+  if (['slant','cut','fixture'].includes(scene.kind)) assert(oblique, `no oblique faces at ${scene.kind}`);
   if (lod) assert(!material.has(4) && !material.has(5));
   else {
     if (scene.kind === 'stairHall') assert(material.has(4) && material.has(5));
@@ -191,8 +241,12 @@ function inspect(world, scene, lod, totals) {
 
 async function workerCheck() {
   const { launch } = require('./headless.js');
-  const page = await launch({ timeout: 60000 });
   const seed = 42, rev = 7, world = Gen.create(seed), jobs = [[1, -6, 0, rev, 0], [1, -6, 0, rev, 1]];
+  const wing = world.region(0,0).districts.find(d => d.look);
+  const painted = [Math.floor(wing.x/TILE),Math.floor(wing.z/TILE),0,rev,0];
+  assert(Mesh.build(world,...painted).fin.some(v => (v & 15) === wing.look), 'worker sample needs a non-classic finish');
+  jobs.push(painted);
+  const page = await launch({ timeout: 60000 });
   try {
     const scripts = ['01-base', '02-regions', '03-spans', '04-world', '61-tiles'];
     await page.open({ html: '<script src="/shared/arch.js"></script>' +
@@ -217,7 +271,8 @@ async function workerCheck() {
             if (data.op === 'error') reject(Error(data.message));
             if (data.op === 'ready') {
               tile(jobs[0]); const key = tile([2,-6,0,7,0]);
-              worker.postMessage({op:'cancel',key}); tile(jobs[1]);
+              worker.postMessage({op:'cancel',key});
+              for (const job of jobs.slice(1)) tile(job);
             } else if (data.op === 'tile') {
               received.push(data); if (received.length === jobs.length) resolve();
             }
@@ -226,13 +281,14 @@ async function workerCheck() {
         });
         return await Promise.all(received.map(async ({key,mesh,spans}) => {
           const buffers = [...Object.values(mesh), ...Object.values(spans)].filter(ArrayBuffer.isView).map(a => a.buffer);
+          if (!(mesh.fin instanceof Uint8Array) || mesh.fin.length !== mesh.mat.length) throw Error('Invalid finish attribute');
           return [key, await digest(mesh), await digest(spans), buffers.length];
         }));
       } finally { worker.terminate(); }
     })()`);
     assert.deepEqual(page.errors, []);
-    assert.deepEqual(result, jobs.map(args => [args.join(','), digest(Mesh.build(world, ...args)), digest(world.tile(...args)), 17]));
-    console.log('ok Chromium worker: Node-identical meshes + packed spans, 17 buffers per tile, FIFO and queued cancel');
+    assert.deepEqual(result, jobs.map(args => [args.join(','), digest(Mesh.build(world, ...args)), digest(world.tile(...args)), 18]));
+    console.log('ok Chromium worker: Node-identical meshes including fin + packed spans, 18 buffers per tile, FIFO and queued cancel');
     const store = await page.evaluate(`(async () => {
       const T = WorldTiles, dropped = [], received = [];
       const off = T.onRelease(k => dropped.push(k));
@@ -268,14 +324,65 @@ async function workerCheck() {
     console.log('ok WorldTiles: revision reset, warm, pin/LRU, shared body spans, release and byte accounting');
   } finally { await page.close(); }
 }
+function totalsForSeed() {
+  return { tiles: 0, tris: 0, contacts: 0, thickness: Array(10).fill(0) };
+}
+
+// A slant crossing both tile axes, a cut against two solid walls, a second
+// storey through the same columns and a slow finish edge in a single zone.
+function fixture() {
+  const bounds = {x0:-32,z0:-32,x1:32,z1:32};
+  const b = S.build(bounds), zone = b.zone({wall:4});
+  b.carve(bounds,-150,2450,zone);
+  b.carve(bounds,3500,6100,zone);
+  b.finish({...bounds,x0:0},{wall:0xb6});
+  // A post on the storey above subdivides the ceiling along the slant.
+  // At the far wall a sconce splits a post crossing the y=0 seam.
+  b.part(KIND.RAIL,{x0:3410,x1:3452,z0:760,z1:810,y0:3500,y1:4455});
+  b.part(KIND.RAIL,{x0:4500,x1:4542,z0:7866,z1:7916,y0:-150,y1:805});
+  b.part(KIND.WALLLAMP,{x0:4345,x1:4655,z0:7895,z1:8000,y0:1810,y1:2050});
+  const prisms = [
+    {kind:'slant',pts:[[-20,-5],[18,2],[18,4],[-20,-3]],y0:-150,y1:2450},
+    {kind:'cut',pts:[[-32,-32],[-23,-32],[-32,-26]],y0:-150,y1:2450}
+  ];
+  for (const p of prisms) for (let x=-32;x<32;x++) for (let z=-32;z<32;z++) {
+    if (inside(p,x+.5,z+.5)) b.solid({x0:x,z0:z,x1:x+1,z1:z+1},p.y0,p.y1);
+  }
+  const volume = {...b.pack(),prisms};
+  const world = World.create(1,{
+    planRegion: () => ({rx:0,rz:0,strips:[{cells:[{index:0}]}]}),
+    planDistrict: () => volume
+  });
+  const totals = totalsForSeed();
+  for (const lod of [0,1]) inspect(world,{x:0,z:0,kind:'fixture'},lod,totals);
+  assert.deepEqual([...new Set(Mesh.build(world,0,0).fin)],[0xb6]);
+  assert.deepEqual([...new Set(Mesh.build(world,-1,0).fin)],[4]);
+  console.log('ok prism fixture: oblique walls across tiles and bands, closed room corner, two storeys, both finishes and LODs');
+}
+
 function main() {
-  for (const seed of [42, 43, 44]) {
-    const world = Gen.create(seed), totals = { tiles: 0, tris: 0, contacts: 0, thickness: Array(10).fill(0) };
-    for (const scene of scenes(world, true)) for (const lod of [0, 1]) inspect(world, scene, lod, totals);
-    assert.equal(totals.thickness[1], 0); assert(totals.thickness[2] > 0);
-    console.log(`ok seed ${seed}: home, plaza, stair hall, shaft; ${totals.tiles} tiles, ${totals.tris} tris, both LODs closed, deterministic; 0 T-junctions, hidden faces, degenerates or reversed normals`);
+  const {values} = require('node:util').parseArgs({options:{
+    seed:{type:'string',default:'42'},seeds:{type:'string',default:'3'},fixture:{type:'boolean'}
+  }});
+  fixture();
+  if (values.fixture) return;
+  const first = Number(values.seed), count = Number(values.seeds);
+  assert(Number.isInteger(first) && Number.isInteger(count) && count > 0);
+  let failures = 0;
+  for (let seed=first; seed<first+count; seed++) {
+    const world = Gen.create(seed), totals = totalsForSeed();
+    try {
+      for (const scene of scenes(world, true)) for (const lod of [0, 1]) inspect(world, scene, lod, totals);
+      assert.equal(totals.thickness[1], 0); assert(totals.thickness[2] > 0);
+    } catch (e) {
+      failures++;
+      console.error(`FAIL seed ${seed}:`, e);
+      continue;
+    }
+    console.log(`ok seed ${seed}: home, six greats, shafts, blackout hall, slant, cut; ${totals.tiles} tiles, ${totals.tris} tris, both LODs closed, deterministic; 0 T-junctions, unpaired edges, hidden faces, degenerates or reversed normals`);
     console.log(`  ${totals.contacts} verified diagonal contacts; wall minimum 0.50 m; runs 0.25 through 2 m by 0.25, then >2 m: ${totals.thickness.slice(1).join(' ')}`);
   }
+  if (failures) throw Error(`world-mesh-check failed on ${failures}/${count} seeds`);
 }
 if (require.main === module) {
   if (process.argv.includes('--worker')) workerCheck().catch(e => { console.error(e); process.exitCode = 1; });

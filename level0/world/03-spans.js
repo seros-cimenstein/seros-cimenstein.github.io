@@ -5,7 +5,9 @@
    Planes: [qx,qz,y,dx,dz,run], y in mm, dx/dz mm rise over run columns.
    Zones: [datum,tileX,tileZ,offsetX,offsetZ,circuit,volume,room,floor,wall,
    ceiling,district,index], lengths in mm, volume in m³. Finishes: three IDs,
-   -1 inherits. Parts: [kind,x0,y0,z0,x1,y1,z1] in mm. Queries use metres. */
+   -1 inherits. Floor and ceiling are physical kinds. Wall is the finish byte
+   for all three surfaces: BIOMES index in the low nibble, fade towards classic
+   (0..15) in the high nibble. Parts: [kind,x0,y0,z0,x1,y1,z1] in mm. */
 'use strict';
 
 (function (root, factory) {
@@ -14,7 +16,7 @@
     node ? require('./02-regions.js') : root.WorldRegions);
   root.WorldSpans = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function ({ SNAP, TILE, BAND }, { districtAt }) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function ({ SNAP, TILE, BAND }, { districtRow }) {
   const LIMIT = 0x7fffffff;
   const Part = Object.freeze({ DOOR: 1, GLASS: 2, RAIL: 3, LADDER: 4 });
   const empty = { x0: 0, z0: 0, x1: 0, z1: 0 };
@@ -113,9 +115,17 @@
   function build(bounds = empty) {
     const { x0, z0, x1, z1 } = bounds, width = x1 - x0;
     const store = storage(bounds), { columns, stacks, planes, zones, finishes, parts } = store;
+    // Many single-column landing repairs share the same two heights.
+    // Intern each flat plane once per builder, in the usual palette order.
+    const flat = new Map();
     function surface(h) {
       if (Array.isArray(h)) return planes.add(plane(...h));
-      return planes.add([0, 0, h === Infinity ? LIMIT : h === -Infinity ? -LIMIT : integer(h), 0, 0, 1]);
+      let id = flat.get(h);
+      if (id === undefined) {
+        id = planes.add([0, 0, h === Infinity ? LIMIT : h === -Infinity ? -LIMIT : integer(h), 0, 0, 1]);
+        flat.set(h, id);
+      }
+      return id;
     }
     function zone({ datum = 0, tileX = 1200, tileZ = 1200, offsetX = 0, offsetZ = 0,
       circuit = 0, volume = 0, room = 0, floor = 0, wall = 0, ceiling = 0 } = {}) {
@@ -260,9 +270,68 @@
       }
     }
 
-    // Return a snapshot: further edits to a builder cannot mutate a cached volume.
-    function pack() { return { ...store.pack(), columns: columns.slice() }; }
+    // Only the final district snapshot gets its finish. Make variants
+    // once per stack and edge depth, not per column or per storey.
+    function pack(region, cell) {
+      const out = columns.slice();
+      if (cell?.look) {
+        const fade = edges(region, cell, bounds);
+        const cache = Array.from({ length: 16 }, () => [0]);
+        // Only the collar's room and unlit switch legs keep tour materials.
+        const painted = zones.map(z => z[7] !== -1 && z[5] !== -1);
+        for (let i = 0; i < out.length; i++) {
+          const depth = fade[i], stack = out[i];
+          if (!depth || !stack) continue;
+          const ids = cache[depth];
+          if (ids[stack] === undefined) {
+            const row = stacks.rows[stack].slice();
+            for (let k = 3; k < row.length; k += 4) {
+              if (!painted[row[k - 1]]) continue;
+              const [floor, , ceiling] = finishes.rows[row[k]];
+              row[k] = finishes.add([floor, cell.look | depth << 4, ceiling]);
+            }
+            ids[stack] = stacks.add(row);
+          }
+          out[i] = ids[stack];
+        }
+        const table = store.pack();
+        for (let i = 0; i < painted.length; i++) if (painted[i]) table.zones[i * 13 + 9] = cell.look;
+        table.columns = out;
+        return table;
+      }
+      return { ...store.pack(), columns: out };
+    }
     return { zone, carve, solid, finish, part, stairs, pack };
+  }
+
+  // Distance to the nearest different wing, including jogs and projecting
+  // bays. Same-look districts share a continuous finish. At region limits
+  // both sides recede to yellow without requesting the next region.
+  function edges(region, cell, { x0, z0, x1, z1 }) {
+    const width = x1 - x0, fade = new Uint8Array(width * (z1 - z0));
+    function border(a, b, c, d) {
+      const left = Math.max(x0, a - 15), right = Math.min(x1, c + 15);
+      if (left >= right) return;
+      const bottom = Math.min(z1, d + 15);
+      for (let z = Math.max(z0, b - 15); z < bottom; z++) {
+        const dz = Math.max(1, b - z, z - d + 1);
+        let i = (z - z0) * width + left - x0;
+        for (let x = left; x < right; x++, i++) {
+          fade[i] = Math.max(fade[i], 16 - Math.max(dz, a - x, x - c + 1));
+        }
+      }
+    }
+    for (const r of region.edges) if (region.districts[r.index].look !== cell.look) {
+      border(r.x0, r.z0, r.x1, r.z1);
+    }
+    const r = region.bounds;
+    border(r.x0, z0, r.x0, z1); border(r.x1, z0, r.x1, z1);
+    border(x0, r.z0, x1, r.z0); border(x0, r.z1, x1, r.z1);
+    if (region.home) {
+      const h = region.home.bounds;
+      border(h.x0, h.z0, h.x1, h.z1);
+    }
+    return fade;
   }
 
   // A band contains the full surfaces of every span intersecting it, never
@@ -348,15 +417,24 @@
     const dst = storage({ x0, z0, x1, z1 }), owners = new Uint16Array(TILE * TILE);
     const districts = [], volumes = [], copy = [];
     let i = 0;
-    for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
-      const d = districtAt(region, x, z);
-      if (!copy[d]) {
-        districts.push(d);
-        volumes[d] = getDistrict(d);
-        copy[d] = copyStacks(volumes[d], dst, d, low, high);
+    // Consume the district mask in runs instead of searching all the
+    // projecting wings again at every column. First encounter stays z,x.
+    for (let z = z0; z < z1; z++) {
+      const cells = districtRow(region, z);
+      let x = x0;
+      for (let j = 0; x < x1; j++) {
+        const end = j + 1 === cells.length ? x1 : Math.min(cells[j].x1, x1);
+        if (x >= end) continue;
+        const d = cells[j].index;
+        if (!copy[d]) {
+          districts.push(d);
+          volumes[d] = getDistrict(d);
+          copy[d] = copyStacks(volumes[d], dst, d, low, high);
+        }
+        const column = copy[d];
+        owners.fill(d, i, i + end - x);
+        for (; x < end; x++) dst.columns[i++] = column(x, z);
       }
-      owners[i] = d;
-      dst.columns[i++] = copy[d](x, z);
     }
     for (const d of districts) copyParts(volumes[d], dst.parts, d, owners, x0, z0, low, high);
     return { tx, tz, band, revision, rx: region.rx, rz: region.rz,

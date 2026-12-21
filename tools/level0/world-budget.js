@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/* node tools/level0/world-budget.js [--tiles]
-   Per tile: 20,000 triangles, 24,000 vertices, 1 MiB (21 bytes/vertex,
-   12 bytes/triangle, packed spans, lamp records and light maps). Even 27 at the cap fit the page
+/* node tools/level0/world-budget.js [--tiles] [--seed N --seeds N]
+   Per tile: 20,000 triangles, 24,000 vertices, 1 MiB (22 bytes/vertex,
+   6 bytes/triangle, packed spans, lamp records and light maps). Even 27 at the cap fit the page
    store's 48 MiB JS / 40 MiB GPU shares, with room for replacement tiles.
    That leaves 72 of 120 MiB JS for the worker and both worlds' other data,
    56 of 96 MiB GPU for render targets, textures and the classic picture.
@@ -16,6 +16,11 @@ const Mesh = require('../../level0/world/50-mesh.js');
 const Tiles = require('../../level0/world/61-tiles.js');
 const Bake = require('../../level0/world/55-bake.js');
 const MiB = 1024 ** 2, phone = 4, farMs = 300;
+const { values } = require('node:util').parseArgs({ options: {
+  seed: { type: 'string', default: '42' }, seeds: { type: 'string', default: '3' }, tiles: { type: 'boolean' }
+} });
+const first = Number(values.seed), count = Number(values.seeds);
+assert(Number.isSafeInteger(first) && Number.isSafeInteger(count) && count > 0 && Number.isSafeInteger(first + count));
 const bytes = object => Object.values(object).reduce((sum, a) => sum + (ArrayBuffer.isView(a) ? a.byteLength : 0), 0);
 const samples = [[], []], resident = [[], []];
 const fixed = n => n.toFixed(1);
@@ -43,14 +48,14 @@ function measure(seed, locations, lod) {
       set.js += js; set.gpu += gpu;
       const key = `${seed} ${kind} ${x},${z},${b},0,${lod}`;
       samples[lod].push({ key, tris, verts, js, gpu, ms, lighting, texels });
-      if (process.argv.includes('--tiles')) console.log(`${key}: ${tris} tris ${verts} verts ${texels} texels ${lighting} B light ${js} B JS ${gpu} B GPU ${fixed(ms)} ms`);
+      if (values.tiles) console.log(`${key}: ${tris} tris ${verts} verts ${texels} texels ${lighting} B light ${js} B JS ${gpu} B GPU ${fixed(ms)} ms`);
       assert(tris <= 20000 && verts <= 24000 && js <= MiB, `${key}: ${tris} tris ${verts} verts ${js} B`);
     }
     resident[lod].push(set);
     assert(set.js <= Tiles.limits.js && set.gpu <= Tiles.limits.gpu, `${seed} ${kind} resident: ${JSON.stringify(set)}`);
   }
 }
-for (const seed of [42, 43, 44]) {
+for (let seed = first; seed < first + count; seed++) {
   const locations = scenes(Gen.create(seed));
   for (const lod of [0, 1]) measure(seed, locations, lod);
 }
@@ -69,7 +74,7 @@ for (const lod of [0, 1]) {
 // Identical first request after crossing a region border, with and without
 // the worker's idle warm operation. Districts and tile cuts are always cold.
 const entry = [[], []];
-for (const seed of [42, 43, 44]) for (const warm of [0, 1]) {
+for (let seed = first; seed < first + count; seed++) for (const warm of [0, 1]) {
   const world = Gen.create(seed, { maxTiles: 24, maxRegions: 4 });
   if (warm) world.region(1, 0);
   const start = performance.now();

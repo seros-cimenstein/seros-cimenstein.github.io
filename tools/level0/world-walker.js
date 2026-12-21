@@ -56,7 +56,7 @@ function motion(world) {
     const grounded = mode === 'walk';
     const s = world.support(x, feet, z, grounded ? STEP + EPS : 0, centre);
     if (!s || !Number.isFinite(s.floor) || collar(s)) return null;
-    let slide = false, stair = null;
+    let slide = false, stair = null, toe = null;
     if (grounded) {
       if (feet - s.floor > STEP + EPS) return null;
       feet = s.floor;
@@ -77,7 +77,11 @@ function motion(world) {
       const near = world.support(px, feet, pz, STEP + EPS, edge, qx + dx, qz + dz);
       if (!near || near.floor <= feet || near.ceiling - near.floor < 1.2 - EPS) return null;
       clear = Math.min(clear, near.ceiling - near.floor);
-      return world.support(px, near.floor, pz, STEP + EPS, edge, qx, qz);
+      const far = world.support(px, near.floor, pz, STEP + EPS, edge, qx, qz);
+      if (far && x !== px && z !== pz && S.finish(far.tile, far.index, finish).floor === FLOOR.STAIR) {
+        toe = { x: px, z: pz };
+      }
+      return far;
     }
     if (!world.circle(x, z, RADIUS, (qx, qz, px, pz) => {
       let t = world.support(px, feet, pz, STEP + EPS, edge, qx, qz);
@@ -98,7 +102,7 @@ function motion(world) {
       const dz = Math.max(a[k + 3] / 1000 - z, 0, z - a[k + 6] / 1000);
       return dx * dx + dz * dz >= RADIUS * RADIUS;
     })) return null;
-    return { x, feet, z, stair, crouched: clear < 1.7 - EPS, mode: slide ? 'chute' : mode,
+    return { x, feet, z, stair, toe, crouched: clear < 1.7 - EPS, mode: slide ? 'chute' : mode,
       gx: slide ? s.gradeX : 0, gz: slide ? s.gradeZ : 0 };
   }
 
@@ -334,20 +338,45 @@ function navigator(world, draw) {
   return { next, spent };
 }
 
-// A diagonal can touch a landing while descending, or just graze a
-// rounded post corner between two clear poses on the same floor. For
-// level travel the deepest possible graze is the sagitta of a chord
-// one substep long. Resolve only that much with the live body's push.
+// On level carpet the deepest graze of a rounded post is the sagitta
+// of a chord one substep long. A short flight has a square corner instead:
+// fromTread gives the toe clearance only after crossing the first riser.
+// Slide along the second riser's exact tangent within the same substep.
 function landingContact(body, move, x, y, z, p, q) {
   const tread = p.stair || q.stair;
   if (!tread && p.feet !== q.feet) return null;
   const floor = body.supportAt(x, z, y).floorY;
   if (!Number.isFinite(floor) || Math.abs(floor - y) > STEP || (!tread && floor !== p.feet)) return null;
-  const [u, v, blocked] = body.pushOut(x, z, RADIUS, floor, q.crouched ? 1.2 : 1.7, STEP);
-  const limit = tread ? INC : RADIUS - Math.sqrt(RADIUS ** 2 - (INC / 2) ** 2) + EPS;
-  if (blocked || Math.hypot(u - x, v - z) >= limit) return null;
-  const a = move.pose(u, floor, v);
-  return a?.feet === floor && (tread ? a.stair : !a.stair) ? a : null;
+  // A tangent can round back into a diagonal corner on level carpet
+  // as well as a tread. Project to the clear side if the exact tangent
+  // fails, still testing the full radius and the original travel limit.
+  const graze = RADIUS - Math.sqrt(RADIUS ** 2 - (INC / 2) ** 2) + EPS;
+  function project(radius) {
+    const [u, v, blocked] = body.pushOut(x, z, radius, floor, q.crouched ? 1.2 : 1.7, STEP);
+    const shift = Math.hypot(u - x, v - z);
+    if (blocked || shift >= INC) return null;
+    if (!tread && shift >= graze) {
+      const between = (n, a, b) => (n - a) * (n - b) <= 0;
+      const turn = toe => toe && (
+        u === x && between(toe.x, p.x, q.x) && Math.abs(Math.abs(v - toe.z) - radius) < EPS ||
+        v === z && between(toe.z, p.z, q.z) && Math.abs(Math.abs(u - toe.x) - radius) < EPS);
+      if (!between(u, p.x, q.x) || !between(v, p.z, q.z) || !(turn(p.toe) || turn(q.toe))) return null;
+    }
+    const a = move.pose(u, floor, v);
+    return a?.feet === floor && (tread ? a.stair : !a.stair) ? a : null;
+  }
+  return tread ? project(RADIUS + EPS) : project(RADIUS) ?? project(RADIUS + EPS);
+}
+
+// The first stride off a lip starts on the floor. An odometer mark
+// before the edge still follows its grade, not the outgoing air chord.
+// Past the edge only a suspended pose is valid; never snap down the fall.
+function samplePose(world, move, p, mode, x, y, z) {
+  if (p.mode === 'walk' && mode === 'drop') {
+    const support = world.support(x, y, z, STEP + EPS);
+    if (support && y - support.floor <= STEP + EPS) mode = 'walk';
+  }
+  return move.pose(x, y, z, mode === 'chute' ? 'walk' : mode);
 }
 
 function* walk(world, { start, describe, distance = 20 * 60 * SPEED, seconds = Infinity } = {}) {
@@ -409,7 +438,7 @@ function* walk(world, { start, describe, distance = 20 * 60 * SPEED, seconds = I
         const k = Math.min(1, (next - travelled) / len);
         const mode = p.mode === 'walk' || p.mode === 'chute' ? q.mode : p.mode;
         const x = p.x + k * dx, z = p.z + k * dz, y = p.feet + k * dy;
-        let a = k > 1 - EPS ? q : move.pose(x, y, z, mode === 'chute' ? 'walk' : mode);
+        let a = k > 1 - EPS ? q : samplePose(world, move, p, mode, x, y, z);
         if (!a && mode === 'walk') a = landingContact(body, move, x, y, z, p, q);
         if (!a) throw new Error(`invalid walk interpolation at ${next} m`);
         const dt = len * k / speed;
@@ -442,8 +471,9 @@ function context(world, describe, far) {
     const key = `${rx},${rz}`;
     if (!cache.has(key)) {
       const { districts, home } = describe(world, rx, rz);
-      const structures = districts.flatMap((d) => d.structures)
-        .filter((s) => ['shaft', 'stairHall', 'lowPlaza'].includes(s.kind));
+      // The catalogue already separates great sites and shafts from
+      // d.lesser. A second list here loses newly introduced great sites.
+      const structures = districts.flatMap((d) => d.structures);
       cache.set(key, { districts, structures, home });
     }
     return cache.get(key);
@@ -536,7 +566,7 @@ function overlay(world, row, file) {
     dot(40 + i * 172, h + 27, 9, paper); dot(40 + i * 172, h + 27, 7, color);
     label(60 + i * 172, title);
   });
-  label(746, `WALK ${path.at(-1).distance} M   LIGHT UNMEASURED`);
+  label(746, `WALK ${path.at(-1).distance} M`);
   fs.writeFileSync(file, png(w, h + 54, pixels));
 }
 
@@ -547,13 +577,19 @@ function control(name, seed) {
   const rect = (x0, z0, x1, z1) => ({ x0: snap(x0), z0: snap(z0), x1: snap(x1), z1: snap(z1) });
   const b = S.build(rect(0, 0, 90, 72)), zone = b.zone();
   let start = { x: 10, z: 20, feet: 0 }, distance = 65;
-  if (name === 'post') {
+  if (name === 'lip') {
+    b.carve(rect(8, 8, 12, 10), S.plane(snap(8), snap(8), 0, 120, 0, snap(4)), 2600, zone);
+    b.carve(rect(8, 10, 12, 12), -2500, 2600, zone);
+  } else if (name === 'post') {
     b.carve(rect(8, 8, 12, 12), 0, 2600, zone);
     b.part(S.Part.RAIL, { x0: 10000, x1: 10050, z0: 9500, z1: 10000, y0: 0, y1: 1100 });
   } else if (name === 'risers') {
     b.carve(rect(8, 7, 12, 8), 0, 3000, zone);
+    b.carve(rect(12, 7, 13, 9), 0, 3000, zone);
     b.stairs(rect(8, 8, 12, 9), { axis: 'z', floor: 0, rise: 720, going: 1,
       ceiling: 3000, zone: b.zone({ floor: FLOOR.STAIR }) });
+    b.stairs(rect(60, 4, 64, 8), { axis: 'z', floor: 0, rise: 2400, going: 1,
+      ceiling: 4600, zone: b.zone({ floor: FLOOR.STAIR }) });
   } else if (name === 'turn') {
     b.carve(rect(10, 10, 11.5, 21.25), 0, 2600, zone);
     b.carve(rect(10, 21.25, 66, 23.75), 0, 2600, zone);
@@ -607,19 +643,49 @@ function selftest(opts) {
   });
   require('./world-eye.js').measure(timeline, {});
   const onsets = timeline.filter((p) => p.change).map((p) => p.seconds);
-  const risers = motion(control('risers', opts.seed).world);
+  const stairs = control('risers', opts.seed).world, risers = motion(stairs);
+  const stairBody = require('../../level0/feel/body-world-spans.js').spans(stairs);
+  const tread = risers.pose(63.65, 0.6, 4.78);
+  const side = risers.pose(12.305, 0, 8.36), foot = risers.pose(12.255, 0, 8.246);
   const rail = control('post', opts.seed).world, post = motion(rail);
+  const lip = control('lip', opts.seed).world, ramp = motion(lip);
+  const toe = ramp.pose(10, 0.06, 9.98);
+  const beforeLip = samplePose(lip, ramp, toe, 'drop', 10.01, toe.feet, 9.99);
+  const afterLip = samplePose(lip, ramp, toe, 'drop', 10.04, toe.feet, 10.02);
   const body = require('../../level0/feel/body-world-spans.js').spans(rail);
   const a = post.pose(9.9625, 0, 10.299), b = post.pose(10.0875, 0, 10.299);
+  const dz = 1 / Math.hypot(1, 0.1), dx = dz * 0.1;
+  const x = 10.05 + dx * 0.299, z = 10 + dz * 0.299;
+  const from = post.pose(x + dz * 0.06, 0, z - dx * 0.06), to = post.pose(x - dz * 0.06, 0, z + dx * 0.06);
+  const diagonal = from && to && landingContact(body, post, x, 0, z, from, to);
+  const sites = context(null, () => ({ districts: [
+    { structures: [{ kind: 'court' }], lesser: { kind: 'atrium' } },
+    { structures: [{ kind: 'shaft' }] }
+  ] }), 1).structures({ x: 0, z: 0 });
   const tests = [
+    [sites.map(s => s.kind).join(',') === 'court,shaft', 'great catalogue includes the court and shaft, not a lesser atrium'],
     ...require('./world-reveal.js').instrumentTests(),
     ...require('./world-eye.js').instrumentTests(),
+    [!ramp.pose(10.01, toe.feet, 9.99, 'drop') && beforeLip?.mode === 'walk' &&
+      Math.abs(beforeLip.feet - 0.0603) < EPS && afterLip?.mode === 'drop' && afterLip.feet === toe.feet &&
+      !samplePose(lip, ramp, toe, 'drop', 12.1, toe.feet, 10.02),
+      'sloping lip: follow the last 0.3 mm rise, stay in air over a 2.5 m fall, reject the wall'],
     [a && b && !post.pose(10.025, 0, 10.299) &&
       landingContact(body, post, 10.025, 0, 10.299, a, b)?.z === 10.3 &&
       !landingContact(body, post, 10.025, 0, 10.28, a, b),
       'two clear level poses: resolve a 1 mm post graze, not a 2 cm penetration'],
+    [diagonal && !post.pose(x, 0, z) && Math.hypot(diagonal.x - 10.05, diagonal.z - 10) >= RADIUS &&
+      Math.hypot(diagonal.x - x, diagonal.z - z) < 0.0011,
+      'diagonal graze between clear poses: project a 1 mm contact outside the full post radius'],
     [post.pose(9.702, 0, 10.228) && !post.pose(9.749, 0, 10.115),
       'rail corner: 37.5 cm clear of centre passes, 27.6 cm blocks'],
+    [landingContact(stairBody, risers, 63.74, 0.45, 4.78, tread, tread)?.feet === 0.6 &&
+      !landingContact(stairBody, risers, 63.9, 0.45, 4.78, tread, tread),
+      'tread tangent at 64 m: resolve a 4 cm contact, never a 20 cm penetration'],
+    [side && foot && !risers.pose(12.28, 0, 8.303) &&
+      landingContact(stairBody, risers, 12.28, 0, 8.303, side, foot)?.x === 12.3 &&
+      !landingContact(stairBody, risers, 12.28, 0, 8.67, side, foot),
+      'level carpet beside a short stair: follow the second riser tangent only within the crossing'],
     [risers.pose(10, 0, 7.98)?.feet === 0 && !risers.pose(8.26, 0, 7.98),
       'toe reaches the second riser while the heel is still on carpet'],
     [risers.pose(10, 0.36, 8.49)?.feet === 0.36 && !risers.pose(8.26, 0.36, 8.49),
@@ -676,7 +742,7 @@ function main(name) {
       const gen = opts.fixture ? null : require('../../level0/world/20-generate.js');
       const source = gen ? 'generated' : 'synthetic fixture';
       const seconds = opts.minutes * 60, distance = Math.floor(seconds * SPEED);
-      console.log(`${tag} ${source}: ${opts.seeds} seeds, ${opts.minutes} minutes each, light unmeasured`);
+      console.log(`${tag} ${source}: ${opts.seeds} seeds, ${opts.minutes} minutes each`);
       for (let n = 0; n < opts.seeds; n++) {
         const seed = opts.seed + n;
         let world, row;

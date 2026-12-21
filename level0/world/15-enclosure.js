@@ -219,7 +219,7 @@
     const stepped = kind === 'splitSteps' || kind === 'landing';
     const rise = stepped || kind === 'carpetRise' ? draw(4, 9) * 100 : 0;
     const deep = kind === 'dogleg' || kind === 'throat' || kind === 'narrowLane' || rise || kind === 'squeeze';
-    const start = deep ? 0 : draw(3, 5);
+    const start = deep ? 0 : draw(kind === 'lowSide' ? 4 : 3, 5);
     const wall = deep ? draw(10, depth - 8) : leaf ? draw(6, 8) : draw(2, 4);
     const end = start + wall, roof = draw(23, 31) * 100;
     const back = box(2, end, length - 2, depth - 2);
@@ -258,9 +258,11 @@
         p.air(q, S.plane(a.x, a.z, datum, axis === 'x' ? delta : 0, axis === 'z' ? delta : 0, end), h, room);
       } else {
         const low = draw(12, 15) * 100;
-        air(box(x, 0, x + width, 3), roof);
-        air(box(x, 3, x + width, end), low);
-        Joins.record(p, kind, box(x, 3, x + width, end), axis, datum, low, front, room);
+        air(box(x, 0, x + width, 4), roof);
+        const passage = box(x, 4, x + width, end);
+        air(passage, low);
+        p.ops.push(b => b.solid(box(2, end, length - 2, end + 4), datum + low));
+        Joins.record(p, kind, box(x, 4, x + width, end + 4), axis, datum, low, front, room);
         return;
       }
       Joins.record(p, kind, q, axis, datum, h - datum, front, room, { rise });
@@ -294,7 +296,20 @@
       if (x > 6) air(box(0, 0, x - 2, projection));
       if (x + width < length - 6) air(box(x + width + 2, 0, length, projection));
     }
-    opening(kind, box(x, start, x + width, end), kind === 'lowSide' ? draw(12, 15) * 100 : roof, { door: leaf });
+    const height = kind === 'lowSide' ? draw(12, 15) * 100 : roof;
+    opening(kind, box(x, start, x + width, end), height, { door: leaf });
+    if (kind === 'lowSide') {
+      // The low ceiling belongs to both rooms, not to the thickness
+      // of the wall. There is no high preview in this low bay.
+      const apron = box(2, -4, length - 2, 0);
+      if (p.info.section.spaces.some(s => s.floor === 'raisedWing' && overlap(s.rect, apron))) {
+        p.air(apron, datum, datum + height);
+      }
+      p.ops.push(b => {
+        b.solid(lobby, datum + height);
+        b.solid(box(2, end, length - 2, end + 4), datum + height);
+      });
+    }
     if (deep) return;
     const preview = ['window', 'highSlit', 'floorSlit', 'hairline'].find(name => Joins.chance(p, draw, name));
     if (!preview) return;
@@ -305,7 +320,7 @@
     const sill = preview === 'window' ? draw(780, 1110) : preview === 'highSlit' ? roof - draw(490, 810) : 0;
     const h = preview === 'window' ? draw(760, 1040) : preview === 'hairline' ? roof :
       preview === 'highSlit' ? draw(200, 400) : draw(250, 750);
-    opening(preview, box(offset, start, offset + span, end), h, { sill, glass: preview === 'window', view: true });
+    if (sill + h <= height) opening(preview, box(offset, start, offset + span, end), h, { sill, glass: preview === 'window', view: true });
   }
   function infill(p, recesses) {
     const draw = p.stream('district.infill'), grain = draw(0, 1);

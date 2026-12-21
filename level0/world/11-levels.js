@@ -17,7 +17,7 @@
     node ? optional('./40-joins.js') : root.WorldJoins);
   root.WorldLevels = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function ({ BAND }, D, S, { FLOOR }, Structures, Joins) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function ({ BAND, rng }, D, S, { FLOOR }, Structures, Joins) {
   const { rect, width, depth, grow, middle, frame } = D;
   function entry(plan, r, baseY) {
     const { kind, params, y0, y1, ports } = plan;
@@ -27,7 +27,7 @@
 
   // Extend the upper landing (or the room beneath the plaza) along the
   // outer wall. The flight is separate from the walk through the building.
-  function terrace(p, r, a, draw) {
+  function terrace(r, a, draw) {
     const x = a.side.endsWith('x'), axis = x ? 'z' : 'x';
     const length = x ? depth(r) : width(r), pos = a[axis] - r[axis + '0'];
     const rise = Math.abs(a.y), run = Math.ceil(rise / draw(120, 150));
@@ -39,15 +39,23 @@
     const deck = box(-landing, 0, landing, w), flight = box(landing, 0, landing + run, w);
     const shell = box(-landing - 2, 0, landing + run, w + 2);
     const apron = box(landing + run, 0, landing + run + 6, w);
+    return { deck, flight, apron, shell, axis: (sign === (a.y < 0) ? '' : '-') + axis };
+  }
+  function buildTerrace(p, a) {
+    const { deck, flight, apron, shell, axis } = a.access, rise = Math.abs(a.y);
     const top = Math.max(0, a.y) + 2600;
     const room = p.zone(deck), steps = p.zone(flight, room + 1, FLOOR.STAIR);
     p.taken.push(grow(shell, 2), apron); p.mask.push([shell, 0]);
     p.close(shell);
+    // A foot still on the second tread can already be under the fold.
+    // Give the approach a full landing before it reaches a low ceiling.
+    if (p.info.section.spaces.some(s => s.ceiling === 'dropped' && D.overlap(s.rect, apron))) {
+      p.air(apron, 500, 2600);
+    }
     p.air(deck, a.y, a.y + Math.min(2600, a.height), room);
-    p.ops.push(b => b.stairs(flight, { axis: (sign === (a.y < 0) ? '' : '-') + axis,
+    p.ops.push(b => b.stairs(flight, { axis,
       floor: Math.min(a.y, 0), rise, going: 1, ceiling: top, zone: steps }));
     p.storey(Math.sign(a.y));
-    return { deck, flight, apron };
   }
 
   function reserve(seed, site, cell) {
@@ -63,7 +71,21 @@
     const left = Math.max(core.x0 + 44, Math.min(x - Math.floor(w / 2), core.x1 - 44 - w));
     const top = Math.max(core.z0 + 44, Math.min(z - Math.floor(d / 2), core.z1 - 44 - d));
     const r = rect(left, top, left + w, top + d);
-    return { plan, r };
+    const item = plan && entry(plan, r, 0);
+    if (item) {
+      const { outlook } = plan;
+      item.outlook = { ...outlook, x: left + outlook.x, z: top + outlook.z };
+      const draw = rng(seed, 'structure.aprons', cell.x, cell.z);
+      for (const a of item.ports) {
+        a.apron = draw(7, 13);
+        if (!a.y) a.reach = draw(44, 88);
+        else if (a.role !== 'view') {
+          a.access = terrace(r, a, draw);
+          a.walk = true;
+        }
+      }
+    }
+    return { plan, r, item };
   }
 
   // Plan a shallow horizontal window band towards an *actual* ground-floor
@@ -74,6 +96,9 @@
     region.vistas = [];
     region.precincts = [];
     if (!Structures) return;
+    // Vista bands cross and overlap. They share one trim line even
+    // where two differently sized ports illuminate the same partition.
+    const sill = rng(seed, 'region.vistas', region.rx, region.rz)(116, 124) * 10;
     const sites = [region.site, ...region.shafts].map(site => ({ site, cell: region.districts[site.district] }));
     for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) {
       if (!x && !z) continue;
@@ -84,7 +109,7 @@
       const { plan, r } = reserve(seed, site, cell);
       if (site.kind !== 'shaft') region.precincts.push(r);
       for (const a of plan.ports) {
-        if (a.y || a.role !== 'approach') continue;
+        if (a.y || a.role !== 'approach' || a.height <= 1240) continue;
         const { box } = frame(r.x0 + a.x, r.z0 + a.z, a.side);
         const half = Math.min(12, Math.floor(a.width / 2) + 2);
         // An oblique glance across an adjoining floor should catch the
@@ -95,7 +120,7 @@
           const w = half + (shaft ? 6 : 20 * (v / stride + 1));
           const band = box(-w, v, w, Math.min(v + stride, reach));
           if (!D.overlap(region.bounds, band)) continue;
-          region.vistas.push({ rect: band, axis: a.side[1], sill: 1120 + half * 10,
+          region.vistas.push({ rect: band, axis: a.side[1], sill,
             head: Math.min(2020, a.height), clear: box(-half, v, half, Math.min(v + stride, reach)) });
         }
       }
@@ -121,9 +146,11 @@
     }
     if (!doors.length) return;
     const wing = p.zone(item.rect), stride = p.stream('shaft.wings')(3, 4);
-    p.upper.push((b, band) => {
+    p.wings.push((b, band) => {
+      // The ordinary plate straddles zero. Its lower half also needs
+      // the upper shaft mouths when resolving jambs on the shared seam.
       const lo = Math.floor((band * bandHeight - 8000) / pitch);
-      const hi = Math.floor((band + 1) * bandHeight / pitch);
+      const hi = Math.floor((band === -1 ? 1 : band + 1) * bandHeight / pitch);
       for (let i = lo; i <= hi; i++) {
         if (Math.abs(i) < 5 || i % stride) continue;
         const draw = p.stream('shaft.wing.' + i);
@@ -148,28 +175,33 @@
     const site = [region.site, ...region.shafts].find(s => s.district === info.index);
     if (!site) return;
     const { kind } = site, shaft = kind === 'shaft';
-    const { plan, r } = reserve(seed, site, cell), { x0: left, z0: top } = r;
+    const { plan, r, item } = reserve(seed, site, cell), { x0: left, z0: top } = r;
     p.close(r); p.mask.push([r, 0]); p.taken.push(grow(r, 3));
     if (!plan) { info.structures.push({ kind, rect: r, missing: true, ports: [], baseY: 0 }); return; }
-    const item = entry(plan, r, 0), draw = p.fixed('structure.aprons');
     info.structures.push(item);
-    p.ops.push((b, band) => Structures.build(b, left, top, 0, plan, band));
+    const rooms = Structures.fittings(p, item);
+    if (plan.params.decks) {
+      p.storey(plan.y0 / plan.params.pitch);
+      p.storey(plan.y0 / plan.params.pitch + plan.floors - 1);
+    }
+    p.ops.push((b, band) => Structures.build(b, left, top, 0, plan, band, rooms));
     for (const a of item.ports) {
       const { box } = frame(a.x, a.z, a.side);
       const half = Math.floor(a.width / 2);
-      const apron = box(-half, 0, a.width - half, draw(7, 13));
+      const apron = box(-half, 0, a.width - half, a.apron);
       p.taken.push(apron);
       // Keep the view through the opening as well as the threshold. An
       // isolated entrance behind a row of fins isn't a useful landmark.
-      if (!a.y) p.taken.push(box(-half - 2, 0, a.width - half + 2, draw(44, 88)));
+      if (!a.y) p.taken.push(box(-half - 2, 0, a.width - half + 2, a.reach));
       if (a.role === 'view') {
         // The high window really looks into the adjacent hall.
         p.air(apron, p.info.datum, a.y + a.height + 600, p.zone(apron));
-      } else if (a.y) {
-        a.access = terrace(p, r, a, draw);
-        // The catalogue's lower portal becomes walkable only now that
-        // the district has actually supplied its outside flight.
-        if (a.role === 'return') a.walk = true;
+      } else if (a.access) buildTerrace(p, a);
+      else if (kind === 'enclosures' || kind === 'lowPlaza') {
+        // Under the same low lid before reaching either jamb. The hall
+        // already carries this height beyond the wall on its own side.
+        const bay = box(-half - 6, 0, half + 6, a.apron);
+        p.close(bay); p.air(bay, 0, a.height);
       }
     }
     if (shaft) { p.storey(-1); p.storey(1); landings(p, item); }
@@ -317,6 +349,9 @@
       ops.push(b => {
         b.solid(apron, base, roof);
         b.stairs(flight, { axis: 'z', floor: base, rise, going: 1, ceiling: roof, zone: stairs });
+        // The stair opens onto the common carpet, not the loft above
+        // it. Close the loft's back wall even if a tall hall abuts it.
+        if (third) b.solid(rect(r.x0, r.z1 - 2, r.x1, r.z1), high + loftRise, loftRoof);
       });
       const box = map(flight), axis = swap ? 'x' : 'z';
       const ports = [0, 1].map(i => ({ ...middle(box), [axis]: box[axis + i],
@@ -383,7 +418,10 @@
       rect(r.x1 - form(Math.floor(outer / 2), outer - 4), r.z1 - form(Math.floor(d / 4), d - front), r.x1, r.z1) : null;
     if (notch) {
       close(notch);
-      air(notch, 0, form(25, 42) * 100, base ? above : below);
+      // When the gallery rises above this bay, keep a slab below
+      // the upper floor. Coincident ceiling and floor edges pinch shut.
+      const head = form(25, 42) * 100;
+      air(notch, 0, base ? head : Math.min(head, high - 300), base ? above : below);
     }
     rooms('+x');
     if (!third) rooms('-x');
@@ -428,9 +466,20 @@
     const count = Math.max(2, Math.round(D.area(cell.core) / (info.section.calm ? 48000 : 16000)));
     const centres = info.overlook ? [middle(info.overlook.rect)] : [];
     info.returns = [];
-    for (let i = 0; i < count * 3 && info.returns.length < count; i++) {
-      const axis = draw(0, 1) ? 'x' : 'z', up = draw(0, 2) === 0;
-      const w = 2 * draw(5, i < count ? 15 : 8);
+    // Long sight strips can consume every broad landing. Try compact
+    // sunken returns before leaving a wing entirely flat, or most of
+    // a normal-height field with no change in section.
+    const attempts = count * 3;
+    // The collar and the great site already have dedicated approaches
+    // covering the centre of the plate; do not count that area twice.
+    const plain = !p.home && info.index !== p.region.site.district &&
+      info.typology === 'openField' && info.section.band === 'ordinary';
+    const minimum = plain ? Math.ceil(count / 2) : 1;
+    for (let i = 0; i < attempts + 4 && info.returns.length < count; i++) {
+      const narrow = i >= attempts;
+      if (narrow && (info.section.calm || info.returns.length >= minimum)) break;
+      const axis = draw(0, 1) ? 'x' : 'z', up = !narrow && draw(0, 2) === 0;
+      const w = 2 * draw(5, narrow ? 6 : i < count ? 15 : 8);
       const rise = draw(29, 38) * 100;
       // A 30 cm shoe sweep can touch two of these quarter-metre treads.
       // Their combined rise must still be within the body's step limit.
@@ -439,13 +488,13 @@
       const end = a + landing + b;
       // In the less crowded wings a thick spine can run beside the
       // flight. It stops the high end reading as a detached stair prop.
-      const web = edge(0, 3) ? edge(3, 7) * 2 : 0;
+      const web = !narrow && edge(0, 3) ? edge(3, 7) * 2 : 0;
       const width = w + web;
       let r, best = -1;
       // Spread the cuts throughout the shared plate. Never use a sight
       // reservation as spare floor, not even for a sunken flight.
       for (let j = 0; j < 4; j++) {
-        const q = p.place(draw, axis === 'x' ? end : width, axis === 'x' ? width : end, 6, 14);
+        const q = p.place(draw, axis === 'x' ? end : width, axis === 'x' ? width : end, 6, narrow ? 180 : 14);
         if (!q) continue;
         const c = middle(q);
         let nearest = Infinity;
@@ -466,21 +515,22 @@
       const lower = up ? p.common : p.zone(room);
       p.taken.push(r); p.close(r);
       if (up) {
-        // A hanging ceiling may otherwise end on the exact edge of a
-        // tread. Leave standing room beside the exposed side of the stair.
+        // An adjacent wing's ceiling can meet a riser at exactly the
+        // same height. Continue the stairwell roof a metre past each
+        // exposed flank; no zero-thickness edge between air columns.
         for (const lip of web ? [-4] : [-4, w]) {
           const side = box(lip, 0, lip + 4, end);
-          if (!info.section.spaces.some(s => s.ceiling === 'dropped' && D.overlap(s.rect, side))) continue;
           p.taken.push(side);
-          p.air(side, base + 500, base + 2600);
+          p.air(side, base + 500, roof);
         }
         p.mask.push([first, 0], [last, 0]);
         p.air(room, high, roof, upper);
         p.air(room, low, high - draw(7, 11) * 50, lower);
-        // On an ordinary open floor leave a double-height strip beside
-        // the raised landing. Keep the tall and compressed wings' roof
-        // lines intact. The climb looks back down into the lower walk.
-        if (web && info.typology === 'openField' && info.section.band === 'ordinary' && !info.section.calm) {
+        // A projecting throat cuts off the long view down a lane. Open
+        // the side of its raised landings back onto the lower walk, as
+        // in an open field. Keep tall and compressed roof lines intact.
+        const lane = info.typology === 'lanes' && p.look.edgeJoin === 'throat';
+        if (web && (info.typology === 'openField' || lane) && info.section.band === 'ordinary' && !info.section.calm) {
           const rim = p.fixed(`folded.rim.${room.x0}.${room.z0}`);
           const along = axis === 'x' ? 'z' : 'x';
           const start = a + 2 * rim(1, 2), stop = a + landing - 2 * rim(1, 2);
@@ -493,11 +543,41 @@
       } else {
         p.mask.push([r, 0]);
         p.air(room, low, roof, lower);
+        // Carry each high landing round the flank of the first few
+        // treads. A sunken carpet beside a flight otherwise invites
+        // a sideways step onto a riser at the body's step limit.
+        for (const [lo, hi, count] of [[0, 6, a], [end - 6, end, b]]) {
+          for (const lip of web ? [-2] : [-2, w]) {
+            const side = box(lip, lo, lip + 2, hi);
+            for (const s of info.section.spaces) {
+              if (s.floor !== 'sunk' || !D.contains(s.rect, side)) continue;
+              const tread = Math.round((350 - s.rise) * count / rise);
+              if (Math.round(tread * rise / count) + s.rise === 350) {
+                p.ops.push(b => b.solid(side, base + s.rise, base));
+              }
+            }
+          }
+        }
+        // On a broad split landing without a spine, let a return wall
+        // hide the opposite flight until halfway across the landing.
+        if (info.typology === 'splitLevel' && !web && w >= 20 && landing >= 22) {
+          const mid = a + landing / 2;
+          const screen = box(0, mid - 1, w / 2, mid + 1);
+          p.ops.push(b => b.solid(screen, low, roof));
+        }
       }
       const entry = box(0, -6, w, 0), exit = box(0, end, w, end + 6);
       for (const patch of [entry, exit]) {
         p.taken.push(patch); p.close(patch);
-        p.air(patch, base, up ? roof : base + 2600);
+        p.air(patch, base, roof);
+      }
+      // Keep a side-on soffit from folding over the first riser. The
+      // adjoining landing widens to meet the wall beside the stair.
+      if (up && web) for (const [lo, hi] of [[-6, 0], [end, end + 6]]) {
+        const landing = box(0, lo, width, hi);
+        if (info.section.spaces.some(s => s.ceiling === 'dropped' && D.overlap(s.rect, landing))) {
+          p.air(landing, base + 500, roof);
+        }
       }
       for (const [flight, forward, begin, stop] of [[first, up, 0, a], [last, !up, a + landing, end]]) {
         const stair = p.zone(flight, undefined, FLOOR.STAIR);
@@ -569,6 +649,9 @@
       blocked.push(s.rect);
       for (const port of s.ports) if (port.access) blocked.push(port.access.deck, port.access.flight);
     }
+    // The footing of a stepped or excavated hall can otherwise roof
+    // over the entire lower street, leaving no room for an overlook.
+    if (info.lesser) blocked.push(info.lesser.rect);
     for (const o of info.section.oddities) if (o.kind === 'carpetPit') blocked.push(o.rect);
     // The arm can continue below the bearing web at a stair's side.
     const usable = (r, end) => {
@@ -585,9 +668,14 @@
       const centre = middle(hall)[axis] + pier(-14, 14);
       const depth = Math.floor(wide / 2) + pier(0, 1);
       const cross = first[u + '0'] < hall[u + '0'] ? hall[u + '1'] - depth : hall[u + '0'];
-      // Twin lanes already have close-set returns at both ends.
-      const web = info.typology !== 'lanes' && { [axis + '0']: centre, [axis + '1']: centre + pier(2, 5),
+      // Even the narrow lanes occasionally reveal a wider bay beyond
+      // the return. Interrupt the long diagonal on the far side only.
+      const web = { [axis + '0']: centre, [axis + '1']: centre + pier(2, 5),
         [u + '0']: cross, [u + '1']: cross + depth };
+      const long = hall[axis + '1'] - hall[axis + '0'] >= 176;
+      const compressed = long && { ...hall, [axis + '0']: centre - pier(30, 42), [axis + '1']: centre + pier(42, 55) };
+      const clearance = pier(19, 23) * 100;
+      const carpet = long && p.zone(compressed, undefined, FLOOR.FELT, clearance);
       cuts.push([hall, level]);
       for (const [r] of cuts) blocked.push(r);
       p.upper.push(builder => {
@@ -604,9 +692,16 @@
           builder.solid(wall);
         }
         for (const [r, floor] of cuts) builder.carve(r, floor, ceiling, id);
-        if (web) builder.solid(web, level, ceiling);
+        if (long) {
+          builder.solid(compressed, level, ceiling);
+          builder.carve(compressed, level, level + clearance, carpet);
+        }
+        builder.solid(web, level, ceiling);
       });
-      overlook(p, hall, axis, level, id, web);
+      if (long) {
+        overlook(p, { ...hall, [axis + '1']: centre }, axis, level, id, web);
+        overlook(p, { ...hall, [axis + '0']: centre }, axis, level, id, web);
+      } else overlook(p, hall, axis, level, id, web);
       a.linked = b.linked = true;
     }
     for (const a of bays) {
@@ -677,8 +772,12 @@
               cuts.push([corner, level], [shift(slice(13, d)), level]);
               const edge = axis + (sign > 0 ? '0' : '1');
               const jamb = { ...interior, [edge]: hall[edge] + sign * offset };
-              const neck = back ? jamb[u + '0'] : jamb[u + '1'] - 7;
-              cuts.push([along(sign > 0 ? jamb[edge] : jamb[edge] - 12, neck, 12, 7), level]);
+              // Short blind legs (under three lane widths) leak a
+              // diagonal past the far cheek. Carry that wall another
+              // half metre, keeping the full width of the first bend.
+              const width = d - 13 < 6 * throat ? 5 : 7;
+              const neck = back ? jamb[u + '0'] : jamb[u + '1'] - width;
+              cuts.push([along(sign > 0 ? jamb[edge] : jamb[edge] - 12, neck, 12, width), level]);
               interior = { ...jamb, [edge]: jamb[edge] + sign * 12 };
             }
           }

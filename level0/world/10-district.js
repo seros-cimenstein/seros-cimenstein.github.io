@@ -6,10 +6,11 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./01-base.js') : root.WorldBase,
-    node ? require('./03-spans.js') : root.WorldSpans);
+    node ? require('./03-spans.js') : root.WorldSpans,
+    node ? require('./06-looks.js') : root.WorldLooks);
   root.WorldDistrict = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, S) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Base, S, Looks) {
   const rect = (x0, z0, x1, z1) => ({ x0, z0, x1, z1 });
   const width = r => r.x1 - r.x0, depth = r => r.z1 - r.z0;
   const area = r => width(r) * depth(r);
@@ -31,6 +32,214 @@
   }
   const opposite = side => (side[0] === '+' ? '-' : '+') + side[1];
   const sides = ['-x', '+x', '-z', '+z'];
+
+  // Find wall mouths in the *finished* air, including recesses, district
+  // gates, and accidental gaps between aligned wall ends. A jamb has two
+  // solid columns of depth and an exposed face. A pair needs an unbroken
+  // apron; a step across open floor or between parallel walls isn't one.
+  function mouths(t, visit) {
+    const { columns: c, x0, x1, z0, z1 } = t, w = x1 - x0;
+    function face(x, z, k, du, dv, limit) {
+      // Exactly one side of the jamb must be open. Only that orientation
+      // can qualify; a second walk in the opposite direction cannot.
+      if (c[k - 2 * du]) return;
+      if (c[k - du + dv]) {
+        if (c[k - du - dv]) return;
+        dv = -dv;
+      } else if (!c[k - du - dv]) return;
+      let n = 0;
+      while (n < limit && c[k + n * du]) {
+        if (!c[k + n * du - dv] || !c[k + n * du + dv]) return;
+        n++;
+      }
+      const end = k + n * du;
+      if (n < 3 || n === limit || c[end + dv] || !c[end - dv] || c[end + du]) return;
+      visit(x, z, k, du, dv, n);
+    }
+    for (let z = z0 + 1; z < z1 - 1; z++) for (let x = x0 + 1, k = (z - z0) * w + 1; x < x1 - 1; x++, k++) {
+      if (!c[k]) continue;
+      if (!c[k - w]) face(x, z, k, w, 1, z1 - z);
+      if (!c[k - 1]) face(x, z, k, 1, w, x1 - x);
+    }
+  }
+
+  // Run the room's ceiling out past its jambs. Test the neighbouring
+  // stack before cutting: a deck takes precedence over an upward step.
+  // Preserve the floor, room and other storeys under each changed tile.
+  function landings(b, t, { openings, gates, section }) {
+    const { columns, offsets, planes } = t, w = width(t);
+    const height = i => planes[6 * i + 2];
+    const levels = new Float64Array(planes.length / 6);
+    for (let i = 0; i < levels.length; i++) levels[i] = planes[6 * i + 3] || planes[6 * i + 4] ? NaN : height(i);
+    const flat = i => !Number.isNaN(levels[i]);
+    const px = k => t.x0 + k % w, pz = k => t.z0 + Math.floor(k / w);
+    const elevation = (k, i) => flat(i) ? levels[i] : 1000 * S.height(t, i, (px(k) + .5) / 4, (pz(k) + .5) / 4);
+    // The mouths can touch thousands of columns, but usually one storey
+    // per column. Keep a direct index to its short list of participating
+    // spans. The array still visits them in first-encounter order.
+    const first = new Uint32Array(columns.length), stack = [], aprons = [], fixed = new Set();
+    // Keep the advertised head of every fitted opening, including a
+    // change of carpet with no wall. Adapt the adjoining room instead.
+    for (const { kind, rect: r, y, height } of openings) {
+      if (!['wallEnd', 'broad', 'door', 'pair', 'row', 'throat', 'narrowLane', 'dogleg', 'lowSide', 'squeeze', 'finish'].includes(kind)) continue;
+      for (let z = r.z0; z < r.z1; z++) for (let x = r.x0; x < r.x1; x++) {
+        const k = (z - t.z0) * w + x - t.x0;
+        const j = level(k, y);
+        if (j != null && elevation(k, t.ceiling[j]) === y + height) fixed.add(k + columns.length * (j - offsets[columns[k]]));
+      }
+    }
+    // A gate is owned by two plans. Keep its agreed ceiling when an
+    // oblique avenue drops lower on just one side of the dividing line.
+    for (const g of gates) {
+      const { box } = frame(g.x, g.z, opposite(g.side));
+      const r = box(-g.width / 2, 0, g.width / 2, 4);
+      if (!section.spaces.some(s => s.floor === 'terraced' && overlap(s.rect, r))) continue;
+      for (let z = r.z0; z < r.z1; z++) for (let x = r.x0; x < r.x1; x++) {
+        const k = (z - t.z0) * w + x - t.x0, i = level(k, g.y);
+        if (i != null && height(t.ceiling[i]) === g.y + g.height) fixed.add(k + columns.length * (i - offsets[columns[k]]));
+      }
+    }
+    // Two nearby openings may share a landing or meet at right angles.
+    // Resolve the plane once per connected set of crossing columns, not
+    // in scan order (last-writer wins can leave a strip at the other lip).
+    function root(a) {
+      while (a.parent) {
+        if (a.parent.parent) a.parent = a.parent.parent;
+        a = a.parent;
+      }
+      return a;
+    }
+    function group(k, i, create = true) {
+      const next = first[k];
+      for (let id = next; id; id = stack[id - 1].next) {
+        const a = stack[id - 1];
+        if (a.i === i) return root(a);
+      }
+      if (!create) return;
+      const key = k + columns.length * (i - offsets[columns[k]]);
+      const top = i + 1 < offsets[columns[k] + 1] ? height(t.floor[i + 1]) - 400 : Infinity;
+      const a = { k, i, top, head: Math.round(elevation(k, t.ceiling[i])), plane: t.ceiling[i],
+        fixed: fixed.has(key), next, parent: null };
+      first[k] = stack.push(a);
+      return a;
+    }
+    function join(a, b) {
+      if (a === b) return;
+      b.parent = a;
+      a.top = Math.min(a.top, b.top);
+      if (b.fixed || a.head > a.top || !flat(a.plane) && flat(b.plane) && b.head <= a.top) {
+        a.head = b.head; a.plane = b.plane;
+      }
+      a.fixed ||= b.fixed;
+    }
+    function level(k, y) {
+      const id = columns[k];
+      for (let i = offsets[id]; i < offsets[id + 1]; i++) {
+        const f = elevation(k, t.floor[i]);
+        if (Math.abs(f - y) <= 350 && elevation(k, t.ceiling[i]) - Math.max(f, y) >= 1150) return i;
+      }
+    }
+    mouths(t, (x, z, start, du, dv, n) => {
+      const deep = !columns[start - du + 3 * dv] && !columns[start + n * du + 3 * dv];
+      for (let u = 0; u < n; u++) {
+        const k = start + u * du, id = columns[k];
+        for (let i = offsets[id]; i < offsets[id + 1]; i++) {
+          const y = elevation(k, t.floor[i]), head = elevation(k, t.ceiling[i]);
+          if (head - y < 1150) continue;
+          // Identical flat stacks share both the level and the ceiling.
+          const uniform = flat(t.floor[i]) && flat(t.ceiling[i]);
+          if (!(uniform && columns[k + dv] === id) && level(k + dv, y) == null) continue;
+          const j = uniform && columns[k - dv] === id ? i : level(k - dv, y);
+          if (j == null) continue;
+          const a = group(k, i), other = group(k - dv, j);
+          // In a narrow, deep recess take the room ceiling into the
+          // pocket instead of planting a downstand in the open field.
+          const inward = deep && n <= 8 && !a.fixed && other.head <= a.top &&
+            other.head - y >= 1700 && flat(other.plane);
+          if (inward) join(other, a);
+          else join(a, other);
+          if (elevation(k - dv, t.ceiling[j]) !== head) {
+            const outside = group(k, i).head === head;
+            aprons.push(outside ? { k, i, y, dv } : { k: k - dv, i: j, y, dv: -dv });
+          }
+        }
+      }
+    });
+    // Give a landing up to a metre of depth, stopping at another opening,
+    // a stair or the next storey. Never cut into a slab to gain height.
+    for (const { k, i, y, dv } of aprons) {
+      for (let d = 2; d <= 4; d++) {
+        const q = k - d * dv;
+        if (q < 0 || q >= columns.length || Math.abs(px(q) - px(k)) > d) break;
+        const j = level(q, y);
+        if (j == null || !flat(t.ceiling[j])) break;
+        const a = group(k, i), other = group(q, j);
+        if (other.fixed || other.top < a.head || a.head - elevation(q, t.floor[j]) < 1200) break;
+        if (other.plane !== t.ceiling[j] && other.head < a.head) break;
+        join(a, other);
+      }
+    }
+    // A shoulder between two crossing aprons needs two q of thickness.
+    // Share the lower lid across a narrow return. When extending a high
+    // ceiling, remove the last sliver of its old soffit too.
+    function adjacent(k, y) {
+      const i = level(k, y);
+      if (i == null) return;
+      const head = group(k, i, false)?.head ?? elevation(k, t.ceiling[i]);
+      return { k, i, head };
+    }
+    for (const entry of stack) {
+      const { k, i } = entry, a = root(entry);
+      if (a.plane === t.ceiling[i]) continue;
+      const old = elevation(k, t.ceiling[i]);
+      const y = elevation(k, t.floor[i]);
+      for (const step of [1, w]) {
+        const left = adjacent(k - step, y), right = adjacent(k + step, y);
+        if (left && right && Math.min(left.head, right.head) > a.head) {
+          for (const next of [left, right]) {
+            const other = group(next.k, next.i);
+            if (other.fixed || a.head - elevation(next.k, t.floor[next.i]) < 1200) continue;
+            join(a, other);
+            break;
+          }
+        } else if (a.head > old) {
+          for (const d of [-step, step]) {
+            const q = adjacent(k + d, y), beyond = adjacent(k + 2 * d, y);
+            if (!q) continue;
+            // A tall cut can meet an upper floor on the other side of
+            // the old soffit. The sliver is exposed even though the two
+            // floors cannot be crossed in a single step.
+            if (!beyond) {
+              const id = columns[k + 2 * d];
+              for (let j = offsets[id]; j < offsets[id + 1]; j++) {
+                const floor = elevation(k + 2 * d, t.floor[j]);
+                if (floor <= q.head || Math.min(a.head, elevation(k + 2 * d, t.ceiling[j])) - floor < 1200) continue;
+                const other = group(q.k, q.i);
+                if (!other.fixed && a.head <= other.top) join(a, other);
+              }
+              continue;
+            }
+            if (q.head >= Math.min(a.head, beyond.head)) continue;
+            const other = group(q.k, q.i);
+            if (!other.fixed && a.head <= other.top) join(a, other);
+          }
+        }
+      }
+    }
+    for (const entry of stack) {
+      const { k, i } = entry, { head: target, plane } = root(entry), old = height(t.ceiling[i]);
+      if (plane === t.ceiling[i] || target === old && flat(t.ceiling[i])) continue;
+      const x = px(k), z = pz(k);
+      const patch = rect(x, z, x + 1, z + 1);
+      if (!flat(t.ceiling[i])) {
+        const base = Math.ceil(elevation(k, t.floor[i])) + 500;
+        const oldRoof = Array.from(t.planes.subarray(6 * t.ceiling[i], 6 * t.ceiling[i] + 6));
+        b.solid(patch, base, oldRoof);
+        b.carve(patch, base, target, t.zone[i]);
+      } else if (target > old) b.carve(patch, old, target, t.zone[i]);
+      else b.solid(patch, target, old);
+    }
+  }
 
   // A continuous field shared by all regions, not a colour per cell.
   // Project onto a seeded direction and fold between successive sparse
@@ -79,21 +288,24 @@
     const section = { band: cell.band, calm, target: calm ? 0 : draw(38, 48) + Math.floor(crowding / 9),
       spaces: [], oddities: [] };
     const graph = { nodes: [], links: [] };
+    const look = Looks.of(cell);
     const info = { index, bounds, strips, tabs: cell.tabs, merged: cell.merged, typology, crowding, datum,
+      look: look.id, widenQ: cell.widenQ, prisms: [],
       storeys: { min: 0, max: 0 }, section, gates, graph, structures: [], joins: [], waysBack: [],
       openings: [], series: [], grammars: [], rerolls };
-    const zones = [], ops = [], taken = [], mask = [], walls = [], upper = [], crossings = [];
+    const zones = [], ops = [], taken = [], mask = [], walls = [], upper = [], wings = [], crossings = [];
     const setback = fixed('district.setback')(1, 3) * 2;
     const pads = strips.map(s => grow(s, -setback));
     pads.push(rect(Math.max(pads[0].x0, pads[1].x0), pads[0].z1,
       Math.min(pads[0].x1, pads[1].x1), pads[1].z0));
-    const tileX = (region.wideTiles ? draw(11, 12) : draw(9, 10)) * 100, tileZ = draw(10, 13) * 100;
+    let tileX = (region.wideTiles ? draw(11, 12) : draw(9, 10)) * 100, tileZ = draw(10, 13) * 100;
+    if (look.id) tileX = tileZ = look.tileQ * 250;
     const offsetX = draw(0, tileX - 1), offsetZ = draw(0, tileZ - 1);
-    function zone(r, room, floor = 0, clear = 2600, gridQ = 0) {
+    function zone(r, room, floor = 0, clear = 2600, gridQ = 0, level = datum) {
       const id = zones.length;
       const grid = gridQ ? { tileX: gridQ * 250, tileZ: gridQ * 250, offsetX: 0, offsetZ: 0 } :
         { tileX, tileZ, offsetX, offsetZ };
-      zones.push({ datum, ...grid, circuit: id, room: room ?? id + 1,
+      zones.push({ datum: level, ...grid, circuit: id, room: room ?? id + 1,
         volume: Math.round(area(r) * clear / 16000), floor });
       return id;
     }
@@ -117,12 +329,11 @@
       if (r.z1 > insetStart) for (const inset of insets) if (overlap(inset, r)) return false;
       return true;
     }
-    // Late infill probes thousands of small patches. After the last
-    // temporary reservation is removed the list is append-only, so each
-    // footprint can be put into its 8 m bins once. Overlap stays exact.
+    // Layout probes thousands of small patches. Index the append-only
+    // stretches in 8 m bins; reset after removing temporary reservations.
     const pitch = 32, cols = Math.ceil(width(bounds) / pitch);
     let bins, indexed = 0;
-    function indexReservations() { bins = []; }
+    function indexReservations() { bins = []; indexed = 0; }
     function bin(r, insert) {
       const x0 = Math.floor((r.x0 - bounds.x0) / pitch), z0 = Math.floor((r.z0 - bounds.z0) / pitch);
       const x1 = (r.x1 - bounds.x0) / pitch, z1 = (r.z1 - bounds.z0) / pitch;
@@ -145,9 +356,16 @@
     // views. A sight line is never permission to cut through a mass.
     const open = new Set(region.lanes.map(a => a.rect));
     const clear = r => inside(r) && !taken.some(a => overlap(a, r) && !open.has(a));
+    // Most placement attempts fail. Only allocate the returned rectangle
+    // on success; neither containment nor overlap retains the probe.
+    const probe = rect(0, 0, 0, 0);
+    function available(x0, z0, x1, z1, space) {
+      probe.x0 = x0 - space; probe.x1 = x1 + space;
+      probe.z0 = z0 - space; probe.z1 = z1 + space;
+      return inside(probe) && free(probe);
+    }
     function fits(r, space = 6) {
-      const test = grow(r, space);
-      return inside(test) && free(test);
+      return available(r.x0, r.z0, r.x1, r.z1, space);
     }
     function place(draw, w, d, space = 6, tries = 20) {
       const minX = bounds.x0 + setback + space, maxX = bounds.x1 - setback - space - w;
@@ -155,8 +373,7 @@
       if (minX > maxX || minZ > maxZ) return null;
       for (let i = 0; i < tries; i++) {
         const left = even(draw(minX, maxX)), top = even(draw(minZ, maxZ));
-        const r = rect(left, top, left + w, top + d);
-        if (fits(r, space)) return r;
+        if (available(left, top, left + w, top + d, space)) return rect(left, top, left + w, top + d);
       }
       return null;
     }
@@ -200,6 +417,10 @@
       if (info.overlook) protectedRects.push(info.overlook.gallery);
       if (info.lesser) protectedRects.push(info.lesser.rect);
       if (info.form) protectedRects.push(info.form.rect);
+      for (const { pts } of info.prisms) {
+        const xs = pts.map(a => a[0]), zs = pts.map(a => a[1]);
+        protectedRects.push(grow(rect(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)), 4));
+      }
       for (const { route } of crossings) protectedRects.push(route.core);
       if (home) protectedRects.push(home.bounds, ...home.waysOut.map(g => g.turn.core));
       for (const { rect: r, axis, sill, head } of region.vistas) {
@@ -210,11 +431,12 @@
         const begin = Math.max(bounds[axis + '0'], r[axis + '0']);
         const end = Math.min(bounds[axis + '1'], r[axis + '1']);
         const step = axis === 'x' ? width(bounds) : 1;
+        const origin = bounds[u + '0'], base = bounds[axis + '0'];
         for (let v = begin; v < end; v++) {
-          const i = (v - bounds[axis + '0']) * (axis === 'x' ? 1 : width(bounds));
+          const i = (v - base) * (axis === 'x' ? 1 : width(bounds));
           let start;
           for (let q = lo; q <= hi; q++) {
-            if (q < hi && !volume.columns[i + (q - bounds[u + '0']) * step]) start ??= q;
+            if (q < hi && !volume.columns[i + (q - origin) * step]) start ??= q;
             else if (start != null) {
               if (q - start >= 8) {
                 const slit = { [axis + '0']: v, [axis + '1']: v + 1, [u + '0']: start + 2, [u + '1']: q - 2 };
@@ -234,9 +456,17 @@
       if (home) b.solid(home.bounds);
       if (region.vistas.some(v => overlap(v.rect, bounds))) windows(b, b.pack());
       for (const op of upper) op(b, band);
-      return b.pack();
+      landings(b, b.pack(), info);
+      if (wings.length) {
+        // Align the ground-floor mouths before adding distant wings.
+        // Then pick up all newly exposed faces, including the shaft
+        // doorways, against the finished stack on both sides of zero.
+        for (const op of wings) op(b, band);
+        landings(b, b.pack(), info);
+      }
+      return b.pack(region, cell);
     }
-    return { seed, cell, region, info, stream, fixed, load, home, pads, setback, taken, ops, mask, walls, upper, reveals: [], crossings,
+    return { seed, cell, region, info, look, stream, fixed, load, home, pads, setback, taken, ops, mask, walls, upper, wings, reveals: [], crossings,
       zone, common, air, close, wall, floor, free, indexReservations, open, clear, inside, fits, place, branch, node, link, storey, build };
   }
 
@@ -263,15 +493,26 @@
       if (grid[i]) { first = i; count++; }
     }
     if (!count || !gates.length) return false;
-    const queue = new Uint32Array(count);
-    let end = 0;
-    function visit(i) { if (grid[i]) { grid[i] = 0; queue[end++] = i; } }
-    visit(first);
-    for (let k = 0; k < end; k++) {
-      const i = queue[k];
-      visit(i - 1); visit(i + 1); visit(i - w); visit(i + w);
+    // Flood whole horizontal runs. Each reachable run has a column in
+    // common with its neighbour above or below; the solid border stops it.
+    const queue = [];
+    let reached = 0;
+    function visit(i) {
+      let left = i, right = i + 1;
+      while (grid[left - 1]) left--;
+      while (grid[right]) right++;
+      grid.fill(0, left, right);
+      queue.push(left, right);
+      reached += right - left;
     }
-    return end === count;
+    visit(first);
+    for (let k = 0; k < queue.length; k += 2) {
+      for (let i = queue[k]; i < queue[k + 1]; i++) {
+        if (grid[i - w]) visit(i - w);
+        if (grid[i + w]) visit(i + w);
+      }
+    }
+    return reached === count;
   }
   return { rect, width, depth, area, grow, overlap, contains, middle, even, frame, opposite, sides, kinds, start, connected };
 });

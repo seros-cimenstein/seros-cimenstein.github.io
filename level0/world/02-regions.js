@@ -25,6 +25,20 @@
   }
   const block = homeBlock();
 
+  // Deal a seeded permutation through each row. Adjacent rows have
+  // opposite parity, so neither a horizontal nor a vertical neighbour
+  // can have the same great room. A neighbouring site needs no recursion.
+  function great(seed, rx, rz) {
+    const deck = ['stairHall', 'lowPlaza', 'mainChamber', 'court', 'enclosures', 'chasm'];
+    const draw = rng(seed, 'region.great', 0, 0);
+    for (let i = deck.length - 1; i; i--) {
+      const j = draw(0, i);
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    const shift = (rz & 1) + 2 * (hash(seed, 'region.great.row', 0, rz) % 3);
+    return deck[((rx + shift) % deck.length + deck.length) % deck.length];
+  }
+
   // Bisect jittered seed points, then let the dividing line jog part way
   // through each row. Half-metre alignment protects the ends of short walls.
   function layout(seed, rx, rz) {
@@ -45,16 +59,44 @@
     const districts = [], strips = [];
     const zs = cuts(bounds.z0);
     if (home) {
-      zs[1] = -draw(210, 268) * 2; zs[2] = draw(2, 33) * 2; zs[3] = draw(235, 268) * 2;
+      zs[1] = -draw(185, 277) * 2; zs[2] = draw(2, 33) * 2; zs[3] = draw(217, 280) * 2;
     }
-    const place = rng(seed, 'region.site', rx, rz);
+    const place = rng(seed, home ? 'home.landmark' : 'region.site', rx, rz);
+    // The two rows outside the collar can join across an entire bay:
+    // one long hall and its approaches, not two square compounds.
     const row = home ? 3 * place(0, 1) : place(0, 3);
-    // The collar is not centred in the region: the west face leaves an
-    // extra 48 m. Bring that landmark one wing in from the far corner so
-    // it can be glimpsed across the north/south approach, not just at the
-    // very end of both axes. Keep the east site's longer run past the block.
-    const col = home ? (place(0, 1) ? 3 : 1) : place(0, 3);
-    const pair = !home && place(0, 2) === 0 ? Math.min(2, col) : -1;
+    const ribs = rng(seed, 'region.ribs', rx, rz);
+    const col = home ? (ribs(0, 2) ? place(2, 3) : 1) : place(0, 3);
+    const pair = place(0, 2) ? (home ? (col === 1 ? 0 : 2) : Math.min(2, col)) : -1;
+    const kind = great(seed, rx, rz);
+    // The long approach runs along z from the collar. Keep the rhythm
+    // across narrow halls tight, and let paired wings drift further apart
+    // across their tall court. Low fields have the closest setting out.
+    let dx = 68, dz = 68;
+    if (home) {
+      if (kind === 'lowPlaza' || kind === 'stairHall') dx = dz = 60;
+      if (kind === 'court') { dx = 76; dz = 64; }
+      if (kind === 'chasm' || pair < 0) { dx = 60; dz = 76; }
+      if (kind === 'enclosures' && pair >= 0) {
+        if (row) dx = dz = 76;
+        else dz = 64;
+      }
+    }
+    // Two compact lots share one uninterrupted 164–180 m floor. Either
+    // outer strip may do this: a great hall need not be the only large
+    // plate, but the inner collar must retain all its individual ways out.
+    function paired(a, i, other) {
+      const span = ribs(328, 360) * 2;
+      let start = i === 0 ? 0 : i === 2 ? REGION - span : ribs(240, 296) * 2;
+      if (other) start = Math.max(other[i + 2] - bounds.x0 - 720, Math.min(start, other[i] - bounds.x0 + 720 - span));
+      a[i] = bounds.x0 + start;
+      a[i + 1] = a[i] + ribs(164, span / 2 - 164) * 2;
+      a[i + 2] = a[i] + span;
+      if (i !== 1) {
+        const j = i ? 1 : 3;
+        a[j] = centre(a[j - 1], a[j + 1]) + ribs(-32, 32) * 2;
+      }
+    }
     let site;
     for (let j = 0; j < 4; j++) {
       const xs = cuts(bounds.x0), xs2 = xs.slice();
@@ -69,11 +111,16 @@
           a[1] = -draw(202, 263) * 2; a[2] = draw(10, 40) * 2; a[3] = draw(262, 280) * 2;
         }
       }
+      const combine = j === row ? pair : home && (j === 1 || j === 2) ? -1 : ribs(-3, 2);
+      if (combine >= 0) {
+        paired(xs, combine);
+        paired(xs2, combine, xs);
+      }
       const mid = centre(zs[j], zs[j + 1]) + draw(-30, 30) * 2;
       const top = [], bottom = [];
       strips.push({ end: mid, cells: top }, { end: zs[j + 1], cells: bottom });
       for (let i = 0; i < 4;) {
-        const next = i + (j === row && i === pair ? 2 : 1), index = districts.length;
+        const next = i + (i === combine ? 2 : 1), index = districts.length;
         const a = { x0: xs[i], z0: zs[j], x1: xs[next], z1: mid, index };
         const b = { x0: xs2[i], z0: mid, x1: xs2[next], z1: zs[j + 1], index };
         top.push(a); bottom.push(b);
@@ -81,14 +128,19 @@
         const core = { ...bounds, x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1) };
         const cx = centre(core.x0, core.x1), cz = centre(core.z0, core.z1);
         const merged = next === i + 2;
-        districts.push({ x: cx + draw(-26, 26) * 2, z: cz + draw(-26, 26) * 2,
+        districts.push({ x: cx + draw(-dx, dx) * 2, z: cz + draw(-dz, dz) * 2,
           bounds, core, strips: [a, b], tabs: [], index, column: i, row: j, merged, gates: [] });
         if (j === row && col >= i && col < next) {
           const slack = Math.floor(Math.min(core.x1 - core.x0, core.z1 - core.z0) / 2) - 156;
           const shift = Math.max(0, Math.floor(slack / 2));
           site = { x: cx + place(-shift, shift) * 2, z: cz + place(-shift, shift) * 2, district: index,
-            kind: ((rx + rz + hash(seed, 'region.great', 0, 0)) & 1) ? 'stairHall' : 'lowPlaza' };
-          if (home) site.front = (site.z < 0 ? '+' : '-') + 'z';
+            kind };
+          if (home) {
+            // Leave the short side of a joined wing towards the collar.
+            // Site and approach have to fit even at the far end of it.
+            if (merged) site.x = cx + place(-34, 34) * 2;
+            site.front = (site.z < 0 ? '+' : '-') + 'z';
+          }
         }
         i = next;
       }
@@ -119,10 +171,14 @@
             720 - lower.bounds.z1 + z1, z1 - old.z0 - 28);
           if (hi - lo < 100 || cap < 16) continue;
           const offset = rng(seed, 'region.wings', lo, z1, hi);
+          // Long unbroken returns, one broad shoulder or several
+          // interlocks. Let whole lengths of seam disappear in the field.
+          const style = offset(0, 4);
+          if (!style) continue;
           let x0 = lo + offset(8, 13) * 2;
           while (hi - x0 >= 80) {
             const remaining = hi - x0;
-            const x1 = remaining < 210 ? hi - offset(8, 13) * 2 :
+            const x1 = style <= 2 || remaining < 210 ? hi - offset(8, 13) * 2 :
               x0 + offset(36, Math.min(80, remaining / 2 - 52)) * 2;
             const z0 = z1 - 2 * offset(Math.min(14, cap / 2), cap / 2);
             const tab = { x0, z0, x1, z1 };
@@ -160,14 +216,17 @@
       if (old && old.z1 === c.z0) old.z1 = c.z1;
       else { const copy = { ...c }; active.set(key, copy); edges.push(copy); }
     }
-    return { rx, rz, bounds, districts, strips: rows, edges, site, home };
+    return { seed, rx, rz, bounds, districts, strips: rows, edges, site, home };
   }
 
-  function districtAt(region, qx, qz) {
+  function districtRow(region, qz) {
     const rows = region.strips;
     let j = 0;
     while (j < rows.length - 1 && qz >= rows[j].end) j++;
-    const cells = rows[j].cells;
+    return rows[j].cells;
+  }
+  function districtAt(region, qx, qz) {
+    const cells = districtRow(region, qz);
     let i = 0;
     while (i < cells.length - 1 && qx >= cells[i].x1) i++;
     return cells[i].index;
@@ -222,8 +281,9 @@
       // Stay on the same side of the seam for the whole entrance, even
       // if the jog between the strips falls in the first few metres.
       const row = sign > 0 ? 2 : 1;
-      const seam = horizontal ? (near > 0 ? r.districts[row * 4 + 2].core.x0 :
-        r.districts[row * 4 + 1].core.x1) : r.districts[5].bounds.z1;
+      const cell = (j, i) => r.districts.find(c => c.row === j && c.column === i);
+      const seam = horizontal ? (near > 0 ? cell(row, 2).core.x0 :
+        cell(row, 1).core.x1) : cell(1, 1).bounds.z1;
       const offset = i < 2 ? Math.max(52, (middle - seam) * near + draw(56, 88) * 2) : draw(26, 42) * 2;
       const along = seam + near * offset;
       const x = horizontal ? along : edge, z = horizontal ? edge : along;
@@ -337,5 +397,5 @@
     const r = layout(seed, rx, rz);
     return { site: r.site, cell: r.districts[r.site.district] };
   }
-  return { regionIndex, region, districtAt, landmark, lean };
+  return { regionIndex, region, districtRow, districtAt, landmark, lean };
 });

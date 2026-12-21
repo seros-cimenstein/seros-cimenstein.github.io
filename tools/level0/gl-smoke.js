@@ -6,14 +6,32 @@
 const path = require('node:path');
 const { launch, OUT } = require('./headless.js');
 
-async function withPreview(run) {
+async function withPreview(run, seed) {
   const page = await launch({ timeout: 60000 });
   try {
-    await page.open('/level0/gl/preview.html?test');
+    await page.open('/level0/gl/preview.html?test' + (seed === undefined ? '' : `&seed=${seed}`));
     await page.evaluate('window.ready');
     await run(page);
     if (page.errors.length) throw Error(page.errors.join('\n'));
   } finally { await page.close(); }
+}
+
+// Start each seed in its own preview, including a fresh worker and GPU
+// context. Finish the whole sweep so one failure doesn't hide the next.
+async function withSeeds(run) {
+  const { values } = require('node:util').parseArgs({ options: {
+    seed: { type:'string', default:'42' }, seeds: { type:'string', default:'1' }
+  } });
+  const first = Number(values.seed), count = Number(values.seeds);
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(count) || count < 1 ||
+      !Number.isSafeInteger(first + count)) throw Error('Expected --seed N and --seeds COUNT');
+  let failed = 0;
+  for (let seed=first; seed<first+count; seed++) {
+    console.log(`seed ${seed}`);
+    try { await withPreview(run, seed); }
+    catch (e) { failed++; console.error(`FAIL seed ${seed}: ${e.message}`); }
+  }
+  if (failed) throw Error(`Failed on ${failed}/${count} seeds`);
 }
 
 // On the actual preview, wait for every full-detail tile within the test
@@ -209,5 +227,5 @@ async function main() {
   });
 }
 
-module.exports = { withPreview, atPose };
+module.exports = { withPreview, withSeeds, atPose };
 if (require.main === module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
