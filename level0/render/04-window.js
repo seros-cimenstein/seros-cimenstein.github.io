@@ -129,7 +129,7 @@
       ensureSegBuffers(L);
       winStats.copies++;
       windowState.wVersion++;
-      if (ch.kind === 'quantum') { if (ch.pre) preStats.hit++; else preStats.miss++; }
+      if (ch.kind === 'collar') { if (ch.pre) preStats.hit++; else preStats.miss++; }
       ch.pre = 0;
       let anyGrad = false;
       for (let i = 0; i < CS * CS; i++) if (ch.flGx[i] || ch.flGz[i] || ch.ceGx[i] || ch.ceGz[i]) { anyGrad = true; break; }

@@ -1,10 +1,10 @@
 'use strict';
 
-// Tour and classical chunk generation own the seed; deep plans, storage and resets are linked.
+// Tour and classical chunk generation own the seed; collar plans, storage and resets are linked.
 (function (root) {
   function install(S) {
     const { Arch, CEIL, CS, SEG_STRIDE } = S;
-    let generateQuantum, store, windowState, resetWindow, resetBakes;
+    let generateCollar, store, windowState, resetWindow, resetBakes;
 
     /* ---------- Hashing ---------- */
     function hash(a, b, c, d) {
@@ -80,7 +80,7 @@
       return m;
     }
 
-    function makeChunk(cx, cz, prepared) {
+    function makeChunk(cx, cz) {
       const solid = new Uint8Array(CS * CS);
       const lamp = new Uint8Array(CS * CS);
       const vari = new Uint8Array(CS * CS);
@@ -113,7 +113,7 @@
         }
         return ch;
       }
-      generate(ch, prepared);
+      generate(ch);
       return ch;
     }
 
@@ -121,13 +121,10 @@
     // protected core, ring and ring-bake guard: those chunks keep the v18 grammar exactly.
     const depthOf = Arch.level0.depthAt;
 
-    // Shared corridor bands for depth >= 3: every chunk in a row carves the same east-west
-    // rows, every chunk in a column the same north-south columns. Two neighbours therefore
-    // agree cell for cell, so a corridor that crosses a chunk edge is aligned on both sides and
-    // can run into the fog instead of shifting at every seam.
-    function generate(ch, prepared) {
+    // Past the protected guard, only the collar plan can open cells.
+    function generate(ch) {
       const { cx, cz, solid, lamp, vari } = ch;
-      if (depthOf(cx, cz) >= 3) return generateQuantum(ch, prepared);
+      if (depthOf(cx, cz) >= 3) return generateCollar(ch);
       const r = rng(hash(cx, cz, 7, SEED));
       const at = (x, z) => z * CS + x;
       const need = new Uint8Array(CS * CS);   // cells that must stay open
@@ -274,8 +271,7 @@
 
     const seed = () => SEED;
     // A new seed regenerates every procedural chunk; the core stays as it is.
-    // `quiet` skips the refocus: the caller will observe the new level and then refresh()
-    // once, so the window is built from plans instead of built twice (shells, then plans).
+    // `quiet` defers refocus until the caller has installed the new collar.
     function setSeed(s, quiet) {
       SEED = s >>> 0;
       for (const [k, ch] of store) if (!ch.core) store.delete(k);
@@ -298,7 +294,7 @@
 
     Object.assign(S, { CORE_W, CORE_H, hash, rng, edgeOpenings, makeChunk, depthOf, seed, setSeed,
       killLamp });
-    return function link() { ({ generateQuantum, store, windowState, resetWindow, resetBakes } = S); };
+    return function link() { ({ generateCollar, store, windowState, resetWindow, resetBakes } = S); };
   }
   (root.Level0Parts || (root.Level0Parts = {}))['01-chunks'] = install;
 })(window);

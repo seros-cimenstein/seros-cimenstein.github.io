@@ -1,12 +1,11 @@
 /* The trail you walk. While you walk, a point of the trail drops every 1.1 to 1.9 metres of
    floor, and the sketch map draws them (the "Trail on the map" setting, on by default). The
-   building re-collapses out of sight; a point whose floor moved or turned to wall is gone
+   building can change out of sight; a point whose floor moved or turned to wall is gone
    ("eaten"), and the sketch map marks where it was. */
 'use strict';
 (function (win) {
   function install(S) {
     const state = S.st;
-    const { L } = S;
     let syncSketch, syncSettings;
 
     // Metres walked between points: 1.1 to 1.9, rolled again after every drop.
@@ -20,21 +19,15 @@
     try { mapOn = localStorage.getItem('level0-trail') !== 'off'; } catch (e) { /* private mode */ }
 
     // A point is eaten when its floor is no longer where it was dropped.
-    // The classic window is released beyond the bend; a missing span tile is
-    // equally inconclusive. Never ask one renderer about the other's floor.
+    // The tour and collar are fixed. A missing span tile says nothing yet.
     function stillThere(p) {
-      if (p.s !== undefined) {
-        if (!state.inWorld2) return true;
-        const world = win.WorldTiles.world(), { TILE, metres } = win.WorldBase;
-        const w = metres(TILE);
-        if (world.tile(Math.floor(p.x / w), Math.floor(p.z / w), p.band).revision === undefined) return true;
-        const sup = world.support(p.x, p.y, p.z, 0.1, sample);
-        sample.tile = null;
-        return !!sup && Math.abs(sup.floor - p.y) <= 0.1;
-      }
-      if (state.inWorld2) return true;
-      const sup = L.supportAt(p.x, p.z, p.y + 0.3);
-      return !!sup && !sup.solid && Math.abs(sup.floorY - p.y) <= 0.1;
+      if (p.s === undefined || !state.inWorld2) return true;
+      const world = win.WorldTiles.world(), { TILE, metres } = win.WorldBase;
+      const w = metres(TILE);
+      if (world.tile(Math.floor(p.x / w), Math.floor(p.z / w), p.band).revision === undefined) return true;
+      const sup = world.support(p.x, p.y, p.z, 0.1, sample);
+      sample.tile = null;
+      return !!sup && Math.abs(sup.floor - p.y) <= 0.1;
     }
 
     // Called every roaming frame from computeCamera.

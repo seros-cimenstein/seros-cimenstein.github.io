@@ -139,7 +139,20 @@
         if (Math.abs(f - y) <= 350 && elevation(k, t.ceiling[i]) - Math.max(f, y) >= 1150) return i;
       }
     }
+    // A broad room can face a metre-wide opening across just one metre
+    // of carpet, or join it at right angles. Reserve the approach first
+    // so a competing apron can't end in the middle of the thin wall.
+    const faces = [], setbacks = new Set();
     mouths(t, (x, z, start, du, dv, n) => {
+      faces.push({ start, du, dv, n });
+      if (n > 4) return;
+      for (let u = 0; u < n; u++) for (let d = 1; d <= 4; d++) {
+        const k = start + u * du - d * dv;
+        if (!columns[k] || Math.abs(px(k) - px(start + u * du)) > d) break;
+        setbacks.add(k);
+      }
+    });
+    for (const { start, du, dv, n } of faces) {
       const deep = !columns[start - du + 3 * dv] && !columns[start + n * du + 3 * dv];
       for (let u = 0; u < n; u++) {
         const k = start + u * du, id = columns[k];
@@ -154,8 +167,11 @@
           const a = group(k, i), other = group(k - dv, j);
           // In a narrow, deep recess take the room ceiling into the
           // pocket instead of planting a downstand in the open field.
-          const inward = deep && n <= 8 && !a.fixed && other.head <= a.top &&
-            other.head - y >= 1700 && flat(other.plane);
+          // Set a shallow ceiling drop back into the room. Don't cut
+          // into a crouch passage or project a tall hall through a slot.
+          const shallow = head - y >= 1700 && Math.abs(head - other.head) <= 500;
+          const inward = (n <= 8 ? deep : shallow && setbacks.has(k - dv)) &&
+            !a.fixed && other.head <= a.top && other.head - y >= 1700 && flat(other.plane);
           if (inward) join(other, a);
           else join(a, other);
           if (elevation(k - dv, t.ceiling[j]) !== head) {
@@ -164,7 +180,7 @@
           }
         }
       }
-    });
+    }
     // Give a landing up to a metre of depth, stopping at another opening,
     // a stair or the next storey. Never cut into a slab to gain height.
     for (const { k, i, y, dv } of aprons) {

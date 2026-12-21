@@ -149,30 +149,8 @@
       return c;
     }
 
-    const ladder = { nx: 0, nz: 0, face: 0, along: 0, bottom: 0, top: 0 };
-    function ladderHere(x, z, feetY) {
-      if (!Storeys) return null;
-      const pcx = Math.floor(x / L.CS), cz = Math.floor(z / L.CS);
-      const s0 = Storeys.storeyFromY(feetY);
-      const lx = x - pcx * L.CS, lz = z - cz * L.CS;
-      for (let i = 0; i < 3; i++) {
-        const s = i === 0 ? s0 : i === 1 ? s0 - 1 : s0 + 1;
-        const st = Storeys.connectorAt(pcx + s * Storeys.STOREY_SPAN, cz, L.seed());
-        if (!st || !st.ladder) continue;
-        const lad = st.ladder;
-        const bottom = lad.bottomStorey * Storeys.STOREY_H;
-        const top = lad.topStorey * Storeys.STOREY_H;
-        if (feetY < bottom - 0.5 || feetY > top + 0.5) return null;
-        const { nx, nz, u } = lad;
-        const face = u - st.local(lx, lz)[0];
-        const along = (lx - lad.x) * -nz + (lz - lad.z) * nx;
-        if (Math.abs(along) > 0.65 || face < -0.15 || face > 0.85) return null;
-        ladder.nx = nx; ladder.nz = nz; ladder.face = face; ladder.along = along;
-        ladder.bottom = bottom; ladder.top = top;
-        return ladder;
-      }
-      return null;
-    }
+    // The CV floor and collar have no ladders. Span floors supply their own.
+    const ladderHere = () => null;
 
     return { supportAt, surfaceKind, pushOut, floorSpan, headroomOK, ceilingOver, ladderHere, sightline, lampFieldAt };
   }

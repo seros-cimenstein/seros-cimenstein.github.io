@@ -71,11 +71,11 @@
     // neighbours' previews without a seam. A deep chunk uses the bake's own lamps, falloff
     // and exposure, so the bake that replaces it adds shadow and bounce, not a new level.
     function provisional(ch, stride) {
-      const S = stride || 1, N = CL / S + 1, quantum = ch.kind === 'quantum';
+      const S = stride || 1, N = CL / S + 1, collar = ch.kind === 'collar';
       ch.light = new Float32Array(CL * CL);
       ch.floor = new Float32Array(CL * CL);
       const secondary = storeyOf(ch.cx) !== windowState.ws;
-      const lamps = quantum ? bakeLampsNear(ch.cx, ch.cz, 8, (() => {
+      const lamps = collar ? bakeLampsNear(ch.cx, ch.cz, 8, (() => {
         const n = [];
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
           const nb = secondary && (dx || dz) ? store.get(key(ch.cx + dx, ch.cz + dz)) : chunk(ch.cx + dx, ch.cz + dz);
@@ -83,7 +83,7 @@
         }
         return n;
       })()) : lampsNear(ch.cx, ch.cz, 6);
-      const reach2 = quantum ? 64 : 36, samples = new Float32Array(N * N);
+      const reach2 = collar ? 64 : 36, samples = new Float32Array(N * N);
       for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
         const lx = u * S / LR, lz = v * S / LR;
         const x = ch.cx * CS + lx, z = ch.cz * CS + lz;
@@ -95,7 +95,7 @@
           const dx = lamps[l] - x, dz = lamps[l + 1] - z, d2 = dx * dx + dz * dz;
           if (d2 >= reach2) continue;
           const height = lamps[l + 2] - flr;
-          if (quantum) {
+          if (collar) {
             if (height > 0.035) e += lampFalloff(lamps, l, d2, dz, height);
           } else if (height === CEIL) {
             const q = 1 + d2 / h2;
@@ -106,7 +106,7 @@
           }
         }
         // The deep bake's exposure with its bounce term taken as the direct light itself.
-        samples[v * N + u] = quantum ? deepExposure(0.84 * e, ch.mood) : (0.16 + 0.62 * e) * ch.mood;
+        samples[v * N + u] = collar ? deepExposure(0.84 * e, ch.mood) : (0.16 + 0.62 * e) * ch.mood;
       }
       for (let j = 0; j < CL; j++) {
         const fv = (j + 0.5) / S, v0 = Math.min(N - 2, fv | 0), tv = fv - v0;
@@ -552,17 +552,17 @@
     function* bakeChunk(ch) {
       // A 2 m margin is enough for the deep plans and keeps camera-chunk bakes bounded.
       // The core, ring and guard band keep the v18 4 m margin (their light maps are golden).
-      const quantum = ch.kind === 'quantum', PAD = quantum ? 2 : 4;
+      const collar = ch.kind === 'collar', PAD = collar ? 2 : 4;
       const PW = CS + 2 * PAD, PL = PW * LR, x0 = ch.cx * CS - PAD, z0 = ch.cz * CS - PAD;
       // Local solid grid covering the 3 × 3 chunk neighbourhood, for fast occlusion tests.
       const GW = 3 * CS, gx0 = (ch.cx - 1) * CS, gz0 = (ch.cz - 1) * CS;
       const grid = new Uint8Array(GW * GW), moodGrid = new Float32Array(GW * GW), floorGrid = new Float32Array(GW * GW);
       const flGxGrid = new Float32Array(GW * GW), flGzGrid = new Float32Array(GW * GW);
-      // Thin walls are sparse. Copy only live slots for quantum bakes (the tour
+      // Thin walls are sparse. Copy only live slots for collar bakes (the tour
       // keeps its dense v18 snapshot). Both layouts retain cell and face order.
-      const neighbours = quantum ? [] : null;
+      const neighbours = collar ? [] : null;
       let slots = 0;
-      if (quantum) {
+      if (collar) {
         for (let dz = 0; dz < 3; dz++) for (let dx = 0; dx < 3; dx++) {
           const n = chunk(ch.cx - 1 + dx, ch.cz - 1 + dz);
           neighbours.push(n);
@@ -608,7 +608,7 @@
       // Gather opening masks (OPEN_UP / OPEN_DN) across the 3x3 neighbourhood so cross-floor
       // fluorescent light spills naturally through real openings and never leaks through solid slabs.
       let openGrid = null, anyOpenUp = false, anyOpenDn = false;
-      if (quantum) {
+      if (collar) {
         for (let n = 0; n < 9; n++) {
           const nb = neighbours[n];
           if (!nb.hasOpen) continue;
@@ -628,7 +628,7 @@
       // Skip the per-cell face test when the bake window has no thin walls.
       let gAnySeg = false;
       for (let i = 0; i < segGrid.length; i++) if (segGrid[i]) { gAnySeg = true; break; }
-      const thinWalls = quantum && gAnySeg;
+      const thinWalls = collar && gAnySeg;
       let faces, paths, slabs;
       let crossLayers = null;
       if (thinWalls) {
@@ -939,7 +939,7 @@
         // from an occluding partition or a run of fixtures that are off.
         const m = amb[k];
         light[k] = thinWalls ? deepExposure(0.23 * direct[k] + 0.61 * a[k], m)
-          : quantum ? 0.62 * direct[k] * (m >= 0.3 ? m : 1) + (0.035 + 0.30 * a[k]) * m
+          : collar ? 0.62 * direct[k] * (m >= 0.3 ? m : 1) + (0.035 + 0.30 * a[k]) * m
           : m === 1 ? 0.09 + 0.56 * direct[k] + 0.36 * a[k]
           : 0.56 * direct[k] * (m >= 0.3 ? m : 1) + (0.09 + 0.36 * a[k]) * m;
       }
@@ -1034,7 +1034,7 @@
           while (queue.length && queue[0].baked) queue.shift();
           if (!queue.length) break;
           jobChunk = queue.shift();
-          if (jobChunk.kind === 'quantum' && jobChunk === preChunk) {
+          if (jobChunk.kind === 'collar' && jobChunk === preChunk) {
             // Promote the existing prewarm bake instead of starting a second ray pass.
             job = preJob;
             preJob = null; preChunk = null;
@@ -1065,7 +1065,7 @@
         if (preChunk === ch) { preJob = null; preChunk = null; }
         return true;
       }
-      if (ch.kind === 'quantum' && ch === jobChunk) return false;
+      if (ch.kind === 'collar' && ch === jobChunk) return false;
       if (preChunk !== ch) { preChunk = ch; preJob = bakeChunk(ch); }
       const t0 = performance.now();
       let done = false;

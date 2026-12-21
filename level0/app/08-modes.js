@@ -4,11 +4,11 @@
   function install(S) {
     const state = S.st;
     const {
-      root, L, $, wireQuantum, stopPrewarm, spacer, modeBtn, reducedMotion, clamp, layout, measureView, segmentAt,
+      root, L, $, useCollar, spacer, modeBtn, reducedMotion, clamp, layout, measureView, segmentAt,
       stopScroll, computeCamera, shown, activateDecals, clearPanels, currentStop, syncHud, drawFast,
       drawStill, canRun, pumpBake, scheduleStill, requestFrame,
     } = S;
-    let observe, projectPanels, exitRoam, resetTrail;
+    let projectPanels, exitRoam, resetTrail;
 
     /* ---------- Modes ---------- */
     // Still mode keeps an explicit current stop. W/S step it through the stops in DOM order
@@ -64,7 +64,6 @@
 
     function setMode(next, remember) {
       if (state.roam) exitRoam(true);
-      stopPrewarm();
       const active = currentStop();
       state.mode = next;
       root.classList.toggle('world', next === 'world');
@@ -140,11 +139,7 @@
       S.clearPeople();
     }
     seedBtn.addEventListener('click', () => {
-      // Regenerates only the procedural chunks; the core and the tour stay as they are. The
-      // window is built once, from the new plans, by observe(); no shell pass in between.
-      L.setSeed((Math.random() * 4294967296) >>> 0, true);
-      wireQuantum();
-      observe();
+      useCollar(!!state.glCanvas, Math.floor(Math.random() * 4294967296));
       syncSeed();
       // Test only the point that the new seed might have made solid. Do not move it.
       if (state.roam && S.bodyWorld.pushOut(state.roam.x, state.roam.z, 0)[2]) exitRoam(true);
@@ -160,7 +155,7 @@
 
     Object.assign(S, { stepStill, scanStill, syncModeBtn, setMode, relayout, syncSeed, scheduleStillScan });
     return function link() {
-      ({ observe, projectPanels, exitRoam, resetTrail } = S);
+      ({ projectPanels, exitRoam, resetTrail } = S);
     };
   }
   (win.WorldParts || (win.WorldParts = {}))['08-modes'] = install;

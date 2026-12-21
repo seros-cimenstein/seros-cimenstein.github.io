@@ -24,8 +24,8 @@
   // Installers initialize these shared fields in the original order.
   const state = {
     noteDraw: null,   // ?bench profiler: records the moving frame's render+paint cost
-    Q: undefined, observedNow: undefined, prewarmQ: undefined, prebakeQ: undefined,
-    prewarmKey: undefined, looped: undefined, view: undefined, stops: undefined, segs: undefined,
+    inWorld2: false,  // beyond the switch in the collar
+    looped: undefined, view: undefined, stops: undefined, segs: undefined,
     mode: undefined, stillStop: undefined, lastScrollY: undefined, dwellStop: undefined,
     roam: undefined, blend: undefined, decals: undefined, matrixShown: undefined,
     noclip: undefined, fast: undefined, fastCanvas: undefined, visible: undefined,
@@ -37,7 +37,7 @@
   const parts = window.WorldParts;
   const links = [];
   for (const name of [
-    '01-deep', '02-panels', '03-paths', '04-camera', '05-projection', '06-hud',
+    '01-collar', '02-panels', '03-paths', '04-camera', '05-projection', '06-hud',
     '07-frames', '08-modes', '09-roam', '10-input', '11-bench', '12-settings', '13-trail', '14-sketch', '16-people',
   ]) {
     const install = parts && parts[name];

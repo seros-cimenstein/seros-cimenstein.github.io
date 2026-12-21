@@ -14,7 +14,6 @@ function parts(root, dir) {
 function engineList(root = ROOT) {
   return [
     'shared/arch.js',
-    ...parts(root, 'level0/deep'),
     ...parts(root, 'level0/render'),
     'level0/feel/vhs.js',
     'level0/feel/audio.js',
@@ -23,17 +22,12 @@ function engineList(root = ROOT) {
     'shared/ragdoll.js',
     'level0/feel/body-world.js',
     'level0/feel/body.js',
-    ...parts(root, 'level0/app'),
-  ];
-}
-
-function world2List(root = ROOT) {
-  return [
     ...parts(root, 'level0/world'),
     'level0/world/61-tiles.js',
     ...parts(root, 'level0/gl'),
     'level0/feel/body-world-spans.js',
     'level0/feel/body-router.js',
+    ...parts(root, 'level0/app'),
   ];
 }
 
@@ -49,20 +43,16 @@ function loadRenderer(root, params, args, sourceOf = (src) => src) {
   }
 }
 
-function requireQuantum(root = ROOT) {
-  return require(path.resolve(root, 'level0/deep/quantum.js'));
-}
-
 function requireArch(root = ROOT) {
   return require(path.resolve(root, 'shared/arch.js'));
 }
 
-module.exports = { ROOT, engineList, world2List, rendererFiles, loadRenderer, requireQuantum, requireArch };
+module.exports = { ROOT, engineList, rendererFiles, loadRenderer, requireArch };
 
 if (require.main === module) {
   try {
-    if (process.argv[2] === '--print' && (!process.argv[3] || process.argv[3] === 'world2')) {
-      console.log(JSON.stringify(process.argv[3] ? world2List() : engineList(), null, 2));
+    if (process.argv[2] === '--print' && !process.argv[3]) {
+      console.log(JSON.stringify(engineList(), null, 2));
     } else if (process.argv[2] === '--check') {
       const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
       function check(list, pattern) {
@@ -81,13 +71,11 @@ if (require.main === module) {
         }
         process.exitCode = 1;
       }
-      check(engineList, /(\[[^\[\]]*\])\s*\.forEach\(function\s*\(f\)/);
-      check(world2List, /(\[[^\[\]]*\])\s*\.forEach\(load\)/);
-      // The opt-in scripts run after registration, before app/world.js
-      // consumes the installers. Exercise the browser (not CommonJS) path.
-      const page = vm.createContext({ URLSearchParams, location: { search: '?world=2' } });
+      check(engineList, /(\[[^\[\]]*\])\s*\.forEach\(load\)/);
+      // Exercise browser registration before app/world.js consumes the installers.
+      const page = vm.createContext({ URLSearchParams, location: { search: '' } });
       page.window = page;
-      for (const file of [...engineList().slice(0, -1), ...world2List()]) {
+      for (const file of engineList().slice(0, -1)) {
         const before = { ...page };
         vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), page, { filename: file });
         for (const key of Object.keys(before)) {
@@ -95,7 +83,7 @@ if (require.main === module) {
         }
       }
     } else {
-      throw new Error('Usage: node tools/lib/engine.js --check | --print [world2]');
+      throw new Error('Usage: node tools/lib/engine.js --check | --print');
     }
   } catch (error) {
     console.error(error.message);

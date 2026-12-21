@@ -192,7 +192,7 @@ async function start({ index,ring,trail }) {
 async function main() {
   const page = await launch({ timeout: 100000 });
   try {
-    await page.open('/index.html?world=2&bench');
+    await page.open('/index.html?bench');
     const route = excursion(42);
     console.log('ring and trail:', JSON.stringify(route));
     await page.evaluate(`(${start})(${JSON.stringify(route)})`);

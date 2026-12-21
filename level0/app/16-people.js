@@ -8,7 +8,7 @@
    He starts out of sight, 9 to 18 m off, so you meet him round a corner or at
    the far end of a corridor, and you may hear him first: soft, uneven footfalls, muffled
    through the walls. He leaves when he is far and unseen, when he has been out a while and
-   nobody is looking, or when the building re-collapses under him. Never in the tour; never
+   nobody is looking, or when the floor changes under him. Never in the tour; never
    under ?bench unless a tool asks (__l0.people). Setting: "People in the halls", on by default.
    "Take me to the Sleeper" (Settings) calls him if he is away and puts you a few metres from him.
    He stays on walkable floor rather than stepping over a pit or into a shaft.

@@ -116,7 +116,7 @@
           solid[z * CS + x] = doors[k] ? 0 : 1;
         }
       }
-      // Same 4 m emitter and diffuser rule as generateQuantum, *before*
+      // Same 4 m emitter and diffuser rule as generateCollar, *before*
       // opening the Zs so neither a lamp nor a diffuser can enter them.
       for (let z = 1; z < CS; z += 4) for (let x = 1; x < CS; x += 4) {
         const i = z * CS + x;

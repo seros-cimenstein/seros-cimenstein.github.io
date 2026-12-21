@@ -1,6 +1,6 @@
 /* Roam's body in the stacked Level 0 building: walking, stepping, stairs and ramps, ladders,
    one-way chutes, falls, jumps and crouching, resolved against Level0's 3D support and
-   collision queries. No DOM: free roam (09-roam.js) feeds it keys, tools/level0/walk-check.js
+   collision queries. No DOM: free roam (09-roam.js) feeds it keys, tools/level0/world-walk.js
    feeds it routes, and both run this same code.
 
    The body is a 0.3 m circle with its feet at r.ey - r.eyeH. Standing, the eye is 1.6 m up and

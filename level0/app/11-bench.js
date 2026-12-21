@@ -4,7 +4,7 @@
   function install(S) {
     const state = S.st;
     const {
-      L, wireQuantum, prewarmStats, panels, bench, clamp, wrap, SLOTS, stopScroll, OFF, shown,
+      L, useCollar, panels, bench, clamp, wrap, SLOTS, stopScroll, OFF, shown,
       pumpBake, requestFrame, syncSeed, roamTo, framesSettled,
     } = S;
 
@@ -28,19 +28,18 @@
     // all the page gains is the bookkeeping of drawn, idleTimer and resizing.
     if (bench) {
       const timer = () => ({ last: 0, total: 0, n: 0 });
-      const timings = { observe: Object.assign(timer(), { plans: 0 }), focus: Object.assign(timer(), { plans: 0 }), refresh: Object.assign(timer(), { plans: 0 }), projectPanels: timer(), draw: Object.assign(timer(), { render: 0 }), bake: Object.assign(timer(), { chunks: 0 }) };
+      const timings = { observe: timer(), focus: timer(), refresh: timer(), projectPanels: timer(), draw: Object.assign(timer(), { render: 0 }), bake: Object.assign(timer(), { chunks: 0 }) };
       state.noteDraw = (ms, render) => { timings.draw.last = ms; timings.draw.total += ms; timings.draw.n++; timings.draw.render = render; };
       const observe0 = S.observe;
       S.observe = function () {
-        const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now();
+        const t0 = performance.now();
         observe0();
         note(timings.observe, t0);
-        if (state.Q) timings.observe.plans += state.Q.planBuilds() - p0;
       };
       const note = (t, t0) => { const ms = performance.now() - t0; t.last = ms; t.total += ms; t.n++; };
       const focus0 = L.focus, refresh0 = L.refresh, bake0 = L.bakeStep, project0 = S.projectPanels;
-      L.focus = (x, z, ey) => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), moved = focus0(x, z, ey); if (moved) { note(timings.focus, t0); if (state.Q) timings.focus.plans += state.Q.planBuilds() - p0; } return moved; };
-      L.refresh = () => { const p0 = state.Q ? state.Q.planBuilds() : 0, t0 = performance.now(), r = refresh0(); note(timings.refresh, t0); if (state.Q) timings.refresh.plans += state.Q.planBuilds() - p0; return r; };
+      L.focus = (x, z, ey) => { const t0 = performance.now(), moved = focus0(x, z, ey); if (moved) note(timings.focus, t0); return moved; };
+      L.refresh = () => { const t0 = performance.now(), r = refresh0(); note(timings.refresh, t0); return r; };
       L.bakeStep = (ms) => {
         const t0 = performance.now(), r = bake0(ms);
         if (r) { note(timings.bake, t0); if (r & 2) timings.bake.chunks++; }
@@ -79,25 +78,9 @@
           };
         },
         stopScroll: (i, within) => (state.stops[i] ? stopScroll(state.stops[i], within) : null),
-        prewarm: () => ({ built: L.prewarmStats(), lights: L.lightStats ? L.lightStats() : null, windows: L.windowStats ? L.windowStats() : null, planMisses: prewarmStats.misses, queued: state.prewarmQ.length, toBake: state.prebakeQ.length }),
+        prewarm: () => ({ built: L.prewarmStats(), lights: L.lightStats ? L.lightStats() : null, windows: L.windowStats ? L.windowStats() : null }),
         settled, roamTo, timings, shownCore,
         checkpoint: () => state.checkpoint,
-        // The plan actually displayed around (x,z), for the visual-proof tool. Test-only.
-        quantum: (x, z) => {
-          if (!state.Q) return null;
-          const S = L.CS, cx = Math.floor(x / S), cz = Math.floor(z / S), id = cx + ',' + cz;
-          const st = state.Q.stats(id), plan = state.Q.layout(id);
-          return {
-            id, depth: L.depthOf(cx, cz),
-            stats: st ? { k: st.lastK, mode: st.mode, p: st.lastP, frozen: st.frozen, measured: st.measured, partner: st.partner, temperature: st.temperature } : null,
-            solid: plan ? Array.from(plan.solid) : null, amp: plan ? Array.from(plan.amp) : null,
-            segs: plan ? plan.segs : null, ceil: plan ? Array.from(plan.ceil) : null,
-            fl: plan ? Array.from(plan.fl) : null, wallT: plan ? plan.wallT : 0,
-            rooms: plan ? plan.rooms : null,
-            wallLen: plan ? plan.wallLen : 0, repairs: plan ? plan.wallRepairs : 0,
-            pockets: plan ? plan.pockets : 0,
-          };
-        },
         // Look without moving (scripted walks), and the collision view, for the bench tools.
         look: (yaw, pitch) => {
           if (!state.roam) return null;
@@ -112,35 +95,12 @@
         people: (o) => S.peopleTool(o),
         // Deterministic seed change for the visual-proof tool (the button uses Math.random).
         setSeed: (n) => {
-          L.setSeed(n >>> 0, true);
-          wireQuantum();
-          S.observe();
+          useCollar(!!state.glCanvas, n >>> 0);
           syncSeed();
           state.stale = true;
           pumpBake();
           requestFrame();
           return L.seed();
-        },
-        // Force one off-frustum collapse and redraw, for a before/after pixel comparison.
-        collapse: (id) => {
-          if (!state.Q) return false;
-          const [cx, cz] = id.split(',').map(Number);
-          state.Q.prepare(cx, cz, performance.now());
-          const k = state.Q.measure(id, performance.now(), null);
-          if (k === null) return false;
-          L.invalidate(cx, cz);
-          // Same discipline as observe(): never re-bake a chunk that is visible now.
-          for (let dz = -1; dz <= 1; dz++) {
-            for (let dx = -1; dx <= 1; dx++) {
-              const nid = (cx + dx) + ',' + (cz + dz);
-              if (!state.observedNow.has(nid)) L.invalidateBake(cx + dx, cz + dz);
-            }
-          }
-          L.refresh();
-          state.stale = true;
-          pumpBake();
-          requestFrame();
-          return true;
         },
       };
     }

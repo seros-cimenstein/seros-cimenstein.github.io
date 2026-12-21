@@ -30,7 +30,9 @@
     return { id, name, ceilingKind: ceiling, tileQ, lightPitchQ: cells * tileQ, fixture, edgeJoin,
       power: light.power, dials: { corridorQ, ceilingBand, pillar } };
   });
-  const weight = BIOMES.reduce((n, b) => n + b.weight, 0);
+  // Regional entrance lottery, in Arch.BIOMES order.
+  const weights = [0, 14, 10, 0, 11, 11, 10, 12, 10, 8, 8, 6];
+  const weight = weights.reduce((a, b) => a + b, 0);
   const hall = looks.findIndex(l => l.name === 'approach-hall');
   const runner = looks.findIndex(l => l.name === 'red-runner');
 
@@ -40,7 +42,7 @@
     for (const c of districts) { c.look = 0; c.widenQ = 0; }
     // Grow a connected wing through actual openings. Keep the great room
     // and the bare CV echo yellow. A sheet-floored approach can lead into
-    // the fitted wing; it has no independent lottery weight in Arch.
+    // the fitted wing; it has no independent lottery weight.
     const touches = (c, group) => c.gates.some(g =>
       g.rx === rx && g.rz === rz && group.includes(districts[g.district]));
     const external = g => g.rx !== rx || g.rz !== rz;
@@ -92,7 +94,7 @@
       }
     }
     let ticket = draw(1, weight);
-    const id = BIOMES.findIndex(b => (ticket -= b.weight) <= 0);
+    const id = weights.findIndex(w => (ticket -= w) <= 0);
     // Keep one detail drifting: a half metre wider per bay, or narrower
     // when approached from the far end. The shared gate itself never moves.
     wing.forEach((c,i) => { c.look = id; c.widenQ = i * 2; });

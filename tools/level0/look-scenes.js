@@ -6,19 +6,16 @@
 const path = require('node:path');
 const { OUT } = require('./headless.js');
 const { withPreview, atPose } = require('./gl-smoke.js');
-const reference = require('./golden/v20-deep.json').deep.poses.find(p => p.id === 'seed20261109-d3');
+const reference = require('./golden/v18.json').tour.poses[0];
 const dir = path.join(OUT, 'phase3', 'GLLook');
 const width = 960, height = 540;
 
-// Browser half. Same seed, observation order, and renderer as golden.js.
+// Browser half. Same seed, collar feed and renderer as golden.js.
 async function classic(pose,w,h) {
-  await parts('../deep/');
   await parts('../render/');
   const L = Level0, {seed,x,z,ey,yaw,pitch,roll} = pose;
-  L.setSeed(seed);
-  const Q = Quantum.create({seed,edgeOf:(cx,cz,side)=>L.edgeFor(cx,cz,side),far:52});
-  L.setPlanSource((cx,cz)=>Q.layout(cx+','+cz));
-  for (const heading of [0,90,180,270]) Q.view({x,z,ey,yaw:heading,pitch:0,w:1440,h:900},0);
+  L.setSeed(seed, true);
+  L.setPlanSource(Level0Seam.planSource(seed,L.edgeFor));
   L.focus(x,z,ey);
   while (L.bakeStep(1e9)&1) {}
   const target = L.makeTarget(w,h);

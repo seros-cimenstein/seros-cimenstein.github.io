@@ -1,6 +1,6 @@
 # Level 0: procedural biomes and time
 
-**Generator 11 · 18 December 2026.** Earlier roam checkpoints are incompatible. The runtime rules below distinguish implemented features from the design notes that follow.
+The section on what runs now describes the generated building beyond the collar as it is; the phases after it are design notes.
 
 At first, the player should think the building is impossibly large. Only later should they wonder whether they have been here before, on another floor or at another time.
 
@@ -8,38 +8,32 @@ A **biome** is a family of places that share building rules, light, sound and hi
 
 ## What runs now
 
-A building's seed determines a central lobe and two narrowing branches. Neighbouring sites compete for ground coordinates before the upper or lower storey thins the footprint. About one deep chunk in five belongs to a territory. Depth 0–2 stays classic. Each perimeter seam is decided separately. Where more than half the shared boundary is wall, a hard edge changes finish at the opening and brings the territory room to full membership. Open floor and the protected tour border keep the slow transition. Slow edges start with 4 m blocks of flooring, then change whole rooms of wall finish, then ceiling, lighting and layout. The facing room supplies the finish on each side of a shared wall, with the biome finish wrapping around its exposed end. Lamp colour and haze blend over a metre between deep rooms.
+Biomes live in the generated building beyond the collar, drawn by the WebGL2 renderer (`level0/world/06-looks.js`). The CV rooms and the collar stay classic.
 
-Finishes persist across room layouts. Only open-floor wings in a territory's core can build the special plans below. Bearing structure, ramps and existing connector footprints take priority. Rejected attempts keep the territory finishes and light bias but use ordinary geometry with the original seed and body guard.
+- **A wing, not a room.** Each region grows one connected wing of three or four districts, through real openings, and gives it one look on every storey. The look comes from a lottery over the eleven families (weights in `06-looks.js`; approach halls are never drawn directly). Beyond the home region the wing is trimmed to about a fifth of the region's plan area; in the home region it is anchored just past the ring that touches the collar, which stays ordinary. The great structure and the bare CV echo stay yellow.
+- **Edges.** A wing running in from the next region may start on a red runner, and a wing may end in an approach hall. One dial drifts along the wing: its passage widens by half a metre per bay, or narrows when approached from the far end, while the shared opening stays put. Columns may override their finish, so a look can fade towards classic at a slow edge: carpet first, walls later, yellow surviving in corners.
+- **What a look changes.** Each family brings its finishes, ceiling, fixture kind, lamp power, tint and sound from `BIOMES` in `shared/arch.js`, and biases the district: ceiling tile size, cells between lamps, its favourite join at the edge, passage width, a ceiling-height band and square or plus-shaped supports.
+- **Share.** `node tools/level0/world-looks.js` holds classic yellow to 75–85 % of walking time and of rooms over its seeds; `--out DIR --stills` saves a still of each look.
 
-Generator ranges, not measurements of the source photographs:
+Finishes and character, by family:
 
-- **Cleared office.** A blind lane between unequal runs turns back into a wider bay. Ivory cloth and plum half-metre ribbed carpet tiles. The inner partition screens the broad floor until the last step; sometimes a side opening offers a second route.
-- **Offset bays.** Two to four peach screens drift or fold above muted teal diamond weave, with no common straight aperture. Both families use a 2.25–3 m lane roll plus up to 1.25 m at the fringe, before wall thickness or additional aperture variation.
-- **Approach hall.** About a third of cleared-office or offset-bay sites adjoining a multi-storey atrium or mezzanine become cream and grey-green throughout. Where a supported two-way flight has a view back to its foot, two bends can lead through an existing opening at least two cells wide. The ordinary 2.6 m ceiling ends before the climb. Neither the stamp nor its upper floor is moved.
+- **Cleared office.** Ivory cloth and plum half-metre ribbed carpet tiles. Rows of openings at its edges.
+- **Offset bays.** Peach screens above muted teal diamond weave, plus-shaped supports, doglegs at its edges and higher ceilings.
+- **Approach hall.** Cream and grey-green throughout, at the end of a wing, entered through a projecting throat under a high ceiling.
+- **Red runner.** Warm light over dark-veined red carpet, black panels, 22 cm white skirting and a smooth plaster ceiling. Narrow lanes, low ceilings and muffled footsteps.
+- **Blue passage.** A pale diamond weave between navy panels with metal mullions. Cooler light, plaster ceilings and narrow passages.
+- **White box.** Sparse broad floors under hall-height ceilings, white paint over dark planks and bright neutral light. Footsteps carry.
+- **Service.** Narrow lanes with a 1.2 m band of cream tile under taupe paint, pale half-metre floor tiles, low ceilings and a hard footfall.
+- **School after hours.** Plus-shaped piers and cold, often dim troffers under a dark soffit. Brick runs from the 20 cm skirting to 1.9 m above the floor, with pale render above it. Footsteps ring on saw-cut concrete.
+- **Green concourse.** Green floor stripes on broad floors under hall-height ceilings. Narrow strip lights pick out joists and pipes in a dark roof texture.
+- **Pool.** Pale blue mosaic rises to 1.1 m beneath white paint, over a mosaic floor under a low open roof. The room carries a longer echo.
+- **Pink galleries.** Near-neutral light on rose paint and pale chipped terrazzo, hall-height ceilings and plus-shaped supports.
 
-The other eight families use existing wing layouts rather than fitted plans. The two runners have round downlights at 55% of the usual lamp power. White boxes and service passages keep acoustic tiles and fluorescent troffers.
+Glossy floors (mosaic, terrazzo, dark planks, service tiles) reflect the room in one mirrored pass; the reflection strengthens at grazing angles and fades out by 14 m.
 
-- **Red runner.** Warm light over dark-veined red carpet, black panels, 22 cm white skirting and a smooth plaster ceiling. Paired passages and muffled footsteps.
-- **Blue passage.** A pale diamond weave between navy panels with metal mullions. Cooler light, plaster ceilings and paired passages.
-- **White box.** Sparse open floors, white paint over dark planks and bright neutral light. Footsteps carry.
-- **Service.** Twin lanes with a 1.2 m band of cream tile under taupe paint, pale half-metre floor tiles and a hard footfall.
-- **School after hours.** Rows of piers and cold, often dim troffers under a dark soffit. Brick runs from the 20 cm skirting to 1.9 m above the floor, with pale render above it. Footsteps ring on saw-cut concrete.
-- **Green concourse.** Green floor stripes follow the wing, not the room. Steel panels divide an open floor. Narrow strip lights pick out joists and pipes in a dark roof texture. Changes of level use the ordinary stairs.
-- **Pool.** Pale blue mosaic rises to 1.1 m beneath white paint. Where the open floor can take a basin, steps descend to a tiled bottom 52.5 or 70 cm below the deck. Still water lies 30 cm below deck across the bottom and lower steps. A refracted view of the submerged piers, treads and bed darkens with distance through the water. Wading slows the body to 70% speed and eases the standing eye down 42 cm in a quarter second. Footsteps splash and the room carries a longer echo.
-- **Pink galleries.** Near-neutral light falls on rose paint and pale chipped terrazzo around an existing multi-storey atrium or mezzanine. A site without such an opening draws another family. Both new looks have strips under exposed roof runs.
+**Controls.** Under HUD → Settings, **Rooms change** is on by default: now and then a walked room beyond the collar changes out of sight. Turning it off stops further changes.
 
-Across all families, an atrium or mezzanine takes its walls and ceiling from the storey nearest ground. In a full member, the floor finish covers the connector including its stairs and landings. The same finish runs up a sunken room's steps to the last tread. Each riser takes the lower tread's finish, even when the deck above it is classic.
-
-Water, mosaic, terrazzo, dark planks and service tiles reflect the room with one upward ray. Reflections strengthen at grazing angles and fade between 10 and 14 m. Water reflects at its surface, not on the sloping stair pitch. The body and its collision checks still use the solid treads below.
-
-Run `node tools/level0/map-sheet.js --biomes --seed 20261109 --out DIR` for the territory map, counts, nearest full-member centres, paths and misses. `prepare` reports the territory; `layout` after measurement reports whether a special plan was wanted and whether it was built.
-
-`biome-check.js` checks that territories cover 12–28% of deep chunks per seed. Across the twelve seeds, 12–30% of perimeter seams must be hard. Approach halls occupy 12–28% of chunks on sites rolled as cleared offices or offset bays, including those converted to halls.
-
-**Controls.** Under HUD → Settings, Plain rooms is on by default: a region already measured keeps the plan it first showed. Turning it off brings back the full observation model, in which unseen regions may change.
-
-**Checkpoint.** A single local IndexedDB record keeps the last supported pose and world state for the same seed and settings. The page still opens at the CV; entering Roam resumes the walk. Changing the seed or settings can invalidate the record. Storage failure leaves ordinary play available.
+**Checkpoint.** A local IndexedDB record keeps the seed, the position and the list of room changes. The page still opens at the CV; entering Roam resumes the walk. A record that cannot be read starts afresh at the collar. Storage failure leaves ordinary play available.
 
 ## Where the photos go
 
@@ -94,7 +88,7 @@ A very low bay needs a valid passage and adequate headroom. A wider hall might r
 
 **Give the territory a shape.** Start from the seed, physical coordinates and building identity. A family can occupy an irregular pocket in one wing, wrap another family, fork, thin out, span buildings or extend vertically. An upper storey may inherit only part of the footprint. A territory is not a rectangle of identical chunks. Separate persistent identity from the layout selected on a visit.
 
-**Hook:** `shared/arch.js` already has `physCx`, `clusterOf` and `macroOf`; `level0/deep/12-state.js` assigns a region's cluster, role and grammar. Use an independent seeded choice for the family, with a smooth local field like `densityOf` in `05-skeleton.js`. Keep building identity stable across the six layouts. Do not advance an existing random stream just to test eligibility.
+**Hook:** `level0/world/02-regions.js` lays out regions and their districts; `10-district.js` gives each district its typology, crowding and datum; `06-looks.js` assigns the wing. Use an independent seeded choice for the family (every hash names its layer). Do not advance an existing random stream just to test eligibility.
 
 ## Phase 2 — Procedural architecture
 
@@ -104,13 +98,13 @@ Generate the route as well as the destination. Vary the outline, branches, neste
 - **Abrupt contrast:** a low turn opens into a large volume, a stair crosses a building boundary or a slot reveals a different era above. Let the sightline change suddenly, not the map. No level selector, teleport, fade or hidden load.
 - **Vertical continuity:** agree on openings, supporting columns, slab thickness, tops and undersides before placing partitions. Keep the return route real. Do not choose the two ends of a connector independently.
 
-**Hooks:** `deep/01-contract.js` chooses a grammar; `05-skeleton.js` builds the interior; `06-relief.js` and `shared/arch.js` supply the shared vertical structure. Keep `deepEdgeOpenings`, the west/north seam owners and the depth-2 neighbour contract. Use `04-walls.js` placement guards and atomic batches, leave spine lanes and connector footprints clear, and respect its face budget. Check what remains after `08-reach.js` repairs and `11-layout.js` finalization. If the complete feature cannot fit, keep an ordinary floor rather than a broken fragment. Paths beginning `deep/`, `app/`, `render/` or `feel/` here are under `level0/`.
+**Hooks:** `level0/world/12-layout.js` carves the floor, `13-section.js` moves floors and ceilings, `30-structures.js` and `40-joins.js` supply structures and the joins between spaces, and `70-seam.js` owns the collar and its ways out. Districts agree on shared edges whichever is asked first. If the complete feature cannot fit, the district re-rolls rather than keeping a broken fragment. Paths beginning `world/`, `gl/`, `app/`, `render/` or `feel/` here are under `level0/`.
 
 ## Phase 3 — Environmental identity
 
 All eleven families have original finishes in `render/08-textures.js`, selected by `BIOMES` in `shared/arch.js`. Keep other spaces in ordinary yellow materials until a new finish has a reason to be there, such as a resurfaced wing where the old carpet survives on the stairs. Next, vary fixture circuits, reflected light and failed housings coherently. Avoid uniform darkening, sudden palette swaps and a separate audio loop for every chunk.
 
-Use `deep/02-finishes.js`, `07-faces-lights.js` and `render/07-lighting.js` for finishes, circuits and occlusion. Build on `app/09-roam.js` and `feel/audio.js` for hum, footsteps and reverb. A shaft should carry distant sound; a solid slab should muffle it. Test in clean and VHS views, with sound off as well as on. A transition should still read without an effect or interface cue.
+Use `world/06-looks.js` and `BIOMES` for finishes, `world/17-lights.js` for circuits, `world/55-bake.js` and `gl/01-scene.js` for light and occlusion. Build on `app/09-roam.js` and `feel/audio.js` for hum, footsteps and reverb. A shaft should carry distant sound; a solid slab should muffle it. Test in clean and VHS views, with sound off as well as on. A transition should still read without an effect or interface cue.
 
 ## Phase 4 — Time and architectural history
 
@@ -119,9 +113,9 @@ First separate **time spent discovering a place** from **time the place seems to
 - Keep a stable regional identity and a short, reproducible history of work done there. For example: construction, occupation, partial renovation, abandonment. A completed partition, replaced circuit and worn carpet should tell the same story. Age is not independent random damage on every surface.
 - Let neighbouring wings belong to different eras while sharing a bearing wall or bay rhythm. A short absence might appear to span years. An earlier-looking return is an explicit exceptional state, not accidental history loss after cache eviction.
 - Preserve enough landmarks for déjà vu. Approach a previously visited floor from a higher opening; reveal a once-inaccessible route, a familiar outline in different light or an earlier state of one wing. Avoid changing every clue at once.
-- **Plain rooms stays on by default.** Already measured plans stay put. Do not silently opt players into structural changes or temporal encounters. With changes enabled, use existing observation rules rather than a wall-clock timer. Freeze visible and nearby spaces, including views through vertical openings. Defer connected changes until all affected parts are safe. Keep exits, floor support and routes back valid.
+- **Rooms change stays rare.** On by default, about one change per four to six minutes of walking, and one setting turns it off. Do not silently opt players into temporal encounters. Never change visible or nearby spaces, including views through vertical openings. Defer connected changes until all affected parts are safe. Keep exits, floor support and routes back valid.
 
-**Hooks:** `app/01-deep.js` and `app/12-settings.js` feed `Q.keep`; `deep/13-system.js` handles observation, thaw, eviction and restoration. Current recall can advance after at least 2.5 seconds thawed, up to four losses. That is a safety mechanism, not an instruction to age a building every 2.5 seconds. Keep a common history across affected rooms, use the existing shifted-plan and shifted-light options for small changes, and persist the chosen state rather than rolling it again on reload.
+**Hooks:** `world/58-changes.js` holds the small changes (a gap closes, a wall shifts, the room just left goes dark) and their proofs; `app/01-collar.js` saves them with the walk; `app/12-settings.js` holds the setting. Keep a common history across affected rooms, add new kinds of change as more entries in that list, and persist the chosen state rather than rolling it again on reload.
 
 ## Phase 5 — Temporal encounters
 
@@ -135,16 +129,16 @@ A **past self** can replay what happened. An apparent **future self** needs a pa
 
 Test each phase before widening its reach. Use the same seed and route before and after, then fresh seeds and unprompted walks. Keep both successful and failed examples.
 
-- **Continuity and movement:** walk both directions through every kind of boundary, from above and below, including narrow turns, stairs and return routes. Verify actual collision, headroom and floor support after repair. Check `tools/level0/map-check.js`, `reachability.js`, `walk-check.js`, `storey-check.js` and `ceiling-check.js`.
-- **Time and replay:** compare first sight, lingering, short glances, a long absence, Plain rooms on/off, cross-floor views, eviction and reload. Identical seed, settings, inputs and observation times should reproduce the same result regardless of generation order. Run `quantum-check.js`, `quantum-integration.js` and `quantum-eviction.js`. Explicitly version any change to how a checkpoint is read.
-- **Visual review:** use `map-sheet.js`, including `--corner`, `--upper-return` and same-view returns. Record actual walks, not just stills. Look for accidental 16 m seams, repeated templates, unsupported edges, disappearing cues and a reveal visible too early. Apply the [engineering review rubric](ENGINEERING.md#the-surrounding-maze) on fresh sheets. Compare tour and deep goldens; never replace a failing baseline without explaining the intended visual difference.
+- **Continuity and movement:** walk both directions through every kind of boundary, from above and below, including narrow turns, stairs and return routes. Verify actual collision, headroom and floor support after repair. Check `tools/level0/world-walk.js`, `world-solid.js`, `world-seams.js`, `seam-check.js` and `ceiling-check.js`.
+- **Time and replay:** compare first sight, lingering, short glances, a long absence, Rooms change on/off, cross-floor views and reload. Identical seed, settings and changes should reproduce the same building regardless of generation order. Run `world-determinism.js` and `world-changes.js`. Explicitly version any change to how a checkpoint is read.
+- **Visual review:** use `world-sheet.js` plans, sections and eye views, `world-looks.js --out DIR --stills`, and `world-eye.js`, `world-reveal.js` and `world-views.js` for what a walker sees. Record actual walks, not just stills. Look for tile seams, repeated templates, unsupported edges, disappearing cues and a reveal visible too early. Compare the tour goldens and `gl-shots.js`; never replace a failing baseline without explaining the intended visual difference.
 - **Protected areas:** leave the CV tour, depth 0–2 guard area, hand-drawn work, classic material rules outside selected families, Sleeper model, gait and contacts alone. Verify unselected regions match; run `people-check.js` and `sleeper-runtime-check.js` for encounter or terrain changes.
 - **Desktop and phone:** bound active state, history, event count, light work and memory; sample only relevant nearby territory. No world-sized scan, per-frame photo processing or continuous rebake. Compare cold entry, steady walking, turns, stacked views and revisits against the same baseline using `tools/page/bench.py`, `walk-bench.py` and `jank-check.py`. Check real touch controls, frame-time spikes and idle cost, not just average FPS. Verify that no private reference is requested.
 
 ## Original brief for the first playable experiment
 
-Choose one small group of photos and agree on the single relationship worth testing. A candidate: **a low approach that hides an unexpectedly wide carpeted floor**. Use a few eligible open-floor wings at depth 3 or greater in one selected building family. Keep the existing seam, ceiling, connector, lights, movement and time systems. Change only the spacing, overlap and length of interior partitions and where the last turn exposes the bay. Vary those relationships across seeds; do not stamp one room.
+Choose one small group of photos and agree on the single relationship worth testing. A candidate: **a low approach that hides an unexpectedly wide carpeted floor**. Use a few eligible open-field districts beyond the collar in one selected family. Keep the existing seam, ceiling, connector, lights, movement and time systems. Change only the spacing, overlap and length of interior partitions and where the last turn exposes the bay. Vary those relationships across seeds; do not stamp one room.
 
-Walk it both ways with Plain rooms on. Can a player recognize the family in unfamiliar layouts without seeing a boundary, and does the last step change their estimate of the room's size? If not, improve the approach before adding new finishes or time effects. If it works, try an overlapping neighbouring wing, then a supported view from above. Leave history and encounters for their own phases.
+Walk it both ways with Rooms change off. Can a player recognize the family in unfamiliar layouts without seeing a boundary, and does the last step change their estimate of the room's size? If not, improve the approach before adding new finishes or time effects. If it works, try an overlapping neighbouring wing, then a supported view from above. Leave history and encounters for their own phases.
 
 Related notes: [project map](../MAP.md), [engineering](ENGINEERING.md), [project preferences](TASTE.md).

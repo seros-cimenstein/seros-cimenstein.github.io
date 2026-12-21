@@ -1,5 +1,5 @@
 /* Free-roam settings in the HUD (H): render quality, view distance, look speed and direction,
-   plain rooms, VHS, animations, the map trail, the sketch map, people in the halls, the Sleeper
+   room changes, VHS, animations, the map trail, the sketch map, people in the halls, the Sleeper
    on the map and noclip. Each choice except noclip is remembered per browser. */
 'use strict';
 (function (win) {
@@ -37,9 +37,6 @@
         f.distance.options[i].value = m;
         f.distance.options[i].textContent = `${['Near','Mid','Far'][i]} · ${m} m`;
       });
-      const input = f.plain;
-      input.name = 'roomsChange';
-      input.parentElement.replaceChildren(input, ' Rooms change');
       state.roomsChange = get('rooms-change') !== 'off';
     }
     // Animations: 'off' and 'on' override the system's reduced-motion preference.
@@ -48,8 +45,6 @@
     root.classList.toggle('lively', motion === 'on');
     aim.speed = Math.min(2.5, Math.max(0.4, +get('look') || 1));
     aim.invert = get('invert') === 'on';
-    // Plain rooms (on unless turned off): a room once seen keeps its plan (13-system.js keep).
-    state.plain = get('plain') !== 'off';
     const showLook = () => { f.lookval.value = aim.speed.toFixed(1) + '×'; };
 
     // The form shows the live state: VHS, noclip and the sketch also change by key (V, N, P).
@@ -66,8 +61,8 @@
       f.look.value = String(aim.speed);
       showLook();
       f.invert.checked = aim.invert;
-      if (spans) f.roomsChange.checked = state.roomsChange;
-      else f.plain.checked = !!state.plain;
+      f.roomsChange.parentElement.hidden = !state.glCanvas;
+      if (state.glCanvas) f.roomsChange.checked = state.roomsChange;
     }
 
     function applyDistance() {
@@ -109,11 +104,6 @@
       else if (t.name === 'noclip') setNoclip(t.checked);
       else if (t.name === 'look') put('look', String(aim.speed));
       else if (t.name === 'invert') { aim.invert = t.checked; put('invert', t.checked ? 'on' : 'off'); }
-      else if (t.name === 'plain') {
-        state.plain = t.checked;
-        put('plain', t.checked ? 'on' : 'off');
-        S.applyWorldSettings();
-      }
       syncSettings();
     });
     // Take me to the Sleeper: there and facing him, with the HUD out of the way.
@@ -129,7 +119,6 @@
     return function link() {
       ({ setRenderQuality, setVhs, setNoclip, syncMotion, setSketch, scheduleStill, requestFrame } = S);
       applyDistance();
-      S.applyWorldSettings();
       setRenderQuality(QUALITY[pick.quality]);
       syncSettings();
     };

@@ -507,9 +507,9 @@ function survey(world, opts) {
   return { seed: world.seed, source: opts.source, ratio: ratio(path), eye, reveal, path };
 }
 
-// Decode only map-sheet's own unfiltered, single-IDAT RGBA, not arbitrary PNGs.
+// Decode only png.js's own unfiltered, single-IDAT RGBA, not arbitrary PNGs.
 function overlay(world, row, file) {
-  const { png, FONT } = require('./map-sheet.js'), { inflateSync } = require('node:zlib');
+  const { png, FONT } = require('./png.js'), { inflateSync } = require('node:zlib');
   const path = row.path;
   const extent = (field) => {
     const values = path.map((p) => p[field]);

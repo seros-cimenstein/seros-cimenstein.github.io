@@ -5,7 +5,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { png, FONT } = require('./map-sheet.js');
+const { png, FONT } = require('./png.js');
 const { SNAP, REGION, TILE, BAND, column, snap, metres } = require('../../level0/world/01-base.js');
 const { regionIndex, districtAt } = require('../../level0/world/02-regions.js');
 const S = require('../../level0/world/03-spans.js');

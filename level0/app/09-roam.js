@@ -4,7 +4,7 @@
   function install(S) {
     const state = S.st;
     const {
-      root, L, Gait, Body, canvas, stopPrewarm, prewarmNear, status, rchip, roamBtns, touchPad, camOverlay,
+      root, L, Gait, Body, canvas, status, rchip, roamBtns, touchPad, camOverlay,
       camMode, camCounter, camCaption, camFlicker, camGrain, roamBar, roamHudBtn, roamMuteBtn, roamVhsBtn,
       reducedMotion, coarse, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
       layout, stopScroll, look, cam, shot, gait, gaitIn, roamFx, shown, requestFrame,
@@ -55,8 +55,7 @@
       const f = bodyWorld.lampFieldAt(x, z, y);
       if (state.roam.audio) state.roam.audio.update(f, cx, cz);
       state.lastField = f;
-      const st = state.Q ? state.Q.stats(cx + ',' + cz) : null;
-      vhs.recall = state.inWorld2 ? state.overrides.length : (st && st.recallLoss) || 0;
+      vhs.recall = state.inWorld2 ? state.overrides.length : 0;
       // Span rooms have no classic depth. Keep the same tape through the
       // passage instead of triggering another CV splice on the way back.
       const depth = state.inWorld2 ? 3 : f.depth;
@@ -261,12 +260,11 @@
     }
 
     // The body (level0/feel/body.js): stairs, ramps, ladders, chutes, falls, jumps and crouching
-    // against the stacked building, the same code tools/level0/walk-check.js drives.
-    const Storeys = window.Arch && window.Arch.level0 && window.Arch.level0.connectorAt ? window.Arch.level0 : null;
-    const classic = win.BodyWorld.raycaster(L, Storeys);
+    // against the stacked building, the same code tools/level0/world-walk.js drives.
+    const classic = win.BodyWorld.raycaster(L);
     const GL = win.Level0GL, seam = win.Level0Seam, tiles = win.WorldTiles;
     let ways, way, worldSeed, streaming = false, walking = 0, lossTimer, retryTimer;
-    if (seam && new URLSearchParams(location.search).get('world') === '2') {
+    {
       const screen = document.createElement('canvas');
       const open = !!(GL && win.Worker && GL.attach(screen));
       S.useCollar(open);
@@ -366,6 +364,8 @@
       stopStream();
       GL.release();
       tiles.dispose();
+      S.resetTrail();
+      S.syncSettings();
       S.pumpBake();
       showSketch();
       requestFrame();
@@ -503,41 +503,6 @@
       return { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
     }
 
-    // ?near=atrium (or atrium3, skywalk, cantilever, tallhall, pitgrid, shaft, mezzanine, overlook,
-    // stairs, ramp, ladder, drop, pits, chute; bare ?near for any) opens straight into free roam
-    // at the nearest matching multi-storey structure.
-    function roamNear(arg) {
-      if (!Storeys) return null;
-      const [rawKind, nth] = String(arg).split(':'), want = Math.max(1, Number(nth) || 1);
-      const want3 = rawKind === 'atrium3';
-      const wantVariant = rawKind === 'skywalk' || rawKind === 'cantilever' || rawKind === 'tallhall' ? rawKind : '';
-      const kind = rawKind === 'pits' ? 'pitgrid' : (want3 || wantVariant) ? 'atrium' : rawKind;
-      const ccx = Math.floor(cam.eye[0] / L.CS), ccz = Math.floor(cam.eye[2] / L.CS), found = [];
-      for (let r = 0; r <= 64 && found.length < want; r++) {
-        const ring = [];
-        for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-          const s = Storeys.connectorAt(ccx + dx, ccz + dz, L.seed());
-          if (!s || !s.view) continue;
-          if (want3 && s.stories < 3) continue;
-          if (wantVariant && s.variant !== wantVariant) continue;
-          // For drops/chutes/pitgrids start on the upper storey looking down; for atriums/shafts/mezzanines/overlooks/stairs/ladders any level works (prefer lower approach on level 0).
-          if ((s.kind === 'drop' || s.kind === 'chute' || s.kind === 'pitgrid') && s.level !== s.stories - 1) continue;
-          if (!kind || kind === 'any' || s.kind === kind) {
-            ring.push([dx * dx + dz * dz + (s.level === 0 ? 0 : 0.25), ccx + dx, ccz + dz, s]);
-          }
-        }
-        ring.sort((a, b) => a[0] - b[0]);
-        found.push(...ring);
-      }
-      const hit = found[want - 1];
-      if (!hit) return null;
-      const [, cx, cz, s] = hit;
-      return roamTo(cx * L.CS + s.view.x, cz * L.CS + s.view.z, s.view.yaw, s.view.pitch, s.view.y);
-    }
-    const nearArg = new URLSearchParams(location.search).get('near');
-    if (nearArg !== null) S.firstStill = () => roamNear(nearArg);
-
     function stepRoam(dt) {
       if (state.resume || state.glCanvas && GL.lost()) return;
       if ((held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
@@ -643,10 +608,6 @@
       } else state.roam.intro = roamIntro(state.roam);
       if (state.roam.intro && reducedMotion()) stepIntro();
       look.yaw = look.pitch = 0;
-      // The window the player will walk into must already have plans, preview light and bakes;
-      // queue it before the first frame so the entry focus is a copy (see prewarmStep).
-      state.prewarmKey = '';
-      prewarmNear();
       syncRoamUi();
       syncField(state.roam.x, state.roam.z);
       if (!state.grainBuilt && roamFx() && camGrain) buildGrain();
@@ -697,7 +658,6 @@
       S.saveWorldCheckpoint('exit');
       if (state.resume) { state.savedPose = state.resume; state.resume = null; }
       state.diagnosticPose = false;
-      stopPrewarm();
       held.clear();
       Gait.reset(gait);
       shot.lens = 0; shot.roll = 0; shot.zoom = 1;

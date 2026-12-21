@@ -35,11 +35,11 @@ Follow the Work sign to browse project cards on the wall. Profile and Contact ha
 |---|---|
 | **Walk** | Scroll to follow the tour, or jump to sections with **Work**, **Profile** and **Contact**. Drag to look around. |
 | **Still** | Use the mode button to read without the moving tour. Still starts by default if the device requests reduced motion or data saving. |
-| **Roam** | Use **Roam** or **WASD** to leave the tour and explore. **Esc** returns to the tour; **V** switches the VHS effect off or on. |
+| **Roam** | Use **Roam** or **WASD** to leave the tour and explore. Past the CV rooms, dark ways out lead into a generated building. **Esc** returns to the tour; **V** switches the VHS effect off or on. |
 
 ## How it works
 
-The portfolio is plain HTML, CSS and JavaScript: no build step, no frameworks, and no fonts or scripts from other servers. A software ray caster draws Level 0, and the tour uses the same camera to place the papers on the walls. If the renderer cannot start, the same content appears in a CSS room.
+The portfolio is plain HTML, CSS and JavaScript: no build step, no frameworks, and no fonts or scripts from other servers. A software ray caster draws the CV rooms, and the tour uses the same camera to place the papers on the walls. Beyond them, Roam walks into a procedurally generated building drawn by a hand-written WebGL2 renderer; without WebGL2 the ways out stay closed and the tour is unchanged. If the ray caster cannot start, the same content appears in a CSS room.
 
 ```mermaid
 flowchart LR
@@ -77,25 +77,44 @@ Run from the repo root. The results in the comments are the expected results, no
 for f in shared/*.js level0/*/*.js sw.js tools/lib/*.js tools/level0/*.js; do
   node --check "$f" || exit 1
 done
-node tools/lib/engine.js --check             # inline engine list matches the manifests
-node tools/level0/golden.js --check          # GOLD ok: 60 poses, 152 images identical
-node tools/level0/quantum-check.js           # 86/86
-node tools/level0/quantum-integration.js     # 28/28
-node tools/level0/quantum-eviction.js
-node tools/level0/storey-check.js            # 19/19
-node tools/level0/boxiness.js
+node tools/lib/engine.js --check             # ENGINE ok: inline engine list matches the manifests
+node tools/level0/golden.js --check tour     # GOLD ok: 52 poses, 104 images identical (the CV tour)
 node tools/level0/ceiling-check.js
-node tools/level0/biome-check.js             # v11 replay, territory coverage and fitted walks
-node tools/level0/biome-material-check.js    # finishes, sound, reflections and wading
+node tools/level0/surface-check.js           # "ok": true
 node tools/level0/people-check.js            # the Sleeper's walk and posed body
 node tools/level0/sleeper-runtime-check.js
 node tools/level0/gait-check.js              # 13/13
 node tools/level0/vhs-check.js               # 6/6
-node tools/level0/walk-check.js              # stairs, ladders, chutes, drops, jump and crouch through every structure
-node tools/level0/surface-check.js           # "ok": true
-node tools/level0/map-check.js               # MAP ok: 8/8 (deep-map experience metrics)
-node tools/level0/map-sheet.js --seed 42     # topdown/frames/return PNGs in /tmp/map-sheet
-node tools/level0/map-sheet.js --upper-return --seed 20261109  # walk the stair both ways and capture the same partition from both floors
+
+# The generated building (Node; each starts at seed 42, most take --seed N --seeds COUNT)
+node tools/level0/world-determinism.js       # same bytes in any order, in Node, Chromium's worker and Firefox
+node tools/level0/world-solid.js             # no floor above its ceiling, no paper walls, nothing floating
+node tools/level0/world-seams.js             # tiles and districts agree along shared edges
+node tools/level0/world-walk.js              # the roam body up and down every stair, ladder, drop and chute
+node tools/level0/world-scale.js             # room sizes, ceiling bands, solid share
+node tools/level0/world-eye.js               # what the eye sees changes every 90–200 s
+node tools/level0/world-reveal.js            # small rooms that open into deep ones
+node tools/level0/world-views.js             # seeing a room again from above
+node tools/level0/world-variety.js           # neighbouring districts differ by eye
+node tools/level0/world-pacing.js            # time between structures
+node tools/level0/world-light.js             # fixtures on the grid, no light through walls
+node tools/level0/world-fixtures.js          # doors, rails, ladders and signs fit
+node tools/level0/world-headers.js           # world-headers ok: 0 violations
+node tools/level0/world-budget.js            # ok world-budget: 20k tris, 24k verts, 1 MiB/tile, far p95 x4 <= 300 ms
+node tools/level0/world-changes.js           # rooms change only out of sight and stay walkable
+node tools/level0/world-people.js            # WORLD people ok
+node tools/level0/world-map.js               # world-map ok: sketch map sheets in ~/.cache/level0/world-map
+node tools/level0/world-looks.js             # world-looks ok: classic 75–85% by walking time and by room count
+node tools/level0/world-sheet.js --seed 42 --out DIR  # plan, sections and eye views as PNGs
+
+# The WebGL2 renderer (headless Chromium)
+node tools/level0/gl-smoke.js                # GL smoke ok
+node tools/level0/gl-parity.js               # GL parity ok: 3 mm tolerance
+node tools/level0/gl-cracks.js               # GL cracks ok: 0 marker pixels
+node tools/level0/gl-figures.js
+node tools/level0/gl-shots.js --check        # GL GOLD ok: 4 poses, identical
+node tools/level0/seam-check.js              # the switch in each way out does not show
+node tools/level0/roam-world2.js             # a real round trip from the CV rooms and back
 python3 -m http.server 8417 &                 # then:
 python3 tools/page/page-check.py             # PAGE ok: N checks (Playwright, /usr/bin/chromium)
 ```
@@ -108,13 +127,15 @@ python3 tools/page/page-check.py             # PAGE ok: N checks (Playwright, /u
 - `page/styles.css`: the CSS room (used without the renderer), plus the `html.world` (walk) and `html.still` rules.
 - `sw.js`: removes the offline cache and service worker that earlier versions installed; nothing registers it.
 - `level0/app/`: the walk: route, panel projection, free roam, modes and HUD.
-- `shared/arch.js`: shared site plan and depth pacing; also holds the deep seam contract. Load it first.
-- `level0/render/`: the ray-casting renderer; no DOM access.
-- `level0/deep/`: the layout model for the yellow-wallpaper maze of empty rooms, passages and fluorescent fixtures.
+- `level0/app/01-collar.js`: the collar of ways out around the CV rooms, the saved walk and return visits.
+- `shared/arch.js`: seed hashing, the looks' material presets and the ray caster's cell coordinates. Load it first.
+- `level0/render/`: the ray-casting renderer for the CV rooms and the collar; no DOM access.
+- `level0/world/`: the generated building beyond the collar: regions, districts, rooms, joins, built-in parts, lights, the span table, meshes, light bakes and the rooms that change unseen. Runs in a Web Worker and in Node.
+- `level0/gl/`: the hand-written WebGL2 renderer for Roam, including the VHS shader both worlds share.
 - `level0/feel/audio.js`: synthesized free-roam sound.
 - `level0/feel/vhs.js`: the camcorder post pass for free roam (VHS look; V switches it off).
 - `shared/gait.js`: the free-roam body's motion (footfalls, sway, nod, landing, take-off), varied stride by stride; no DOM access.
-- `level0/feel/body.js`: the free-roam body in the stacked building (stairs, ladders, chutes, falls, jump, crouch); no DOM access.
+- `level0/feel/body.js`: the free-roam body in the stacked building (stairs, ladders, chutes, falls, jump, crouch); no DOM access. `body-world.js`, `body-world-spans.js` and `body-router.js` answer its questions in the CV rooms, beyond the collar, and across the switch between them.
 - `shared/figure.js`, `shared/ragdoll.js`: the Sleeper's body and his physics walk ([PEOPLE.md](docs/PEOPLE.md)).
 - `tools/`: development checks and benches; not linked from the site.
 

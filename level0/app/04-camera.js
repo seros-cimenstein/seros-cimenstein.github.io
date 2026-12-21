@@ -4,7 +4,7 @@
   function install(S) {
     const state = S.st;
     const {
-      L, Gait, syncPending, prewarmNear, reducedMotion, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
+      L, Gait, reducedMotion, bench, DEG, clamp, wrap, smooth, lerp, lerpAngle,
       along,
     } = S;
     let observe, syncTrail, pumpBake, syncField;
@@ -121,20 +121,14 @@
       cam.pitch = clamp(pose.pitch + look.pitch, -60, 60);
       cam.roll = look.roll;
       L.setRotation(cam.yaw, cam.pitch, cam.roll);
-      // Observe first: a region is collapsed before the window that will show it is built, so
-      // a newly entered chunk is generated once from its plan, never as a shell and then again.
       observe();
       // Keep the renderer's 5 × 5-chunk multi-storey window centred on the camera; a move queues bakes.
       if (!state.inWorld2 && L.focus(cam.eye[0], cam.eye[2], cam.eye[1])) pumpBake();
-      // Plans that changed while their chunk sat outside the window are copied now (the
-      // focus may have just brought one in). This is per changed chunk, not a 25-chunk copy.
-      syncPending();
       if (state.mode === 'world') {
         if (state.roam) {
           syncTrail();
           syncField(cam.eye[0], cam.eye[2], cam.eye[1]);
         }
-        prewarmNear();
       }
     }
 

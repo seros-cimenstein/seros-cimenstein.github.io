@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Walk-in benchmark: the real path from the tour into the quantum deep level.
+"""Walk-in benchmark: the real path from the tour into the collar.
 
     python3 -m http.server 8417 --bind 127.0.0.1     # in the repo
     python3 tools/page/walk-bench.py [--url URL] [--repeats 3] [--devices desktop,phone] [--rates 1,6]

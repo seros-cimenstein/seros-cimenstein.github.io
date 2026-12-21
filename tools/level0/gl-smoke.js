@@ -217,7 +217,7 @@ async function roamRecovery() {
   const page = await launch({ timeout:60000 });
   try {
     async function open() {
-      await page.open('/index.html?world=2&bench');
+      await page.open('/index.html?bench');
       await page.evaluate(`(async () => {
         while (!window.__l0?.settled()) await new Promise(requestAnimationFrame);
       })()`);

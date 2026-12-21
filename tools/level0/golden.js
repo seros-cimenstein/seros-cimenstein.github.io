@@ -1,37 +1,26 @@
 #!/usr/bin/env node
 /* Level 0 pixel/light goldens and render micro-bench. Node only, no dependencies.
  *
- *   node tools/level0/golden.js --write deep   record the deep goldens (tools/level0/golden/v20-deep.json);
- *                                              tour goldens are immutable, so --write tour is refused
- *   node tools/level0/golden.js --check [tour|deep]  compare against them; exit 1 on any difference
+ *   node tools/level0/golden.js --check [tour]  compare against them; exit 1 on any difference
  *   node tools/level0/golden.js --check --base DIR   the MICRO A/B against DIR (as --micro --base DIR),
  *                                              then the same check; exit 1 if either fails
  *   node tools/level0/golden.js --micro [--base DIR]  render ms, median of 21; with --base an
  *                                              interleaved A/B and the MICRO gate table
- *   --no-confirm  one block per case (no confirmation re-measurement). Use it when a change is
- *                 expected to move every case by more than CONFIRM_DEV: with the contour walls and
- *                 the hot layout every deep pose does, so a full run triples the confirmation work.
+ *   --no-confirm  one block per case (no confirmation re-measurement).
  * Options:
  *   --root DIR     directory whose render.js is tested (default .)
  *   --base DIR     reference render.js, loaded as a second instance in this process. --check
  *                  renders it at failing poses for differing-pixel counts and base/diff PNGs,
- *                  and times it interleaved with --root (MICRO-FLAT, MICRO-DEEP), as --micro.
- *   --golden FILE  golden file (default tools/level0/golden/v18.json; deep uses v20-deep.json)
+ *                  and times it interleaved with --root (MICRO-FLAT), as --micro.
  *   --out DIR      PNGs of failing images (default /tmp/l0-golden)
  *   --label ID     also write tools/results/ID.json
  *
- * Sections. `tour` (immutable, v18.json): the 24 tour stops of tools/level0/poses.json at 1440×900
+ * `tour` (immutable, v18.json): the 24 tour stops of tools/level0/poses.json at 1440×900
  * (still 693×433) and 390×844 (still 304×658), the 2 look poses at both, and the baked
- * Float32 light maps (wall and floor) of the 6 core chunks and the 14 ring chunks (depth 1,
- * world.js:576). Its recorded 11×11 geometry hash is informational only: --check instead
+ * Float32 light maps (wall and floor) of the 6 core chunks and the 14 ring chunks (depth 1). Its recorded 11×11 geometry hash is informational only: --check instead
  * compares every depth ≤ 1 chunk's solid, lamp and vari against tools/level0/golden/v18-protected.json
  * and every depth 2 chunk against that file's guard group, and requires a ceiling height field
  * of 2.6 m and no dark cells in both (the ring's 3 x 3 bakes read the guard band).
- * `deep` (v20-deep.json):
- * the 8 deep poses at both still sizes,
- * each with its own seed, the geometry hash of the 11×11 chunks around its chunk and the light
- * maps of the chunks baked at it, plus a per-pixel image pitched −30°. Poses are copied from
- * tools/level0/poses.json by --write; --check and --micro read them back from the golden file.
  *
  * Every image comes from a fresh render.js instance: setSeed (when not the default), focus,
  * bakeStep(1e9) until idle, then render() and renderPixels() into new targets, as world.js
@@ -40,8 +29,7 @@
  * column fast path) and renderPixels() differ by.
  *
  * --micro times full frames at 520×325 (desktop kf) and 228×494 (phone kf): the tour poses
- * of their viewport and every deep pose at both, through render() and renderPixels(), plus
- * renderPixels() pitched −30° at the deep poses. The fast path's column cache (colKey) is
+ * of their viewport through render() and renderPixels(). The column cache (colKey) is
  * cleared before every sample, so each sample includes the column pass as a moving frame
  * does. One instance per side stays loaded. After a 3 s warm-up and 4 untimed samples per
  * case, each of the 21 samples renders one frame per side in 8-row strips, as drawStill
@@ -56,77 +44,41 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const zlib = require('node:zlib');
+const { png } = require('./png.js');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { loadRenderer: compileRenderer, requireQuantum, requireArch } = require('../lib/engine.js');
+const { loadRenderer: compileRenderer, requireArch } = require('../lib/engine.js');
 
 const TOOLS = __dirname;
-const DEEP_GOLDEN = path.join(TOOLS, 'golden', 'v20-deep.json');
-// The deep level's plan comes from quantum.js, exactly as world.js wires it. A renderer that
-// has no plan API (an exported BASE) is left alone.
-
-function wireQuantum(inst, seed) {
-  const { L } = inst;
-  if (typeof L.setPlanSource !== 'function' || typeof L.edgeFor !== 'function') return;
-  const sys = requireQuantum(inst.dir).create({ seed, edgeOf: (cx, cz, side) => L.edgeFor(cx, cz, side), far: 52 });
-  inst.Q = sys;
-  L.setPlanSource((cx, cz) => sys.layout(cx + ',' + cz));
-}
-
-// A golden pose has no single frustum (the section renders several kinds), so the four
-// cardinal views from the pose point collapse the whole neighbourhood deterministically.
-function observeAll(inst, x, z) {
-  const { L, Q } = inst;
-  if (!Q) return;
-  let any = false;
-  for (const yaw of [0, 90, 180, 270]) {
-    const res = Q.view({ x, z, ey: 1.6, yaw, pitch: 0, w: 1440, h: 900 }, 0);
-    for (const c of res.changed) {
-      const [cx, cz] = c.id.split(',').map(Number);
-      L.invalidate(cx, cz);
-      any = true;
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) L.invalidateBake(cx + dx, cz + dz);
-    }
-  }
-  if (any) L.refresh();
-}
-const SECTIONS = ['tour', 'deep'];
+const Seam = require('../../level0/world/70-seam.js');
+const KINDS = ['render', 'renderPixels'];
 const VIEWPORTS = ['desktop', 'phone'];
-const GEO_SPAN = 5;                       // 11 × 11 chunks: centre ± 5
-const TOUR_GEO_CENTRE = [1, 0];           // cx −4..6, cz −5..5 (README:113 BFS window)
-const DEEP_PITCH = -30;
 const MICRO_SIZE = { desktop: { w: 520, h: 325 }, phone: { w: 228, h: 494 } };
 const SAMPLES = 21;
 const SLICE = 8;                          // rows per strip (world.js drawStill)
 const CONFIRM_DEV = 0.03;                 // first-block |ratio − 1| that triggers confirmation
 const CONFIRM_BLOCKS = 3;                 // blocks measured for a confirmed case
-const GATES = { flatFast: 1.05, flatPixels: 1.10, deepFast: 1.35, deepPitched: 1.6 };
+const GATES = { flatFast: 1.05, flatPixels: 1.10 };
 
 /* ---------- Command line ---------- */
 const USAGE = fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n\/\* ?/, '').replace(/^ \* ?/gm, '');
 function parseArgs(argv) {
-  const o = { root: '.', base: null, golden: path.join(TOOLS, 'golden', 'v18.json'), out: '/tmp/l0-golden', label: null, write: null, check: null, micro: false };
+  const o = { root: '.', base: null, golden: path.join(TOOLS, 'golden', 'v18.json'), out: '/tmp/l0-golden', label: null, check: null, micro: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => { if (i + 1 >= argv.length) die(`${a} needs a value`); return argv[++i]; };
-    const section = () => (SECTIONS.includes(argv[i + 1]) ? [argv[++i]] : SECTIONS.slice());
     if (a === '--help' || a === '-h') { process.stdout.write(USAGE); process.exit(0); }
-    else if (a === '--write') o.write = section();
-    else if (a === '--check') o.check = section();
+    else if (a === '--check') { o.check = true; if (argv[i + 1] === 'tour') i++; }
     else if (a === '--micro') o.micro = true;
     else if (a === '--no-confirm') o.confirm = false;
     else if (a === '--root') o.root = next();
     else if (a === '--base') o.base = next();
-    else if (a === '--golden') o.golden = path.resolve(next());
     else if (a === '--out') o.out = path.resolve(next());
     else if (a === '--label') o.label = next();
     else die(`unknown argument ${a} (see --help)`);
   }
-  if (o.write && o.check) die('--write and --check are exclusive');
-  if (!o.write && !o.check && !o.micro) die('nothing to do: give --write, --check or --micro (see --help)');
+  if (!o.check && !o.micro) die('nothing to do: give --check or --micro (see --help)');
   if (o.label && !/^[\w.-]+$/.test(o.label)) die('--label takes letters, digits, ".", "_" and "-"');
-  if (o.write && o.write.includes('tour')) die('tour goldens are immutable; use --write deep');
   return o;
 }
 function die(msg) { console.error('golden.js: ' + msg); process.exit(2); }
@@ -185,7 +137,6 @@ function loadRenderer(dir) {
   });
   const L = window.Level0;
   if (!L || typeof L.render !== 'function') throw new Error(`${file} did not define window.Level0`);
-  const defaultSeed = L.seed();
   // The chunk record behind chunkInfo(cx, cz), creating it if needed. With a full store
   // (64 chunks) and no window around it, chunk() evicts the record it has just created
   // (render.js sets `use` after evict()), so the record stored last is checked first.
@@ -195,34 +146,24 @@ function loadRenderer(dir) {
     for (const m of maps) for (const v of m.values()) if (v && v.solid === info.solid) return v;
     throw new Error('chunk record not found in ' + file);
   };
-  const inst = { L, chunk, file, dir, sha256: digest.digest('hex'), defaultSeed };
-  wireQuantum(inst, L.seed());
-  return inst;
+  L.setPlanSource(Seam.planSource(L.seed(), L.edgeFor));
+  return { L, chunk, sha256: digest.digest('hex') };
 }
 
 function settle(inst, seed, x, z) {
   const { L } = inst;
-  if (L.seed() !== seed) { L.setSeed(seed); wireQuantum(inst, seed); }
-  observeAll(inst, x, z);
+  if (L.seed() !== seed) {
+    L.setSeed(seed, true);
+    L.setPlanSource(Seam.planSource(seed, L.edgeFor));
+  }
   L.focus(x, z);
   for (let i = 0; i < 1000 && (L.bakeStep(1e9) & 1); i++);
   if (L.bakeStep(0) & 1) throw new Error('bake queue did not empty');
 }
 
 /* ---------- Hashes ---------- */
-// One SHA-256 over solid, lamp, vari and ceiling heights of each chunk, rows by z.
-function geometry(inst, cx0, cz0) {
-  const h = crypto.createHash('sha256'), per = {};
-  for (let cz = cz0 - GEO_SPAN; cz <= cz0 + GEO_SPAN; cz++) for (let cx = cx0 - GEO_SPAN; cx <= cx0 + GEO_SPAN; cx++) {
-    const ch = inst.chunk(cx, cz);
-    h.update(ch.solid); h.update(ch.lamp); h.update(ch.vari);
-    per[cx + ',' + cz] = sha256(ch.solid, ch.lamp, ch.vari);
-    if (ch.ce) h.update(bytes(ch.ce));
-  }
-  return { sha256: h.digest('hex'), per };
-}
 const lightOf = (ch) => ({ light: sha256(bytes(ch.light)), floor: sha256(bytes(ch.floor)) });
-const depth = (cx, cz) => Math.max(Math.max(0, -cx, cx - 2), Math.max(0, -cz, cz - 1)); // world.js:576
+const depth = (cx, cz) => Math.max(Math.max(0, -cx, cx - 2), Math.max(0, -cz, cz - 1));
 
 // Baked light of the 6 core and 14 ring chunks. A baked map depends only on the 3 × 3
 // chunks' geometry, so the order of the focus calls doesn't matter.
@@ -250,14 +191,13 @@ function tourLight(dir, seed) {
 function draw(inst, pose, size, kind) {
   const { L } = inst;
   const T = L.makeTarget(size.w, size.h);
-  L.setRotation(pose.yaw, kind === 'pitched' ? DEEP_PITCH : pose.pitch, pose.roll);
+  L.setRotation(pose.yaw, pose.pitch, pose.roll);
   const M = Float64Array.from(L.R), eye = [pose.x, pose.ey, pose.z];
   if (kind === 'render') L.render(T, eye, M, 0, T.h, size.kf);
   else L.renderPixels(T, eye, M, 0, T.h, size.kf);
   return T.img.data;
 }
 const level = (p) => p.pitch === 0 && p.roll === 0;
-const kindsOf = (section) => (section === 'deep' ? ['render', 'renderPixels', 'pitched'] : ['render', 'renderPixels']);
 function diffCount(a, b) {
   const x = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2), y = new Uint32Array(b.buffer, b.byteOffset, b.length >> 2);
   let n = 0;
@@ -266,65 +206,22 @@ function diffCount(a, b) {
 }
 
 // Everything recorded for one pose, rendered by a fresh instance of dir's render.js.
-function measurePose(dir, section, pose, sizes) {
+function measurePose(dir, pose, sizes) {
   const inst = loadRenderer(dir);
   settle(inst, pose.seed, pose.x, pose.z);
   const images = {}, pixels = {};
   for (const vp of pose.sizes) {
     images[vp] = {}; pixels[vp] = {};
-    for (const kind of kindsOf(section)) {
+    for (const kind of KINDS) {
       const px = draw(inst, pose, sizes[vp], kind);
       pixels[vp][kind] = px;
       images[vp][kind] = sha256(px);
     }
     if (level(pose)) images[vp].fastVsPixels = diffCount(pixels[vp].render, pixels[vp].renderPixels);
   }
-  const rec = { images };
-  if (section === 'deep') {
-    const cx = Math.floor(pose.x / 16), cz = Math.floor(pose.z / 16);
-    rec.light = {};
-    for (let z = cz - 2; z <= cz + 2; z++) for (let x = cx - 2; x <= cx + 2; x++) {
-      const ch = inst.chunk(x, z);
-      if (ch.baked) rec.light[x + ',' + z] = lightOf(ch);
-    }
-    rec.geometry = geometry(inst, cx, cz).sha256;
-  }
-  return { rec, pixels };
+  return { images, pixels };
 }
 
-/* ---------- Poses (from tools/level0/poses.json, for --write) ---------- */
-function posesFromSource(defaultSeed) {
-  const file = path.join(TOOLS, 'poses.json');
-  const src = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const sizes = {};
-  for (const vp of VIEWPORTS) {
-    const v = src.viewports[vp];
-    sizes[vp] = { w: v.still[0], h: v.still[1], kf: v.kf, viewport: `${v.viewport.w}x${v.viewport.h}` };
-  }
-  const pose = (id, label, seed, p, vps) => ({ id, label, seed, x: p.x, z: p.z, ey: p.ey, yaw: p.yaw, pitch: p.pitch, roll: p.roll, sizes: vps });
-  const tour = [];
-  for (const vp of VIEWPORTS) {
-    for (const p of src.viewports[vp].tour) tour.push(pose(`${vp}-${String(p.i).padStart(2, '0')}`, `${p.room} · ${p.kind}${p.loop ? ' (loop)' : ''}`, defaultSeed, p, [vp]));
-    for (const l of src.look) tour.push(pose(`${vp}-look-${l.name}`, `stop ${l.perViewport[vp].i} + look ${l.look.yaw}/${l.look.pitch}/${l.look.roll}`, defaultSeed, l.perViewport[vp], [vp]));
-  }
-  const deep = src.deep.map((p) => Object.assign(pose(p.name, `d = ${p.d}, chunk ${p.cx},${p.cz}, cell ${p.cell}`, p.seed, p, VIEWPORTS.slice()), { d: p.d }));
-  return { sizes, tour, deep, sha256: sha256(fs.readFileSync(file)) };
-}
-
-/* ---------- PNG ---------- */
-function png(w, h, rgba) {
-  const raw = Buffer.alloc((w * 4 + 1) * h);
-  for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
-  const chunk = (type, data) => {
-    const b = Buffer.alloc(12 + data.length);
-    b.writeUInt32BE(data.length, 0); b.write(type, 4, 'latin1'); b.set(data, 8);
-    b.writeUInt32BE(zlib.crc32(b.subarray(4, 8 + data.length)), 8 + data.length);
-    return b;
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
 // Equal pixels as a dim grey copy of the candidate, differing pixels in magenta.
 function diffImage(a, b) {
   const out = new Uint8ClampedArray(a.length);
@@ -334,49 +231,6 @@ function diffImage(a, b) {
     out[i + 3] = 255;
   }
   return out;
-}
-
-/* ---------- --write ---------- */
-function computeSection(dir, section, src) {
-  const inst = loadRenderer(dir);
-  const out = { renderJs: inst.sha256, posesJson: src.sha256, sizes: src.sizes };
-  if (section === 'tour') {
-    const seed = inst.defaultSeed;
-    const g = geometry(inst, ...TOUR_GEO_CENTRE);
-    const c = TOUR_GEO_CENTRE;
-    out.geometry = { seed, chunks: `cx ${c[0] - GEO_SPAN}..${c[0] + GEO_SPAN}, cz ${c[1] - GEO_SPAN}..${c[1] + GEO_SPAN}`, sha256: g.sha256 };
-    out.light = Object.assign({ seed }, tourLight(dir, seed));
-  }
-  out.poses = src[section].map((p) => Object.assign({}, p, measurePose(dir, section, p, src.sizes).rec));
-  return out;
-}
-function writeGolden(o, cand) {
-  const src = posesFromSource(cand.defaultSeed);
-  if (path.resolve(o.golden) === path.join(TOOLS, 'golden', 'v18.json')) o.golden = DEEP_GOLDEN;
-  let g = { about: 'Pixel and light goldens of render.js, written by `node tools/level0/golden.js --write`; see its header.', format: 1 };
-  if (o.write.length < SECTIONS.length && fs.existsSync(o.golden)) g = JSON.parse(fs.readFileSync(o.golden, 'utf8'));
-  for (const s of o.write) g[s] = computeSection(o.root, s, src);
-  const ordered = { about: g.about, format: g.format };
-  for (const s of SECTIONS) if (g[s]) ordered[s] = g[s];
-  fs.mkdirSync(path.dirname(o.golden), { recursive: true });
-  fs.writeFileSync(o.golden, JSON.stringify(ordered, null, 1) + '\n');
-  console.log(`wrote ${path.relative(process.cwd(), o.golden)} (${o.write.join(', ')}; render.js ${cand.sha256.slice(0, 12)})`);
-  for (const s of o.write) summarise(s, ordered[s]);
-  return { wrote: o.write, file: o.golden, sha256: sha256(fs.readFileSync(o.golden)) };
-}
-function summarise(section, sec) {
-  let images = 0;
-  for (const p of sec.poses) for (const vp of p.sizes) images += kindsOf(section).length;
-  console.log(`${section}: ${sec.poses.length} poses, ${images} images` + (sec.light ? `, light ${Object.keys(sec.light.core).length} core + ${Object.keys(sec.light.ring).length} ring chunks` : ''));
-  fastVsPixelsTable(section, sec);
-}
-function fastVsPixelsTable(section, sec) {
-  const rows = [];
-  for (const p of sec.poses) for (const vp of p.sizes) if ('fastVsPixels' in p.images[vp]) rows.push([p.id, vp, p.images[vp].fastVsPixels]);
-  if (!rows.length) return;
-  const counts = rows.map((r) => r[2]);
-  console.log(`  fast vs per-pixel (level poses, ${rows.length} images): ${counts.filter((n) => n === 0).length} with 0 differing pixels, max ${Math.max(...counts)}`);
-  console.log('  ' + rows.map((r) => `${r[0]}${section === 'deep' ? '/' + r[1] : ''} ${r[2]}`).join(', '));
 }
 
 /* ---------- --check ---------- */
@@ -397,78 +251,65 @@ function checkGolden(o, golden) {
   const ref = o.base ? path.resolve(o.base) : null;
   fs.mkdirSync(o.out, { recursive: true });
   const note = (s) => { lines.push(s); console.log(s); };
-  for (const section of o.check) {
-    const sec = golden[section];
-    if (!sec) die(`${o.golden} has no ${section} section; run --write ${section}`);
-    if (section === 'tour') {
-      const inst = loadRenderer(o.root);
-      const protectedRef = JSON.parse(fs.readFileSync(path.join(TOOLS, 'golden', 'v18-protected.json'), 'utf8'));
-      // Depth <= 1 (core + ring) is protected; depth 2 is the guard band the ring's 3 x 3
-      // bakes read, so it must stay as it was as well.
-      for (const [group, chunks] of [['protected (depth <= 1)', protectedRef.chunks], ['guard (depth 2)', protectedRef.guard]]) {
-        for (const [k, expected] of Object.entries(chunks)) {
-          const ch = inst.chunk(...k.split(',').map(Number));
-          if (sha256(ch.solid, ch.lamp, ch.vari) !== expected ||
-              (ch.ce && ch.ce.some((v) => v !== 2.6)) ||
-              (ch.fl && ch.fl.some((v) => v !== 0)) ||
-              (ch.segN && ch.segN.some((v) => v !== 0))) {
-            fails.push(`${group} geometry ${k}`); note(`FAIL ${group} geometry ${k}`);
-          }
-        }
-      }
-      const light = tourLight(o.root, sec.light.seed);
-      const bad = lightDiff({ ...sec.light.core, ...sec.light.ring }, { ...light.core, ...light.ring });
-      if (bad.length) { fails.push('tour light'); note(`FAIL tour light maps (core + ring), ${bad.length} chunks differ: ${bad.join(', ')}`); }
-    }
-    const fv = [];
-    for (const pose of sec.poses) {
-      posesChecked++;
-      const { rec, pixels } = measurePose(o.root, section, pose, sec.sizes);
-      for (const vp of pose.sizes) {
-        const diff = rec.images[vp].fastVsPixels;
-        if (diff === undefined) continue;
-        fv.push(diff);
-        if (section === 'deep' && diff !== 0) {
-          fails.push(`${pose.id} ${vp} path parity`);
-          note(`FAIL ${pose.id} ${vp}: ${diff} pixels differ between column and per-pixel paths`);
-        }
-      }
-      if (section === 'deep') {
-        if (rec.geometry !== pose.geometry) { fails.push(`${pose.id} geometry`); note(`FAIL ${pose.id} geometry (11×11 chunks around the pose)`); }
-        const bad = lightDiff(pose.light, rec.light);
-        if (bad.length) { fails.push(`${pose.id} light`); note(`FAIL ${pose.id} light maps, ${bad.length} chunks differ: ${bad.join(', ')}`); }
-      }
-      let refInst = null;
-      for (const vp of pose.sizes) for (const kind of kindsOf(section)) {
-        images++;
-        if (rec.images[vp][kind] === pose.images[vp][kind]) continue;
-        const name = `${section}-${pose.id}-${vp}-${kind}`, size = sec.sizes[vp];
-        fails.push(name);
-        fs.writeFileSync(path.join(o.out, name + '-cand.png'), png(size.w, size.h, pixels[vp][kind])); pngs++;
-        let msg = `FAIL ${section} ${pose.id} ${vp} ${size.w}x${size.h} ${kind}: hash differs`;
-        if (ref) {
-          if (!refInst) { refInst = loadRenderer(ref); settle(refInst, pose.seed, pose.x, pose.z); }
-          const b = draw(refInst, pose, size, kind);
-          const n = diffCount(pixels[vp][kind], b);
-          fs.writeFileSync(path.join(o.out, name + '-base.png'), png(size.w, size.h, b));
-          fs.writeFileSync(path.join(o.out, name + '-diff.png'), png(size.w, size.h, diffImage(pixels[vp][kind], b))); pngs += 2;
-          msg += `; ${n} of ${size.w * size.h} pixels differ from --base (${(100 * n / (size.w * size.h)).toFixed(3)}%; base ${sha256(b) === pose.images[vp][kind] ? 'matches' : 'does NOT match'} the golden)`;
-        } else msg += '; differing-pixel count n/a (no reference image; rerun with --base DIR)';
-        note(msg + ` -> ${path.join(o.out, name)}-*.png`);
+  const sec = golden.tour;
+  if (!sec) die(`${o.golden} has no tour section`);
+  const inst = loadRenderer(o.root);
+  const protectedRef = JSON.parse(fs.readFileSync(path.join(TOOLS, 'golden', 'v18-protected.json'), 'utf8'));
+  // Depth <= 1 (core + ring) is protected; depth 2 is the guard band the ring's 3 x 3
+  // bakes read, so it must stay as it was as well.
+  for (const [group, chunks] of [['protected (depth <= 1)', protectedRef.chunks], ['guard (depth 2)', protectedRef.guard]]) {
+    for (const [k, expected] of Object.entries(chunks)) {
+      const ch = inst.chunk(...k.split(',').map(Number));
+      if (sha256(ch.solid, ch.lamp, ch.vari) !== expected ||
+          (ch.ce && ch.ce.some((v) => v !== 2.6)) ||
+          (ch.fl && ch.fl.some((v) => v !== 0)) ||
+          (ch.segN && ch.segN.some((v) => v !== 0))) {
+        fails.push(`${group} geometry ${k}`); note(`FAIL ${group} geometry ${k}`);
       }
     }
-    console.log(`${section}: ${sec.poses.length} poses checked; fast vs per-pixel at level poses: ${fv.filter((n) => n === 0).length} of ${fv.length} images with 0 differing pixels, max ${Math.max(...fv)}`);
   }
+  const light = tourLight(o.root, sec.light.seed);
+  const bad = lightDiff({ ...sec.light.core, ...sec.light.ring }, { ...light.core, ...light.ring });
+  if (bad.length) { fails.push('tour light'); note(`FAIL tour light maps (core + ring), ${bad.length} chunks differ: ${bad.join(', ')}`); }
+  const fv = [];
+  for (const pose of sec.poses) {
+    posesChecked++;
+    const { images: actual, pixels } = measurePose(o.root, pose, sec.sizes);
+    for (const vp of pose.sizes) {
+      const diff = actual[vp].fastVsPixels;
+      if (diff === undefined) continue;
+      fv.push(diff);
+    }
+    let refInst = null;
+    for (const vp of pose.sizes) for (const kind of KINDS) {
+      images++;
+      if (actual[vp][kind] === pose.images[vp][kind]) continue;
+      const name = `tour-${pose.id}-${vp}-${kind}`, size = sec.sizes[vp];
+      fails.push(name);
+      fs.writeFileSync(path.join(o.out, name + '-cand.png'), png(size.w, size.h, pixels[vp][kind])); pngs++;
+      let msg = `FAIL tour ${pose.id} ${vp} ${size.w}x${size.h} ${kind}: hash differs`;
+      if (ref) {
+        if (!refInst) { refInst = loadRenderer(ref); settle(refInst, pose.seed, pose.x, pose.z); }
+        const b = draw(refInst, pose, size, kind);
+        const n = diffCount(pixels[vp][kind], b);
+        fs.writeFileSync(path.join(o.out, name + '-base.png'), png(size.w, size.h, b));
+        fs.writeFileSync(path.join(o.out, name + '-diff.png'), png(size.w, size.h, diffImage(pixels[vp][kind], b))); pngs += 2;
+        msg += `; ${n} of ${size.w * size.h} pixels differ from --base (${(100 * n / (size.w * size.h)).toFixed(3)}%; base ${sha256(b) === pose.images[vp][kind] ? 'matches' : 'does NOT match'} the golden)`;
+      } else msg += '; differing-pixel count n/a (no reference image; rerun with --base DIR)';
+      note(msg + ` -> ${path.join(o.out, name)}-*.png`);
+    }
+  }
+  console.log(`tour: ${sec.poses.length} poses checked; fast vs per-pixel at level poses: ${fv.filter((n) => n === 0).length} of ${fv.length} images with 0 differing pixels, max ${Math.max(...fv)}`);
   const ok = fails.length === 0;
-  console.log(ok ? `GOLD ok: ${posesChecked} poses, ${images} images identical to ${o.check.map((s) => path.relative(process.cwd(), s === 'deep' && o.deepGolden ? o.deepGolden : o.golden)).join(' + ')}` : `GOLD FAIL: ${fails.length} differences (${pngs} PNGs in ${o.out})`);
-  return { ok, sections: o.check, poses: posesChecked, images, failures: fails, report: lines, pngDir: pngs ? o.out : null };
+  console.log(ok ? `GOLD ok: ${posesChecked} poses, ${images} images identical to ${path.relative(process.cwd(), o.golden)}` : `GOLD FAIL: ${fails.length} differences (${pngs} PNGs in ${o.out})`);
+  return { ok, sections: ['tour'], poses: posesChecked, images, failures: fails, report: lines, pngDir: pngs ? o.out : null };
 }
 
 /* ---------- --micro ---------- */
 function micro(o, golden) {
   const sides = [loadRenderer(o.root)];
   if (o.base) sides.push(loadRenderer(o.base));
-  const tour = golden.tour.poses.filter((p) => !p.id.includes('-look-')), deep = golden.deep.poses;
+  const tour = golden.tour.poses.filter((p) => !p.id.includes('-look-'));
   const kfs = golden.tour.sizes;
   const targets = sides.map((s) => ({ desktop: s.L.makeTarget(MICRO_SIZE.desktop.w, MICRO_SIZE.desktop.h), phone: s.L.makeTarget(MICRO_SIZE.phone.w, MICRO_SIZE.phone.h) }));
   // One sample: a full frame on every side, rendered in SLICE-row strips (as drawStill does)
@@ -476,7 +317,7 @@ function micro(o, golden) {
   // Returns the summed ms per side.
   const sample = (pose, vp, kind, n) => {
     const st = sides.map((s, si) => {
-      s.L.setRotation(pose.yaw, kind === 'pitched' ? DEEP_PITCH : pose.pitch, pose.roll);
+      s.L.setRotation(pose.yaw, pose.pitch, pose.roll);
       targets[si][vp].colKey[0] = NaN;
       return { M: Float64Array.from(s.L.R), eye: [pose.x, pose.ey, pose.z], ms: 0 };
     });
@@ -495,7 +336,7 @@ function micro(o, golden) {
   // Warm-up: JIT tiers on both sides and the CPU clock up (it idles at 0.7–0.8 GHz).
   for (const s of sides) settle(s, tour[0].seed, tour[0].x, tour[0].z);
   const w0 = performance.now();
-  for (let n = 0; performance.now() - w0 < 3000; n++) for (const kind of ['render', 'renderPixels', 'pitched']) sample(tour[0], VIEWPORTS[n & 1], kind, n);
+  for (let n = 0; performance.now() - w0 < 3000; n++) for (const kind of KINDS) sample(tour[0], VIEWPORTS[n & 1], kind, n);
   const cases = [];
   // One block: 4 untimed samples, then SAMPLES timed ones; medians per side and the median
   // of the per-sample cand/base ratios.
@@ -507,14 +348,14 @@ function micro(o, golden) {
     if (sides[1]) { b.base = median(t.map((x) => x[1])); b.ratio = median(t.map((x) => x[0] / x[1])); }
     return b;
   };
-  const run = (group, pose, vps, kinds) => {
+  const run = (pose) => {
     for (const s of sides) settle(s, pose.seed, pose.x, pose.z);
-    for (const vp of vps) for (const kind of kinds) {
+    for (const vp of pose.sizes) for (const kind of KINDS) {
       const blocks = [block(pose, vp, kind)];
       // Confirmation, symmetric in both directions: a first block off by more than
       // CONFIRM_DEV is measured again, and the case reports the median of the blocks.
       if (o.confirm !== false && sides[1] && Math.abs(blocks[0].ratio - 1) > CONFIRM_DEV) while (blocks.length < CONFIRM_BLOCKS) blocks.push(block(pose, vp, kind));
-      const c = { group, pose: pose.id, size: vp, w: MICRO_SIZE[vp].w, h: MICRO_SIZE[vp].h, path: kind, cand: r3(median(blocks.map((b) => b.cand))), blocks: blocks.length };
+      const c = { group: 'tour', pose: pose.id, size: vp, w: MICRO_SIZE[vp].w, h: MICRO_SIZE[vp].h, path: kind, cand: r3(median(blocks.map((b) => b.cand))), blocks: blocks.length };
       if (sides[1]) {
         c.base = r3(median(blocks.map((b) => b.base)));
         c.ratio = r3(median(blocks.map((b) => b.ratio)));
@@ -523,48 +364,35 @@ function micro(o, golden) {
       cases.push(c);
     }
   };
-  for (const p of tour) run('tour', p, p.sizes, ['render', 'renderPixels']);
-  for (const p of deep) run('deep', p, VIEWPORTS, ['render', 'renderPixels', 'pitched']);
+  for (const p of tour) run(p);
 
   // Report and gates.
-  const sel = (g, k) => cases.filter((c) => c.group === g && c.path === k);
   console.log(`micro: median ms of ${SAMPLES} frames, ${sides.length === 2 ? 'cand (--root) / base (--base), ratio = median of per-sample ratios' : 'cand only'}`);
-  for (const g of ['tour', 'deep']) {
-    for (const vp of VIEWPORTS) {
-      const kinds = g === 'tour' ? ['render', 'renderPixels'] : ['render', 'renderPixels', 'pitched'];
-      const ids = [...new Set(cases.filter((c) => c.group === g && c.size === vp).map((c) => c.pose))];
-      if (!ids.length) continue;
-      console.log(`  ${g} ${vp} ${MICRO_SIZE[vp].w}x${MICRO_SIZE[vp].h}: ${kinds.join(' | ')}`);
-      for (const id of ids) {
-        const cells = kinds.map((k) => { const c = cases.find((x) => x.group === g && x.size === vp && x.pose === id && x.path === k); return c.base === undefined ? `${c.cand}` : `${c.cand}/${c.base} ${c.ratio}${c.blocks > 1 ? ' (3 blocks)' : ''}`; });
-        console.log(`    ${id.padEnd(24)} ${cells.join(' | ')}`);
-      }
+  for (const vp of VIEWPORTS) {
+    const ids = [...new Set(cases.filter((c) => c.size === vp).map((c) => c.pose))];
+    if (!ids.length) continue;
+    console.log(`  tour ${vp} ${MICRO_SIZE[vp].w}x${MICRO_SIZE[vp].h}: ${KINDS.join(' | ')}`);
+    for (const id of ids) {
+      const cells = KINDS.map((k) => { const c = cases.find((x) => x.size === vp && x.pose === id && x.path === k); return c.base === undefined ? `${c.cand}` : `${c.cand}/${c.base} ${c.ratio}${c.blocks > 1 ? ' (3 blocks)' : ''}`; });
+      console.log(`    ${id.padEnd(24)} ${cells.join(' | ')}`);
     }
   }
   const agg = {};
-  const perPx = (c, side) => (c[side] / (c.w * c.h)) * 1e6; // ns per pixel
-  for (const k of ['render', 'renderPixels', 'pitched']) {
-    const d = sel('deep', k);
-    agg[`deep.${k}.nsPerPixel`] = { cand: r3(median(d.map((c) => perPx(c, 'cand')))) };
-    if (sides[1]) { agg[`deep.${k}.nsPerPixel`].base = r3(median(d.map((c) => perPx(c, 'base')))); agg[`deep.${k}.nsPerPixel`].ratio = r3(agg[`deep.${k}.nsPerPixel`].cand / agg[`deep.${k}.nsPerPixel`].base); }
-  }
   const out = { samples: SAMPLES, sizes: MICRO_SIZE, cases, aggregates: agg, renderJs: { cand: { dir: path.resolve(o.root), sha256: sides[0].sha256 } } };
-  if (!sides[1]) { console.log('  deep ns/pixel (median over poses): ' + Object.entries(agg).map(([k, v]) => `${k.split('.')[1]} ${v.cand}`).join(', ')); return out; }
+  if (!sides[1]) return out;
   out.renderJs.base = { dir: path.resolve(o.base), sha256: sides[1].sha256 };
   const confirmed = cases.filter((c) => c.blocks > 1);
   out.confirmed = confirmed.length;
   console.log(`  confirmed (first block off by more than ${CONFIRM_DEV * 100}%, ${CONFIRM_BLOCKS} blocks): ${confirmed.length} cases` + confirmed.map((c) => `\n    ${c.group} ${c.pose} ${c.size} ${c.path}: blocks ${c.blockRatios.join(', ')} -> ${c.ratio}`).join(''));
-  for (const g of ['tour', 'deep']) for (const k of ['render', 'renderPixels', 'pitched']) {
-    const c = sel(g, k);
+  for (const k of KINDS) {
+    const c = cases.filter(item => item.path === k);
     if (!c.length) continue;
     const dev = c.map((x) => Math.abs(x.ratio - 1));
-    agg[`${g}.${k}.ratio`] = { worst: r3(Math.max(...c.map((x) => x.ratio))), best: r3(Math.min(...c.map((x) => x.ratio))), median: r3(median(c.map((x) => x.ratio))), sum: r3(c.reduce((a, x) => a + x.cand, 0) / c.reduce((a, x) => a + x.base, 0)), maxAbsDev: r3(Math.max(...dev)), within3pct: dev.filter((d) => d <= 0.03).length, n: c.length };
+    agg[`tour.${k}.ratio`] = { worst: r3(Math.max(...c.map((x) => x.ratio))), best: r3(Math.min(...c.map((x) => x.ratio))), median: r3(median(c.map((x) => x.ratio))), sum: r3(c.reduce((a, x) => a + x.cand, 0) / c.reduce((a, x) => a + x.base, 0)), maxAbsDev: r3(Math.max(...dev)), within3pct: dev.filter((d) => d <= 0.03).length, n: c.length };
   }
   const gates = [
     { gate: 'MICRO-FLAT fast (each tour pose)', value: agg['tour.render.ratio'].worst, limit: GATES.flatFast },
     { gate: 'MICRO-FLAT per-pixel (each tour pose)', value: agg['tour.renderPixels.ratio'].worst, limit: GATES.flatPixels },
-    { gate: 'MICRO-DEEP fast (median ns/px)', value: agg['deep.render.nsPerPixel'].ratio, limit: GATES.deepFast },
-    { gate: 'MICRO-DEEP pitched -30 per-pixel (median ns/px)', value: agg['deep.pitched.nsPerPixel'].ratio, limit: GATES.deepPitched },
   ];
   for (const g of gates) g.pass = g.value <= g.limit;
   console.log('  aggregates:');
@@ -587,18 +415,9 @@ function main() {
   if (o.base) result.renderJs.base = { dir: path.resolve(o.base), sha256: loadRenderer(o.base).sha256 };
   console.log(`render.js: root ${cand.sha256.slice(0, 16)}` + (o.base ? `, base ${result.renderJs.base.sha256.slice(0, 16)}` : ''));
   let ok = true;
-  if (o.write) result.write = writeGolden(o, cand);
   const runMicro = o.micro || Boolean(o.check && o.base);
   const golden = (o.check || runMicro) ? JSON.parse(fs.readFileSync(o.golden, 'utf8')) : null;
-  if (golden) {
-    const v18 = JSON.parse(fs.readFileSync(path.join(TOOLS, 'golden', 'v18.json'), 'utf8'));
-    golden.tour = v18.tour;
-    if (path.resolve(o.golden) === path.join(TOOLS, 'golden', 'v18.json')) {
-      golden.deep = JSON.parse(fs.readFileSync(DEEP_GOLDEN, 'utf8')).deep;
-      o.deepGolden = DEEP_GOLDEN;
-    }
-  }
-  // MICRO runs before GOLD: GOLD compiles and runs --root's render.js in ~60 fresh
+  // MICRO runs before GOLD: GOLD compiles and runs --root's render.js in ~52 fresh
   // instances, which would leave only that side warm in V8 and bias the A/B.
   if (runMicro) {
     if (o.check) console.log('order: MICRO first, then GOLD');
