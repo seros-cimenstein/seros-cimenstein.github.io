@@ -318,10 +318,9 @@
     const at = i => ({ x: site.x + i * dx, z: site.z + i * dz });
     return { a: at(-start), b: at(length - start) };
   }
-  // Give touching districts different dominant sections. Use the actual
-  // jogged boundaries (even a contact too short for a gate), not a parity
-  // pattern over the four rows. The crowding gradient stays continuous.
-  function sections(seed, r) {
+  // Which districts touch. Use the actual jogged boundaries (even a
+  // contact too short for a gate), not a parity pattern over the rows.
+  function touching(r) {
     const neighbours = r.districts.map(() => new Set());
     for (const a of r.edges) for (const b of r.edges) {
       if (a.index === b.index) continue;
@@ -330,6 +329,12 @@
         neighbours[a.index].add(r.districts[b.index]);
       }
     }
+    return neighbours;
+  }
+  // Give touching districts different dominant sections. The crowding
+  // gradient stays continuous.
+  function sections(seed, r) {
+    const neighbours = touching(r);
     const order = r.districts.slice().sort((a, b) => neighbours[b.index].size - neighbours[a.index].size);
     const bands = ['low', 'ordinary', 'high', 'hall'];
     function assign(i) {
@@ -348,20 +353,28 @@
     r.wideTiles = !!((r.rx + r.rz + hash(seed, 'region.tiles', 0, 0)) & 1);
   }
 
-  // Draw without replacement. Deal two copies of each favourite among
-  // scattered districts before weighting the remaining opportunities.
+  // One strange thing to a wing, and a third of the wings have none. The
+  // great room and the shafts are theirs already. Deal the others from one
+  // hand, so the plain floors in between are never left to luck, and keep
+  // like wings apart: two plain ones in a row are a long walk to nothing.
+  // level: another storey, room: a lesser structure, walls: partitions that
+  // make no sense, shift: the floor and ceiling go wrong.
+  const hand = ['plain', 'level', 'room', 'plain', 'walls', 'room', 'plain', 'shift',
+    'level', 'plain', 'room', 'walls', 'plain', 'level', 'shift'];
   function lean(seed, r, kinds) {
     const draw = rng(seed, 'region.lean', r.rx, r.rz);
-    const other = kinds.slice(), cells = r.districts.slice();
+    const other = kinds.slice(), sites = [r.site, ...r.shafts];
     r.lean = [];
-    for (let n = draw(2, 3); n; n--) {
-      const kind = other.splice(draw(0, other.length - 1), 1)[0];
-      r.lean.push(kind);
-      for (let i = 0; i < 2; i++) cells.splice(draw(0, cells.length - 1), 1)[0].lesser = kind;
-    }
-    for (const cell of cells) {
-      const group = draw(0, 99) < 47 ? r.lean : other;
-      cell.lesser = group[draw(0, group.length - 1)];
+    for (let n = draw(2, 3); n; n--) r.lean.push(other.splice(draw(0, other.length - 1), 1)[0]);
+    const cells = r.districts.filter(c => !sites.some(s => s.district === c.index)), neighbours = touching(r);
+    for (const c of r.districts) c.event = 'site';
+    let rooms = 0;
+    for (const event of hand.slice(0, cells.length)) {
+      const apart = cells.filter(c => ![...neighbours[c.index]].some(n => n.event === event));
+      const choices = apart.length ? apart : cells, cell = choices[draw(0, choices.length - 1)];
+      cells.splice(cells.indexOf(cell), 1);
+      cell.event = event;
+      if (event === 'room') cell.lesser = r.lean[rooms++] || other[draw(0, other.length - 1)];
     }
   }
 

@@ -14,9 +14,9 @@ const file = path.join(__dirname, 'golden/gl-shots.json');
 const width = 960, height = 540, seed = 42;
 const poses = [
   { id: 'collar', eye: [68, 1.6, 66.5], yaw: 90, pitch: 0 },
-  { id: 'way-out', eye: [61, 1.6, 75.5], yaw: 0, pitch: 0 },
-  { id: 'stair', eye: [498.875, 1.55, 63.875], yaw: 95.36306942004671, pitch: 5.848942218736895 },
-  { id: 'pink', eye: [-1033.574, 1.55, 259.681], yaw: 165, pitch: -9 },
+  { id: 'way-out', eye: [58.5, 1.6, 75.5], yaw: 0, pitch: 0 },
+  { id: 'stair', eye: [1345.875, 1.55, -182.875], yaw: -84.52263127117112, pitch: 12.502523610568817 },
+  { id: 'lane', eye: [158.125, 1.55, 51.625], yaw: 0, pitch: 0 },
 ];
 
 // Browser half. Use the same collar source and upload as Roam, then the
@@ -51,8 +51,6 @@ async function draw(pose, w, h) {
     const s = WorldTiles.world().support(x, y, z, 0);
     if (!s || s.ceiling <= y) throw Error(`${pose.id}: eye outside air`);
     if (pose.id === 'stair' && s.ceiling - s.floor < 5) throw Error('No stair hall');
-    const finish = WorldSpans.finish(s.tile, s.index).wall & 15;
-    if (pose.id === 'pink' && Arch.BIOMES[finish].id !== 'pink-galleries') throw Error('Not pink galleries');
   }
   Level0GL.frame({ ...pose, old, haze: 64, time: 0, sharp: true, vhs: false });
   const stats = Level0GL.stats();

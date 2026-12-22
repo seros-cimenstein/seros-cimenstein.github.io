@@ -106,8 +106,11 @@ function survey(first, count) {
   for (let seed = first; seed < first+count; seed++) {
     const world = Gen.create(seed,{maxTiles:192,maxDistricts:24});
     const times = counts(), roomsHere = counts(), metres = firstWing(world);
-    assert(metres <= 960,`seed ${seed}: first wing at ${metres} m, over 10 minutes at 1.6 m/s`);
-    process.stdout.write(`seed ${seed}: first wing ${metres.toFixed(1)} m (${(metres/1.6).toFixed(1)} s); `);
+    process.stdout.write(`seed ${seed}: `);
+    if (Looks.weight) {
+      assert(metres <= 960,`seed ${seed}: first wing at ${metres} m, over 10 minutes at 1.6 m/s`);
+      process.stdout.write(`first wing ${metres.toFixed(1)} m (${(metres/1.6).toFixed(1)} s); `);
+    }
     for (const [rx,rz] of [[0,0],[-1,0],[1,0],[0,-1],[0,1]]) {
       const region = world.region(rx,rz);
       walkingTime(world,region,times);
@@ -125,6 +128,7 @@ function survey(first, count) {
   console.log(`Home alone: classic ${home[0].toFixed(1)}/${sum(home).toFixed(1)} s (${pct(home[0],sum(home))})`);
   console.log(`All starts: ${time.toFixed(1)} s, ${total} rooms:`);
   BIOMES.forEach(({id},i) => console.log(`${id}: ${seconds[i].toFixed(1)} s (${pct(seconds[i],time)}), ${number[i]} rooms (${pct(number[i],total)})`));
+  if (!Looks.weight) return seconds[0] === time && number[0] === total;
   assert.equal(fades.size,16,'not all 16 edge depths reached the spans');
   if (count >= 10) {
     const unseen = BIOMES.filter((_,i) => !seconds[i]);
@@ -194,7 +198,7 @@ async function draw(pose,id) {
 
 async function stills(seed,out) {
   const world = Gen.create(seed), shots = new Map();
-  for (let r=0; r<=8 && shots.size<BIOMES.length; r++) {
+  for (let r=0; r<=8 && shots.size<(Looks.weight ? BIOMES.length : 1); r++) {
     for (let z=-r; z<=r; z++) for (let x=-r; x<=r; x++) {
       if (Math.max(Math.abs(x),Math.abs(z)) !== r) continue;
       const region = world.region(x,z);
@@ -205,12 +209,12 @@ async function stills(seed,out) {
     }
   }
   world.clear();
-  assert.equal(shots.size,BIOMES.length,'could not find all finishes');
+  assert.equal(shots.size,Looks.weight ? BIOMES.length : 1,'could not find all finishes');
   const page = await launch({timeout:60000});
   try {
     await page.open('/level0/gl/preview.html?test&seed='+seed);
     await page.evaluate('window.ready');
-    for (const [i,{id}] of BIOMES.entries()) {
+    for (const [i,{id}] of BIOMES.entries()) if (shots.has(i)) {
       const pose = shots.get(i), file = path.join(out,id+'.png');
       const tris = await page.evaluate(`(${draw})(${JSON.stringify(pose)},${i})`);
       await page.screenshot(file,'#view');
@@ -231,7 +235,7 @@ async function main() {
   }
   const ok = survey(first,count);
   if (values.out) await stills(first,path.resolve(values.out));
-  console.log(`world-looks ${ok ? 'ok' : 'FAIL'}: classic 75–85% by walking time and by room count`);
+  console.log(`world-looks ${ok ? 'ok' : 'FAIL'}: classic ${Looks.weight ? '75–85%' : '100%'} by walking time and by room count`);
   if (!ok) process.exitCode = 1;
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

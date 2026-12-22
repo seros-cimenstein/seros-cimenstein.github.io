@@ -7,7 +7,7 @@
   root.WorldBase = api;
   if (node) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Arch) {
-  const VERSION = 1, SNAP = 0.25;
+  const VERSION = 2, SNAP = 0.25;
   const snap = (m) => Math.round(m / SNAP);
   const column = (m) => Math.floor(m / SNAP); // Also for negative coordinates.
   const metres = (q) => q * SNAP;

@@ -300,12 +300,12 @@
     // share a level; the sunken and raised wings cut across that datum.
     const datum = region.lanes.some(l => overlap(l.rect, bounds)) ? 0 : draw(-3, 3) * 50;
     const load = crowding < 50 ? (5 + crowding / 2) / 100 : (85 + 2.5 * (crowding - 50)) / 100;
-    const calm = !home && typology === 'openField' && cell.band === 'ordinary' && draw(0, 3) === 0;
-    const section = { band: cell.band, calm, target: calm ? 0 : draw(38, 48) + Math.floor(crowding / 9),
+    const event = cell.event, calm = event !== 'shift';
+    const section = { band: cell.band, calm, target: draw(38, 48) + Math.floor(crowding / 9),
       spaces: [], oddities: [] };
     const graph = { nodes: [], links: [] };
     const look = Looks.of(cell);
-    const info = { index, bounds, strips, tabs: cell.tabs, merged: cell.merged, typology, crowding, datum,
+    const info = { index, bounds, strips, tabs: cell.tabs, merged: cell.merged, typology, event, crowding, datum,
       look: look.id, widenQ: cell.widenQ, prisms: [],
       storeys: { min: 0, max: 0 }, section, gates, graph, structures: [], joins: [], waysBack: [],
       openings: [], series: [], grammars: [], rerolls };
@@ -440,7 +440,9 @@
       for (const { route } of crossings) protectedRects.push(route.core);
       if (home) protectedRects.push(home.bounds, ...home.waysOut.map(g => g.turn.core));
       for (const { rect: r, axis, sill, head } of region.vistas) {
-        if (!overlap(bounds, r)) continue;
+        // A slot along every sight band is a pattern, not a glimpse. One
+        // band in four keeps its slots, through every wall it crosses.
+        if (!overlap(bounds, r) || Base.rng(seed, 'vista.slots', r.x0, r.z0)(0, 3)) continue;
         const u = axis === 'x' ? 'z' : 'x';
         const lo = Math.max(bounds[u + '0'], r[u + '0']);
         const hi = Math.min(bounds[u + '1'], r[u + '1']);

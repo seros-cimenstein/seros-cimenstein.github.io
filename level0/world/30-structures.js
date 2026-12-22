@@ -722,6 +722,7 @@
     const J = joins(), { info, cell, seed } = p, { datum } = info;
     const draw = p.stream('lesser.site');
     let kind = cell.lesser, shape, r;
+    if (!kind) return;
     for (let i = 0; i < 12 && !r; i++) {
       // A long hall doesn't fit every plate. Try different proportions and
       // orientations first; spend a leftover bay on a smaller regional kin.

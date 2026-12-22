@@ -140,7 +140,7 @@ function report(rows) {
     `first great ${first.length}/${walkers}, median ${median(first).toFixed(1)} s among arrivals; ` +
     `second by 20 min ${second}/${walkers} (${(100 * second / walkers).toFixed(1)}%); ` +
     `${gaps.length} intervals, median ${gap.toFixed(1)} s`);
-  return gap >= 120 && gap <= 240;
+  return gap >= 240 && gap <= 480;
 }
 
 function main() {
@@ -155,7 +155,7 @@ function main() {
     } catch (e) { console.error(`FAIL seed ${seed}: ${e.stack}`); }
   }
   const ok = rows.length === n && report(rows);
-  console.log(`world-pacing ${ok ? 'ok' : 'FAIL'}: median target 120..240 s`);
+  console.log(`world-pacing ${ok ? 'ok' : 'FAIL'}: median target 240..480 s`);
   if (!ok) process.exitCode = 1;
 }
 if (require.main === module) main();

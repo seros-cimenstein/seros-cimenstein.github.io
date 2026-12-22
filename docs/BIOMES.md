@@ -8,12 +8,14 @@ A **biome** is a family of places that share building rules, light, sound and hi
 
 ## What runs now
 
+**Switched off.** Every weight in `level0/world/06-looks.js` is 0, so the whole generated building is classic yellow. A look that only changes the finishes reads as the same building repainted. Give one its weight back once it has its own light and its own rooms. What follows describes how the system behaves when a look has weight.
+
 Biomes live in the generated building beyond the collar, drawn by the WebGL2 renderer (`level0/world/06-looks.js`). The CV rooms and the collar stay classic.
 
 - **A wing, not a room.** Each region grows one connected wing of three or four districts, through real openings, and gives it one look on every storey. The look comes from a lottery over the eleven families (weights in `06-looks.js`; approach halls are never drawn directly). Beyond the home region the wing is trimmed to about a fifth of the region's plan area; in the home region it is anchored just past the ring that touches the collar, which stays ordinary. The great structure and the bare CV echo stay yellow.
 - **Edges.** A wing running in from the next region may start on a red runner, and a wing may end in an approach hall. One dial drifts along the wing: its passage widens by half a metre per bay, or narrows when approached from the far end, while the shared opening stays put. Columns may override their finish, so a look can fade towards classic at a slow edge: carpet first, walls later, yellow surviving in corners.
 - **What a look changes.** Each family brings its finishes, ceiling, fixture kind, lamp power, tint and sound from `BIOMES` in `shared/arch.js`, and biases the district: ceiling tile size, cells between lamps, its favourite join at the edge, passage width, a ceiling-height band and square or plus-shaped supports.
-- **Share.** `node tools/level0/world-looks.js` holds classic yellow to 75–85 % of walking time and of rooms over its seeds; `--out DIR --stills` saves a still of each look.
+- **Share.** `node tools/level0/world-looks.js` holds classic yellow to 100 % while every look is off, and to 75–85 % of walking time and of rooms over its seeds once one has weight; `--out DIR --stills` saves a still of each look.
 
 Finishes and character, by family:
 

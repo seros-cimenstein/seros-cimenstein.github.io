@@ -420,7 +420,7 @@
     // Continuous frames only while something is animating on purpose: a held movement key
     // (or easing to a stop), the blend back to the tour, or someone walking in view
     // (16-people.js). Capped at ~30 fps.
-    const animating = () => !!state.blend || roamMoving() || peopleBusy();
+    const animating = () => !!state.blend || !!state.roam && state.wide < 1 || roamMoving() || peopleBusy();
     function loop(now) {
       // Let the browser commit the finished canvas before submitting more
       // work. Otherwise its readback waits for the next frame as well.

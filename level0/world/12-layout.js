@@ -371,7 +371,9 @@
           p.taken.push(r);
         }
         const bay = rect(r.x1, r.z0, Math.min(pad.x1, r.x1 + draw(5, 16) * 2), r.z1);
-        if (width(bay) >= 8 && p.free(bay) && !draw(0, 2)) {
+        // Half a metre clear, or a sliver of the old ceiling hangs
+        // between this roof and the next one.
+        if (!p.info.section.calm && width(bay) >= 8 && p.free(rect(r.x1, r.z0 - 2, bay.x1 + 2, r.z1 + 2)) && !draw(0, 2)) {
           const roof = draw(0, 1) ? draw(32, 45) * 100 : draw(19, 23) * 100;
           p.close(bay); p.air(bay, p.info.datum, p.info.datum + roof, p.zone(bay));
         }
@@ -381,7 +383,7 @@
   }
   function cores(p, units) {
     const draw = p.stream('district.mass'), density = p.info.crowding;
-    const n = Math.round(units * (9 + density / 7));
+    const n = Math.round(units * (11 + density / 7));
     for (let i = 0; i < n; i++) {
       const length = draw(15, 59) * 2, thick = draw(8, 24) * 2, alongX = draw(0, 1);
       const r = p.place(draw, alongX ? length : thick, alongX ? thick : length, density > 60 ? 5 : 7);
@@ -570,7 +572,11 @@
   function fill(p) {
     const draw = p.stream('district.grammar');
     const index = D.kinds.indexOf(p.info.typology);
+    // Most partitions are just walls. The wings dealt the walls that
+    // make no sense get the whole vocabulary, the others an odd word.
+    const odd = p.info.event === 'walls';
     function roll(kind) {
+      if (!odd && draw(0, 5)) return;
       let ticket = draw(1, 100);
       if (kind) return ticket <= odds[kind][index];
       return Object.keys(odds).find(k => k !== 'thicket' && (ticket -= odds[k][index]) <= 0);
@@ -620,7 +626,7 @@
     const foot = p.stream('district.buttress'), bounds = p.info.bounds;
     // Density, not the number of spare holes in a reservation map,
     // sets the final support budget. Quiet floors keep their clear middle.
-    const target = area(p.cell.core) * (0.025 + p.info.crowding * 0.00165);
+    const target = area(p.cell.core) * (0.06 + p.info.crowding * 0.00165);
     let used = 0;
     for (let z = bounds.z0 + foot(0, 5) * 2; z < bounds.z1 - 8 && used < target; z += 10) {
       for (let x = bounds.x0 + foot(0, 5) * 2; x < bounds.x1 - 8 && used < target; x += 10) {

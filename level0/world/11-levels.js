@@ -242,8 +242,7 @@
   // both casings; a cut in the slab looks down onto the foot of the ascent.
   function gallery(p) {
     const draw = p.stream('district.gallery');
-    if (p.info.structures.some(s => s.kind !== 'shaft') || p.info.section.calm ||
-      (Joins && !Joins.chance(p, draw, 'gallery'))) return;
+    if (p.info.event !== 'level' || (Joins && !Joins.chance(p, draw, 'gallery'))) return;
     const { seed, info, cell } = p;
     const rise = 3500, base = draw(0, 3) ? 0 : -rise, high = base + rise;
     const kinds = Joins ? Joins.selectGallery(p, draw) : ['stair'];
@@ -479,23 +478,17 @@
   function returns(p) {
     const { info, cell } = p, base = info.datum;
     const draw = p.stream('section.return'), edge = p.stream('section.return.web');
-    // A broad office wing should usually have another folded edge in
-    // sight within a bay or two. Quiet plates retain their long flat runs.
-    const count = Math.max(2, Math.round(D.area(cell.core) / (info.section.calm ? 48000 : 16000)));
+    // Another storey belongs to the wings dealt one. A folded stair in
+    // every bay turns the other floor into wallpaper.
+    const count = { level: 3, site: 1 }[info.event] || 0;
     const centres = info.overlook ? [middle(info.overlook.rect)] : [];
     info.returns = [];
     // Long sight strips can consume every broad landing. Try compact
-    // sunken returns before leaving a wing entirely flat, or most of
-    // a normal-height field with no change in section.
-    const attempts = count * 3;
-    // The collar and the great site already have dedicated approaches
-    // covering the centre of the plate; do not count that area twice.
-    const plain = !p.home && info.index !== p.region.site.district &&
-      info.typology === 'openField' && info.section.band === 'ordinary';
-    const minimum = plain ? Math.ceil(count / 2) : 1;
+    // sunken returns before leaving such a wing entirely flat.
+    const attempts = count * 9;
     for (let i = 0; i < attempts + 4 && info.returns.length < count; i++) {
       const narrow = i >= attempts;
-      if (narrow && (info.section.calm || info.returns.length >= minimum)) break;
+      if (narrow && info.returns.length) break;
       const axis = draw(0, 1) ? 'x' : 'z', up = !narrow && draw(0, 2) === 0;
       const w = 2 * draw(5, narrow ? 6 : i < count ? 15 : 8);
       const rise = draw(29, 38) * 100;
@@ -548,7 +541,7 @@
         // the side of its raised landings back onto the lower walk, as
         // in an open field. Keep tall and compressed roof lines intact.
         const lane = info.typology === 'lanes' && p.look.edgeJoin === 'throat';
-        if (web && (info.typology === 'openField' || lane) && info.section.band === 'ordinary' && !info.section.calm) {
+        if (web && (info.typology === 'openField' || lane) && info.section.band === 'ordinary') {
           const rim = p.fixed(`folded.rim.${room.x0}.${room.z0}`);
           const along = axis === 'x' ? 'z' : 'x';
           const start = a + 2 * rim(1, 2), stop = a + landing - 2 * rim(1, 2);

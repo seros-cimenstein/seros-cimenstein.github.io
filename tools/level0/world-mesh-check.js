@@ -10,6 +10,7 @@ const S = require('../../level0/world/03-spans.js');
 const World = require('../../level0/world/04-world.js');
 const Gen = require('../../level0/world/20-generate.js');
 const Mesh = require('../../level0/world/50-mesh.js');
+const Looks = require('../../level0/world/06-looks.js');
 const Lights = require('../../level0/world/17-lights.js');
 const { KIND } = require('../../level0/world/45-parts.js');
 const W = TILE * SNAP, H = BAND * SNAP;
@@ -22,7 +23,8 @@ function scenes(world, allShafts = false) {
   const result = [{ kind: 'home', x: first.x, z: first.z }];
   const districts = [...home.districts,...Gen.describe(world,1,0).districts];
   const shafts = districts.flatMap(d => d.structures);
-  for (let rx=2; rx<6; rx++) districts.push(...Gen.describe(world,rx,0).districts);
+  // One wing in five has a lesser room, so the dark hall can be far out.
+  for (let rx=2; rx<6 || rx<16 && !districts.some(d => d.lesser?.kind === 'blackoutHall'); rx++) districts.push(...Gen.describe(world,rx,0).districts);
   const structures = districts.flatMap(d => d.structures);
   const lesser = districts.map(d => d.lesser).filter(Boolean);
   for (const kind of ['lowPlaza','stairHall','shaft','mainChamber','court','chasm','enclosures','blackoutHall']) {
@@ -243,9 +245,12 @@ async function workerCheck() {
   const { launch } = require('./headless.js');
   const seed = 42, rev = 7, world = Gen.create(seed), jobs = [[1, -6, 0, rev, 0], [1, -6, 0, rev, 1]];
   const wing = world.region(0,0).districts.find(d => d.look);
-  const painted = [Math.floor(wing.x/TILE),Math.floor(wing.z/TILE),0,rev,0];
-  assert(Mesh.build(world,...painted).fin.some(v => (v & 15) === wing.look), 'worker sample needs a non-classic finish');
-  jobs.push(painted);
+  assert.equal(!!wing, !!Looks.weight);
+  if (wing) {
+    const painted = [Math.floor(wing.x/TILE),Math.floor(wing.z/TILE),0,rev,0];
+    assert(Mesh.build(world,...painted).fin.some(v => (v & 15) === wing.look), 'worker sample needs a non-classic finish');
+    jobs.push(painted);
+  }
   const page = await launch({ timeout: 60000 });
   try {
     const scripts = ['01-base', '02-regions', '03-spans', '04-world', '61-tiles'];

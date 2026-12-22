@@ -185,7 +185,7 @@ function survey(seed) {
     return candidates.sort((a,b) => b.score-a.score)[0]?.view;
   }
   function gallery() {
-    for (const d of home.districts) if (d.overlook) {
+    for (const d of districts) if (d.overlook) {
       const {rect:r,below,above} = d.overlook;
       const eye = stand(mid(r,'x'),mid(r,'z'),below/1000);
       if (!eye || world.headroom(eye[0],eye[1]-1.55+.01,eye[2]) < 5) continue;

@@ -32,7 +32,7 @@
     // A district favours a particular wiring job. Individual wings can
     // still contradict it, even along a single continuous ceiling grid.
     const weights = { target: typology === 'spine' ? 18 : 9, edge: typology === 'pillarGrid' ? 21 : 13,
-      line: typology === 'lanes' ? 23 : 9, split: 16, renovation, blackout: draw(3, 9), working: 44 };
+      line: typology === 'lanes' ? 23 : 9, split: 16, renovation, blackout: draw(3, 9), working: 88 };
     const favoured = Object.keys(weights)[wiring(0, 6)];
     weights[favoured] += wiring(6, 19);
     function choice(exclude) {

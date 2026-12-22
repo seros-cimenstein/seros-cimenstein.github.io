@@ -30,8 +30,10 @@
     return { id, name, ceilingKind: ceiling, tileQ, lightPitchQ: cells * tileQ, fixture, edgeJoin,
       power: light.power, dials: { corridorQ, ceilingBand, pillar } };
   });
-  // Regional entrance lottery, in Arch.BIOMES order.
-  const weights = [0, 14, 10, 0, 11, 11, 10, 12, 10, 8, 8, 6];
+  // Regional entrance lottery, in Arch.BIOMES order. All off: a wing that
+  // only swaps its wallpaper is still the yellow building underneath. Give
+  // a look its weight back once it has its own light and its own rooms.
+  const weights = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   const weight = weights.reduce((a, b) => a + b, 0);
   const hall = looks.findIndex(l => l.name === 'approach-hall');
   const runner = looks.findIndex(l => l.name === 'red-runner');
@@ -40,6 +42,7 @@
     const { seed, rx, rz, districts, site, home } = region;
     const draw = rng(seed, 'region.finishes', rx, rz);
     for (const c of districts) { c.look = 0; c.widenQ = 0; }
+    if (!weight) return;
     // Grow a connected wing through actual openings. Keep the great room
     // and the bare CV echo yellow. A sheet-floored approach can lead into
     // the fitted wing; it has no independent lottery weight.
@@ -116,5 +119,5 @@
     return { ...look, dials: { ...look.dials, corridorQ: look.dials.corridorQ + district.widenQ } };
   }
 
-  return { assign, of };
+  return { assign, of, weight };
 });

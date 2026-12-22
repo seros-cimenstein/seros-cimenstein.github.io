@@ -69,7 +69,7 @@
     uniform highp sampler2DArray finish, fields;
     uniform highp sampler2D tone, reflection;
     const int count = ${root.Arch.BIOMES.length};
-    uniform vec4 layers[count], skirts[count], surfaces[count], lamps[count], mists[count];
+    uniform vec4 layers[count], skirts[count], surfaces[count], lamps[count], mists[count], bounces[count];
     uniform vec2 screen;
     uniform mat3 camera;
     uniform vec4 lens;
@@ -98,7 +98,7 @@
       float prism = .045*detail*cos(185.*a.x)*cos(220.*a.y);
       float glass = 1. - 1.3*a.x*a.x - .36*a.y*a.y + prism;
       float tubes = 1. - 18.*(a.x-.105)*(a.x-.105) - .94*a.y*a.y;
-      float emit = circuit.y == 2. ? .31 : .74*min(1.25,circuit.x);
+      float emit = circuit.y == 2. ? .5 : 2.4*min(1.25,circuit.x);
       emit *= (1. - pulse*circuit.z) * (tubes + .65*prism);
       vec3 white = circuit.y == 3. ? vec3(.89,1.,1.13) : vec3(1.);
       vec3 lens = (.09 + .64*ambient)*glass + emit*white;
@@ -226,7 +226,7 @@
       bool ceiling = mat == 2 || mat == 8 || mat == 22;
       bool roofFace = ceiling || mat == 10 || mat == 11;
       float above = local.y - room.x;
-      vec3 tint = lamps[0].rgb, fog = mists[0].rgb, colour;
+      vec3 tint = lamps[0].rgb, fog = mists[0].rgb, bounce = bounces[0].rgb, colour;
       vec4 surface = surfaces[0], skirt = skirts[0];
       float amount = 1., fill = 0.;
       float classic = ceiling ? 2. : carpet ? 1. : 0.;
@@ -251,6 +251,7 @@
         }
         tint = mix(tint,lamps[id].rgb,amount);
         fog = mix(fog,mists[id].rgb,amount);
+        bounce = mix(bounce,bounces[id].rgb,amount);
         skirt = mix(skirt,skirts[id],amount);
         fill = lamps[id].w * amount;
       }
@@ -293,18 +294,21 @@
       float tall = smoothstep(2.6,9.,height);
       float foot = max(.0001,2.*d/(screen.x*lens.x));
       float stain = texture(finish, vec3(local.xz/16.,3.)).r;
-      float side = 1. - .07*abs(n.x);
+      // Two faces meeting at a corner never share a brightness. The bake
+      // has no direction left in it, so one pair of walls stays darker.
+      float side = 1. - .30*abs(n.x);
       if (roofFace) {
         // Floor illuminance is a poor estimate of light next to a
         // high diffuser. Blend in the near-panel field, not a height
         // multiplier on the ambient (which would light blackout wings).
         float working = smoothstep(.018,.32,max(light.g,halo));
-        vec3 roof = .86*(.024 + .216*working + .67*light) + (.10+.31*tall)*halo;
+        // A ceiling only sees light that has come off the walls and floor.
+        vec3 roof = bounce*(.28*(.024 + .216*working + .67*light) + (.06+.31*tall)*halo);
         if (mat == 22) {
           vec2 rib = abs(fract(local.xz*2.)-.5);
           colour = vec3(.35,.31,.24)*roof*(max(rib.x,rib.y) > .47 ? 1.4 : .84);
         } else {
-          colour *= vec3(1.,1.055,1.12)*roof;
+          colour *= roof;
           if (!ceiling) colour = fixture(surface.z,colour,roof,foot,max(.15,dir.y));
         }
       } else if (carpet) {
@@ -322,7 +326,7 @@
             light *= 1. - dot(crevice,vec2(.26,.20))*min(1.,.04/foot);
           }
         }
-        colour *= light;
+        colour *= .86*light*mix(vec3(1.),bounce,.15);
       } else if (mat == 0 || mat == 6 || mat == 9 || mat >= 12) {
         float v = max(0.,local.y-bounds.x), vf = saturate(v/height);
         float contact = .72 + .28*saturate(v/.35);
@@ -330,7 +334,7 @@
         // The short diffuser sits at the fixed electrical datum. The
         // bake already clipped its footprint to the incident side.
         light += .36*halo*(1.-smoothstep(.08,.78,abs(above-1.93)));
-        light *= side*(.8+.28*vf)*(1.-.22*stain*(1.-vf))*contact;
+        light *= side*(.8+.28*vf)*(1.-.22*stain*(1.-vf))*contact*mix(vec3(1.),bounce,.4);
         if (mat == 0 || mat == 6) colour *= light;
         else colour = fitting(light,colour,foot,dir);
       } else if (mat == 3) {
@@ -381,7 +385,17 @@
     // Deduplicate by the texture generator's identity (the standard
     // ceiling, for example, serves several wings). Keep the first four
     // slices wallpaper, carpet, acoustic tile, stain as in the tour.
-    const ids = new Map(), layers = [], skirts = [], surfaces = [], lamps = [], mists = [];
+    const ids = new Map(), layers = [], skirts = [], surfaces = [], lamps = [], mists = [], bounces = [];
+    // Hue of light which has left the walls and floor, brightest channel 1.
+    const mean = ({ tex }) => [0,1,2].map(c => {
+      let sum = 0;
+      for (let i = c; i < tex.length; i += 3) sum += tex[i];
+      return 3*sum/tex.length;
+    });
+    // Classic yellow as the camcorder sees it: greenish tubes, pattern
+    // almost gone, skirting painted with the wall. The tour keeps its own.
+    const classic = { lamp: [1.34,1.62,.94], skirt: [.74,.64,.35], contrast: .45 };
+    const faint = new Set([src.WALLS[0], src.FLOORS[0], src.CEILS[0]]);
     function layer(tex) {
       if (!ids.has(tex)) ids.set(tex,ids.size);
       return ids.get(tex);
@@ -390,16 +404,20 @@
       const wall = layer(src.WALLS[i]), floor = layer(src.FLOORS[i]), ceiling = layer(src.CEILS[i]);
       if (!i) layer(src.stain);
       layers.push(wall,floor,ceiling,src.DADOS[i] ? layer(src.DADOS[i]) : wall);
-      skirts.push(...b.skirt.rgb,b.skirt.h);
+      skirts.push(...(i ? b.skirt.rgb : classic.skirt),b.skirt.h);
+      const paper = mean(src.WALLS[i]), pile = mean(src.FLOORS[i]);
+      const mixed = paper.map((v,c) => v+pile[c]), peak = Math.max(...mixed);
+      bounces.push(...mixed.map(v => v/peak),0);
       surfaces.push(src.DADO_H[i],src.GLOSS[i],src.FIXTURE[i],src.CEIL_KIND[i]);
       const row = src.TINT_LUT[2+i];
-      lamps.push(...row.slice(0,3),b.light.fill || 0);
+      lamps.push(...(i ? row.slice(0,3) : classic.lamp),b.light.fill || 0);
       mists.push(...row.slice(3),0);
     });
     const side = 128, rgba = new Uint8ClampedArray(side * side * 4);
     gl.texStorage3D(target, 8, gl.RGBA8, side, side, ids.size);
     for (const [source,id] of ids) {
       const { size, tex, thread } = source;
+      const keep = faint.has(source) ? classic.contrast : 1, flat = keep < 1 ? mean(source) : [0,0,0];
       const repeat = thread ? side : 64;
       for (let y = 0, i = 0; y < side; y++) for (let x = 0; x < side; x++) {
         if (source === src.stain) {
@@ -409,7 +427,7 @@
         }
         const at = (Math.floor(y % repeat * size / repeat) * size + Math.floor(x % repeat * size / repeat)) * 3;
         const pile = thread ? 1 + thread[y * side + x] : 1;
-        for (let c = 0; c < 3; c++) rgba[i++] = tex[at + c] * pile * 255;
+        for (let c = 0; c < 3; c++) rgba[i++] = (flat[c] + keep*(tex[at + c]*pile - flat[c])) * 255;
         rgba[i++] = 255;
       }
       gl.texSubImage3D(target, 0, 0, 0, id, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
@@ -420,7 +438,7 @@
     if (ext) gl.texParameterf(target, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     S.bytes += ids.size * 4 * (side * side * 4 - 1) / 3;
     S.cleanup.push(() => gl.deleteTexture(t));
-    return { layers, skirts, surfaces, lamps, mists };
+    return { layers, skirts, surfaces, lamps, mists, bounces };
   }
 
   // The mesher splits each face at every neighbouring vertex. Use connected

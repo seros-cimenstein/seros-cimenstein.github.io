@@ -411,74 +411,30 @@
   // the outer wall. Sink one edge of the reserved strip, keeping a straight
   // central walk and the axial view from the blind corner. On a long run
   // the first opening can be well away from the stair into the same room.
-  function arrivals(p, midblock = false) {
-    const draw = p.stream(midblock ? 'joins.midblock' : 'joins.arrival');
+  function arrivals(p) {
+    const draw = p.stream('joins.arrival');
     const lanes = p.region.lanes.filter(l => !l.port).map(l => l.rect);
-    const routes = midblock ? [] : p.crossings.flatMap(({ route: t }) => t.sights);
-    let left = 2;
+    const routes = p.crossings.flatMap(({ route: t }) => t.sights);
     for (const r of [...routes, ...lanes]) {
       if (!overlap(r, p.info.bounds)) continue;
       const axis = D.width(r) > D.depth(r) ? 'x' : 'z', u = axis === 'x' ? 'z' : 'x';
       const lo = Math.max(r[axis + '0'], p.info.bounds[axis + '0']) + 12;
       const hi = Math.min(r[axis + '1'], p.info.bounds[axis + '1']) - 12;
-      // A pair at one end of a long avenue leaves the next hundred
-      // metres blind. Give its middle another landing, but only if the
-      // nearest lower room is still more than a full sight strip away.
-      if (midblock && hi - lo < 3 * reach) continue;
-      const width = Math.min(draw(10, midblock ? 12 : 14), D.even((r[u + '1'] - r[u + '0'] - 4) / 2));
+      const width = Math.min(draw(10, 14), D.even((r[u + '1'] - r[u + '0'] - 4) / 2));
       if (width < 10 || hi - lo < 64) continue;
       const pitch = draw(30, 36) * 100, run = Math.ceil(pitch / 140), depth = draw(12, 18);
-      const n = Math.min(hi - lo, run + depth + (midblock ? draw(21, 32) : draw(32, 60))), tail = n - run - depth - 4;
+      const n = Math.min(hi - lo, run + depth + draw(32, 60)), tail = n - run - depth - 4;
       const side = draw(0, 1), reverse = draw(0, 1);
-      const margin = midblock ? reach / 2 : 0, slack = hi - lo - n - 2 * margin;
-      const start = draw(0, slack);
-      let built = false;
-      for (let i = 0; i <= slack && !built; i += midblock ? 4 : 12) for (const k of [side, 1 - side]) {
-        const v = lo + margin + (start + i) % (slack + 1);
+      const slack = hi - lo - n, start = draw(0, slack);
+      for (let i = 0; i <= slack; i += 12) for (const k of [side, 1 - side]) {
+        const v = lo + (start + i) % (slack + 1);
         const origin = { [axis]: v + (reverse ? n - tail : tail), [u]: r[u + k] };
         const f = frame(origin.x, origin.z, (reverse ? '-' : '+') + axis, k ? -1 : 1);
         const test = D.grow(f.box(0, -tail, width, n - tail), 2);
-        if (!p.clear(test) || midblock && p.sunken?.some(b => overlap(D.grow(b.rect, reach), test))) continue;
+        if (!p.clear(test)) continue;
         underwalk(p, f, axis, width, run, pitch, depth, tail, draw);
-        built = true;
-        break;
+        return;
       }
-      if (built && !--left) break;
-    }
-  }
-  function shoulders(p) {
-    if (p.info.section.calm) return;
-    const draw = p.stream('joins.underwalk');
-    let left = draw(2, 4);
-    for (const road of p.open) {
-      if (!overlap(road, p.info.bounds)) continue;
-      const axis = D.width(road) > D.depth(road) ? 'x' : 'z', u = axis === 'x' ? 'z' : 'x';
-      const lo = Math.max(road[axis + '0'], p.info.bounds[axis + '0']);
-      const hi = Math.min(road[axis + '1'], p.info.bounds[axis + '1']);
-      if (hi - lo < 48 || !Joins.chance(p, draw, 'gallery')) continue;
-      const width = draw(10, 16), pitch = draw(2820, 3530), run = Math.ceil(pitch / 138);
-      const depth = draw(9, 17), tail = Math.min(draw(8, 32), hi - lo - run - depth - 4);
-      if (tail < 4) continue;
-      const n = run + depth + tail + 4, sign = draw(0, 1) ? '+' : '-';
-      const start = draw(0, hi - lo - n), first = draw(0, 1);
-      // Prefer the outside. Within a wide avenue the shoulder can also
-      // sit flush with one edge; preserve the whole central walk.
-      const margin = road[u + '1'] - road[u + '0'];
-      let built = false;
-      for (const offset of [4, 0, -Math.min(width, Math.floor((margin - 12) / 2))]) {
-        if (built || offset < 0 && !p.region.lanes.some(l => l.rect === road)) continue;
-        for (let i = 0; i <= hi - lo - n && !built; i += 6) for (const side of [first, 1 - first]) {
-          const hand = side ? 1 : -1, v = lo + (start + i) % (hi - lo - n + 1);
-          const origin = { [axis]: v + (sign === '+' ? tail : n - tail), [u]: road[u + side] + hand * offset };
-          const f = frame(origin.x, origin.z, sign + axis, hand), r = f.box(0, -tail, width, n - tail);
-          const test = D.grow(r, 3);
-          if (!p.inside(test) || p.taken.some(a => a !== road && overlap(a, test))) continue;
-          underwalk(p, f, axis, width, run, pitch, depth, tail, draw);
-          built = true;
-          break;
-        }
-      }
-      if (built && !--left) break;
     }
   }
 
@@ -517,9 +473,7 @@
     if (p.region.home) for (const walk of p.region.home.walks) {
       if (overlap(p.info.bounds, walk)) p.taken.push(walk);
     }
-    arrivals(p);
-    shoulders(p);
-    if (p.info.typology === 'openField' && !p.info.section.calm) arrivals(p, true);
+    if (p.info.event === 'level') arrivals(p);
   }
   function describe(p) {
     p.info.passages = p.crossings.map(({ route: t }) => ({

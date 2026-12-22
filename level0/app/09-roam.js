@@ -504,6 +504,7 @@
     }
 
     function stepRoam(dt) {
+      if (state.wide < 1) S.setWide(Math.min(1, state.wide + dt));
       if (state.resume || state.glCanvas && GL.lost()) return;
       if ((held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
       // The opening glide plays out; a fresh key press or touch cuts it (keydown, touch pad).
@@ -607,6 +608,7 @@
         Object.assign(state.roam,{yaw:saved.yaw,pitch:saved.pitch});
       } else state.roam.intro = roamIntro(state.roam);
       if (state.roam.intro && reducedMotion()) stepIntro();
+      if (bench || reducedMotion()) S.setWide(1);
       look.yaw = look.pitch = 0;
       syncRoamUi();
       syncField(state.roam.x, state.roam.z);
@@ -668,7 +670,7 @@
       hideRoamHint();
       if (state.roam.audio) state.roam.audio.stop();
       if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
-      const from = { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
+      const from = { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch, wide: state.wide };
       let best = null, bestD = Infinity, any = null, anyD = Infinity;
       for (const st of state.stops) {
         if (st.loop) continue;

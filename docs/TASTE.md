@@ -47,6 +47,7 @@
 - "builtin" (2026-12-19): parts of the building are allowed in the generated world: doors and frames, windows between rooms, vents, outlets, exit signs, wall lamps, handrails. Never loose objects.
 - "webgl2" (2026-12-19): the generated world is drawn by a new hand-written WebGL2 renderer with no library. The CV tour keeps today's ray-caster.
 - "targeted" (2026-12-19): rooms change behind the player's back only rarely and on purpose, on by default. The old six-plans-per-room model goes.
+- "I have missed the real point on this of backrooms feel on this project of kane's I lost the artistry" … "the render mode probably doesn't either fit for texture changes or something that really doesn't fit quite right" (2026-12-22): Kane's artistry comes before more features. A new area that only swaps textures doesn't fit; how the picture is lit and filmed has to carry the feel.
 
 ## Words
 

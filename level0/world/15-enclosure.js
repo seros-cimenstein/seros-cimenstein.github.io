@@ -310,7 +310,7 @@
         b.solid(box(2, end, length - 2, end + 4), datum + height);
       });
     }
-    if (deep) return;
+    if (deep || p.info.event !== 'walls' && draw(0, 2)) return;
     const preview = ['window', 'highSlit', 'floorSlit', 'hairline'].find(name => Joins.chance(p, draw, name));
     if (!preview) return;
     const [lo, hi] = x > (length - width) / 2 ? [4, x - 2] : [x + width + 2, length - 4];

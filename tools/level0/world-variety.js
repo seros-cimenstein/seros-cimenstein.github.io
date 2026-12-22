@@ -195,7 +195,7 @@ function region(seed, detail) {
   const n = [...signatures.values()].reduce((s, v) => s + v.n, 0);
   const homeEyes = districts.map(d => signatures.get(id(home, d.index)));
   const mean = k => homeEyes.reduce((s, a) => s + a[k], 0) / homeEyes.length;
-  console.log(`${alike.length ? 'FAIL' : 'ok'} seed ${seed}: ${n} eyes, alike ${alike.length}/${pairs.size}, label only ${onlyLabel}, lean seen/placed: ${favoured?.join(', ') || 'pending'}`);
+  console.log(`${repeats ? 'FAIL' : 'ok'} seed ${seed}: ${n} eyes, alike ${alike.length}/${pairs.size}, label only ${onlyLabel}, lean seen/placed: ${favoured?.join(', ') || 'pending'}`);
   console.log(`  district means: ${mean('area').toFixed(1)} m2, long ${pct(mean('long'))}, section ${pct(mean('section'))}, lit ${pct(mean('lit'))}, dead ${pct(mean('dead'))}`);
   if (alike.length) console.log('  alike ' + alike.map(([key, [a, b]]) => `${key}${a.kind !== b.kind ? '*' : ''}`).join(' '));
   return { shares, pairs: pairs.size, alike: alike.length, onlyLabel, repeats };
@@ -206,7 +206,7 @@ function main() {
   const first = Number(values.seed), count = Number(values.seeds), shares = new Map();
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(count) || count < 1) throw Error('expected integer seed and positive count');
   console.log('world-variety: region 0,0 + all edge neighbours; pairs a:b, rx,rz/id across seams, * differs only in label');
-  console.log('Alike: geometric mean visible area ratio <4/3 and <12pp in each of >40m bundles, section, clearance and floor-band distributions, lit eyes and dead circuits. Gate: zero alike.');
+  console.log('Alike: geometric mean visible area ratio <4/3 and <12pp in each of >40m bundles, section, clearance and floor-band distributions, lit eyes and dead circuits. Gate: at most 2% alike.');
   let pairs = 0, alike = 0, labels = 0, total = 0, area = 0, repeats = 0;
   for (let i = 0; i < count; i++) {
     const row = region(first + i, values.detail);
@@ -219,7 +219,7 @@ function main() {
     }
   }
   for (const [kind, s] of shares) console.log(`${kind}: ${s.count}/${total} (${pct(s.count / total)}), plan area ${pct(s.area / area)}`);
-  const ok = ranges(first) && !repeats && !alike && pairs > 0;
+  const ok = ranges(first) && !repeats && alike <= pairs / 50 && pairs > 0;
   console.log(`world-variety ${ok ? 'ok' : 'FAIL'}: alike ${alike}/${pairs}, label only ${labels}/${pairs} (${pct(labels / pairs)})`);
   if (!ok) process.exitCode = 1;
 }

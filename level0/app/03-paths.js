@@ -85,17 +85,35 @@
 
     /* ---------- Layout: stops, walks and the scroll they occupy ---------- */
     state.view = { w: 1, h: 1, f: 1, kf: 1, top: 64, bottom: 16, avail: 1 };
+    state.wide = 0;       // 0 the tour's lens .. 1 free roam's camcorder wide angle
     state.stops = [];     // { panel, slot, x, z, yaw, eyArrive, eyLeave, h, crane, hold, corner, U, V, wallX, wallZ, n, center }
     state.segs = [];      // { kind: 'dwell'|'walk', s0, s1, stop | a, b, path }
     let total = 0;
     state.mode = root.classList.contains('world') ? 'world' : 'still';
 
-    function measureView() {
-      const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+    function focal(w, h) {
       // A 74 degree field across the geometric mean of the sides, but never under 58 degrees
       // top to bottom: on a wide, short screen (a phone held sideways) the mean alone would
       // shrink the vertical view to about 50 degrees and the room would look zoomed in.
-      const f = Math.min(0.5 * Math.sqrt(w * h) / Math.tan(37 * DEG), 0.5 * h / Math.tan(29 * DEG));
+      const tour = Math.min(0.5 * Math.sqrt(w * h) / Math.tan(37 * DEG), 0.5 * h / Math.tan(29 * DEG));
+      // The camcorder sees 95 degrees across its 4:3 picture, so 78.6 top to bottom. A
+      // portrait phone stops at 82 across the mean, before the floor and ceiling stretch.
+      const roam = Math.min(0.5 * Math.sqrt(w * h) / Math.tan(41 * DEG), 0.5 * h / Math.tan(39.3 * DEG));
+      const k = state.wide;
+      return lerp(tour, roam, k * k * (3 - 2 * k));
+    }
+    // Free roam eases between the two without measuring the page again.
+    function setWide(k) {
+      const v = state.view;
+      state.wide = k;
+      v.f = focal(v.w, v.h);
+      v.kf = v.f / v.w;
+    }
+
+    function measureView() {
+      const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+      if (!state.roam) state.wide = 0; // The tour's stops are placed for its own lens.
+      const f = focal(w, h);
       const header = document.querySelector('.ceiling');
       const dock = document.querySelector('.dock');
       const top = (header ? header.offsetHeight : 56) + 10;
@@ -202,7 +220,7 @@
       if (state.mode === 'world') spacer.style.height = (total + state.view.h) + 'px';
     }
 
-    Object.assign(S, { along, wallQuad, tiltQuad, layout, measureView });
+    Object.assign(S, { along, wallQuad, tiltQuad, layout, measureView, setWide });
   }
   (win.WorldParts || (win.WorldParts = {}))['03-paths'] = install;
 })(window);

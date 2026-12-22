@@ -179,7 +179,7 @@
     killed.add(id);
     worker.postMessage({ op: 'kill', id });
     const [x, y, z] = coords.map(v => v / 1000);
-    // Direct reach 8 m + 10 half-metre diffusion links + wall extension.
+    // Direct reach 8 m + 7.5 m of bounced hops + wall extension.
     // Include both copies of a border texel. Pending first bakes have no
     // previous map into which we could merge a subrectangle.
     for (const key of pending) {
@@ -190,8 +190,8 @@
       const [ox, oy, oz] = value.mesh.origin;
       if (y < oy - 4 || y > oy + 48) continue;
       const u = (x - ox) * 2 + .5, v = (z - oz) * 2 + .5;
-      const a = Math.max(0, Math.floor(u - 27)), b = Math.max(0, Math.floor(v - 27));
-      const w = Math.min(66, Math.ceil(u + 28)) - a, h = Math.min(66, Math.ceil(v + 28)) - b;
+      const a = Math.max(0, Math.floor(u - 32)), b = Math.max(0, Math.floor(v - 32));
+      const w = Math.min(66, Math.ceil(u + 33)) - a, h = Math.min(66, Math.ceil(v + 33)) - b;
       if (w <= 0 || h <= 0) continue;
       const dirty = value.light ? { x: a, z: b, w, h } : undefined;
       baking.add(key);

@@ -16,8 +16,10 @@
   // later subdivisions. Only its entrance slopes; the rest of the walk is
   // level but the datum is still wrong, including inside the next space.
   function plate(p, pads) {
-    const { datum, section } = p.info;
-    if (section.calm) return;
+    const { datum, section, event } = p.info;
+    // A calm wing keeps its floor. Its one change of ceiling is a low lid
+    // over part of it, or in front of something worth it, a tall one.
+    if (section.calm && (section.band === 'ordinary' || event === 'plain' && section.band !== 'low')) return;
     const draw = p.stream('section.wing'), axis = draw(0, 1) ? 'x' : 'z';
     const bounds = p.cell.bounds;
     const length = bounds[axis + '1'] - bounds[axis + '0'];
@@ -61,6 +63,11 @@
         section.spaces.push({ rect: bay, axis, floor: lift < 0 ? 'sunk' : lift ? 'raisedWing' : 'flat', rise: lift,
           ceiling: 'flat', height: ceiling, run: ramp });
       }
+    }
+    if (section.calm) {
+      const start = begin + draw(0, (length - run) / 2) * 2;
+      wing(start, start + run, 0, roof, FLOOR.CARPET);
+      return;
     }
     // Leave a substantial ordinary floor between the two wings. Cross
     // one roof line on the old level, the other on a shallow carpet rise.
@@ -107,7 +114,7 @@
   function soffits(p) {
     if (p.info.section.calm) return;
     const draw = p.stream('ceiling.fold');
-    const n = draw(1, 3), { bounds } = p.cell;
+    const n = draw(0, 2), { bounds } = p.cell;
     for (let i = 0; i < n; i++) {
       const alongX = draw(0, 1);
       const short = draw(6, 12) * 2, long = draw(64, 169) * 2;
@@ -345,9 +352,8 @@
 
   function apply(p) {
     const { section, typology } = p.info;
-    if (section.calm) return true;
     const draw = p.stream('section.shape'), floors = p.stream('section.floor'), roofs = p.stream('section.ceiling');
-    let remaining = Math.floor(p.pads.reduce((s, r) => s + area(r), 0) * section.target / 420);
+    let remaining = section.calm ? 0 : Math.floor(p.pads.reduce((s, r) => s + area(r), 0) * section.target / 900);
     if (typology === 'splitLevel') {
       const strip = split(p, draw);
       if (!strip) return false;
@@ -358,7 +364,7 @@
       // stream of landings can be interrupted by a gallery or core.
       const long = strip.axis === 'x', bands = p.stream('section.split');
       const b = p.info.bounds;
-      let left = bands(1, 3);
+      let left = bands(0, 1);
       for (let z = b.z0 + 2 * bands(0, 3); left && z < b.z1; z += 8) {
         for (let x = b.x0 + 2 * bands(0, 3); left && x < b.x1; x += 8) {
           const r = rect(x, z, x + (long ? 78 : 12), z + (long ? 12 : 78));
@@ -370,14 +376,15 @@
         }
       }
     }
-    const details = p.stream('section.oddities');
-    const choices = ['carpetPit', 'hangingWall', 'stairsIntoCeiling', 'ledge', 'curb', 'telescoping', 'missingTiles'];
-    for (let i = details(1, 4); i; i--) {
-      const kind = choices.splice(details(0, choices.length - 1), 1)[0];
-      oddity(p, kind, p.stream('section.' + kind));
+    // One object which should not be there, alone on the carpet. Either
+    // a single piece or a short series, never both.
+    if (p.info.event === 'walls' || p.info.event === 'shift') {
+      const details = p.stream('section.oddities');
+      const choices = ['carpetPit', 'hangingWall', 'stairsIntoCeiling', 'ledge', 'curb', 'telescoping', 'missingTiles'];
+      const kind = choices[details(0, choices.length - 1)], rule = p.stream('section.series');
+      if (rule(0, 99) < 30) series(p, rule);
+      else oddity(p, kind, p.stream('section.' + kind));
     }
-    const rule = p.stream('section.series');
-    if (rule(0, 99) < 48) series(p, rule);
     const count = p.taken.length, runs = [];
     for (let i = 0; remaining > 600 && i < 36; i++) {
       const max = i < 4 ? 110 : i < 13 ? 74 : 39;

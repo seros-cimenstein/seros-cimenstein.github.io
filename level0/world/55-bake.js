@@ -23,14 +23,18 @@
   root.WorldBake = api;
   if (node) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Lights, S) {
-  // Forty old quarter-metre Jacobi passes have the variance of ten at
-  // half-metre pitch. A full stencil apron (not a sampled neighbouring bake)
-  // makes both overlapping rows identical even with cold neighbours.
-  const N = 66, passes = 10, pad = passes + 2, reach = 8;
+  // Bounced light in a pale room crosses the whole room. Hop two metres,
+  // then one, then half a metre, only along unbroken runs of open probes:
+  // 2.1 m deviation, 7.5 m reach. A full stencil apron (not a sampled
+  // neighbouring bake) makes both overlapping rows identical even with
+  // cold neighbours.
+  const hops = [4, 4, 2, 2, 1, 1, 1];
+  const N = 66, pad = hops.reduce((a, b) => a + b) + 2, reach = 8;
   const byte = x => Math.min(255, Math.max(0, Math.round(x)));
+  // The camera's response: a lit room sits in a narrow bright range. The
+  // toe keeps faint spill, and so a dead wing, dark.
   function exposure(raw) {
-    const t = Math.min(1, 3.5 * raw);
-    const light = .011 + .032 * t * t * (3 - 2 * t) + raw, over = light - .79;
+    const q = raw * raw, light = .011 + 1.02 * Math.sqrt(raw) * q / (q + .008), over = light - .79;
     return over > 0 ? .79 + over / (1 + .9 * over) : light;
   }
   function falloff(d2, height) {
@@ -144,7 +148,7 @@
         const roof = s.slope ? S.ceiling(s.t, s.i, x, z) : s.c;
         if (floor >= (band + 1) * 28 + 4 || roof <= band * 28 - 4 || !Number.isFinite(floor)) continue;
         const sample = { k, x, z, floor, roof, key: s.key, dark: s.dark, next: head[p], p,
-          west: 0, east: 0, north: 0, south: 0, divisor: 0, halo: 0, pulse: 0 };
+          west: 0, east: 0, north: 0, south: 0, halo: 0, pulse: 0 };
         head[p] = samples.push(sample) - 1;
       }
     }
@@ -186,10 +190,6 @@
         if (south) { a.south = south; samples[south].north = i; }
       }
     }
-    for (let i = 1; i < samples.length; i++) {
-      const a = samples[i];
-      a.divisor = 1 / (2 + !!a.west + !!a.east + !!a.north + !!a.south);
-    }
     return { samples, head, rims };
   }
   function irradiance(g, width, depth, samples, head, rims) {
@@ -208,7 +208,9 @@
           if (a.dark || height <= .035 || height > 20) continue;
           const dx = x - a.x, dz = z - a.z, d2 = dx * dx + dz * dz;
           if (d2 >= reach * reach) continue;
-          if (d2 < 6.25 && Math.abs(a.roof - y) < .15 && visible(g, a.k, a.x, a.z, a.roof - .02, dx, dz, y - a.roof)) {
+          // Only the texels themselves and their one-texel extension glow.
+          const texel = i >= pad - 1 && i <= width - pad && j >= pad - 1 && j <= depth - pad;
+          if (texel && d2 < 6.25 && Math.abs(a.roof - y) < .15 && visible(g, a.k, a.x, a.z, a.roof - .02, dx, dz, y - a.roof)) {
             const halo = lamp.intensity * Math.min(1, (6.25 - d2) / 2.25) / (1 + d2 * 2);
             a.halo += halo; a.pulse += halo * lamp.unsteady;
           }
@@ -224,17 +226,42 @@
       }
     }
     let a = direct, b = new Float32Array(a.length), spare = new Float32Array(a.length);
-    for (let pass = 0; pass < passes; pass++) {
-      for (let i = 1; i < samples.length; i++) {
-        const s = samples[i], w = 3 * s.west, e = 3 * s.east, n = 3 * s.north, h = 3 * s.south;
-        for (let c = 0; c < 3; c++) {
-          const k = 3 * i + c;
-          b[k] = (2 * a[k] + a[w + c] + a[e + c] + a[n + c] + a[h + c]) * s.divisor;
+    // Probe 0 is the void: a chain through a wall ends there and stays.
+    // Four links per probe, west, east, north, south.
+    const count = samples.length, chains = [];
+    for (const hop of [1, 2, 4]) {
+      const half = chains[hop >> 1], chain = chains[hop] = new Int32Array(count * 4);
+      for (let i = 1, k = 4; i < count; i++, k += 4) {
+        if (half) {
+          for (let d = 0; d < 4; d++) chain[k + d] = half[half[k + d] * 4 + d];
+        } else {
+          const s = samples[i];
+          chain[k] = s.west; chain[k + 1] = s.east; chain[k + 2] = s.north; chain[k + 3] = s.south;
         }
       }
-      // Jacobi (read only the previous pass): a rim consumes one of
-      // the same ten half-metre hops as a flat neighbour. The patch and
-      // shared-border aprons still cover every possible light path.
+    }
+    // Probes are stored row by row. Each pass can drop the rows whose light
+    // no longer reaches a texel.
+    const rows = new Int32Array(depth + 1);
+    for (let i = 1, j = 0; j <= depth; j++) {
+      while (i < count && samples[i].p < j * width) i++;
+      rows[j] = i;
+    }
+    let left = pad;
+    for (const hop of hops) {
+      left -= hop;
+      const chain = chains[hop], first = rows[pad - left], last = rows[depth - pad + left];
+      for (let i = first; i < last; i++) {
+        const w = 3 * chain[4 * i], e = 3 * chain[4 * i + 1], n = 3 * chain[4 * i + 2], h = 3 * chain[4 * i + 3];
+        const divisor = 1 / (2 + !!w + !!e + !!n + !!h);
+        for (let c = 0; c < 3; c++) {
+          const k = 3 * i + c;
+          b[k] = (2 * a[k] + a[w + c] + a[e + c] + a[n + c] + a[h + c]) * divisor;
+        }
+      }
+      // Jacobi (read only the previous pass): a rim is a half-metre hop,
+      // never longer than the pass it shares. The patch and shared-border
+      // aprons still cover every possible light path.
       for (const link of rims) {
         for (let c = 0; c < 3; c++) {
           const i = link.a + c, j = link.b + c;

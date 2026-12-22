@@ -317,11 +317,13 @@
       const start = r[axis + '0'], end = r[axis + '1'];
       // A broad run keeps its section through district seams. The street
       // sets the rhythm; a clipped end does not restart it one room on.
+      // One bay to a block: the plain run on either side is what makes
+      // the change of height worth walking into.
       const draw = rng(p.seed, 'avenue.section.' + axis, r.x0, r.z0);
-      for (let u = start; u < end - 20;) {
+      for (let u = start + 2 * draw(20, 110); u < end - 20;) {
         const v = Math.min(end, u + draw(45, 76) * 2);
         const bay = { ...r, [axis + '0']: u, [axis + '1']: v };
-        const y = draw(9, 14) * (draw(0, 2) ? -10 : 10);
+        const y = draw(0, 3) ? 0 : draw(9, 14) * (draw(0, 2) ? -10 : 10);
         const roof = [draw(19, 23), draw(32, 49), draw(60, 82)][draw(0, 2)] * 100;
         // Leave the ordinary floor where a bay merely clips the corner
         // of the next plate. A full room needs a usable landing there.
@@ -333,7 +335,7 @@
           p.info.section.spaces.push({ rect: bay, floor: lift ? 'terraced' : 'flat',
             ceiling: 'flat', height: roof, rise: lift, axis });
         }
-        u = v + draw(37, 58) * 2;
+        u = v + draw(110, 190) * 2;
       }
     }
     for (const g of p.info.gates) {

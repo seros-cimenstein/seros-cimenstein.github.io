@@ -21,9 +21,9 @@
       x1: c.x1 + Math.max(0, c.dx) + pad, z1: c.z1 + Math.max(0, c.dz) + pad };
   }
   // Affected ground-floor spans can cross y=0. Include both layers of
-  // light (8 m direct + diffusion, halo and borders) and the mesher's apron.
+  // light (8 m direct + 7.5 m bounced, halo and borders) and the mesher's apron.
   function affected(c) {
-    const b = bounds(c, 64), keys = [];
+    const b = bounds(c, 72), keys = [];
     for (let z = Math.floor(b.z0 / B.TILE); z * B.TILE < b.z1; z++) {
       for (let x = Math.floor(b.x0 / B.TILE); x * B.TILE < b.x1; x++) {
         keys.push(`${x},${z},-1`, `${x},${z},0`);

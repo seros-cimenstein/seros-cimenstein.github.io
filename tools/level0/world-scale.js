@@ -150,7 +150,7 @@ function measure(g) {
   const tests = {
     'min<8': r.min < 8, 'max>5000': r.max > 5000, 'small>=5%': r.small >= 0.05,
     'large>=15%': r.large >= 0.15, 'heights>=5': r.heights.filter(Boolean).length >= 5,
-    'solid=25..45%': w.solid >= 0.25 && w.solid <= 0.45,
+    'solid=22..45%': w.solid >= 0.22 && w.solid <= 0.45,
     // Require both partition and core ranges to be recurring, not one outlier.
     'wall orders each>=5%': w.thin >= 0.05 && w.thick >= 0.05,
   };

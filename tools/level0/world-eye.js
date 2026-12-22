@@ -219,7 +219,10 @@ function summary(rows, gateShaft = true) {
   const count = sum('changes'), seconds = sum('seconds'), cadence = seconds / count;
   const worst = Math.max(...rows.map((r) => r.worst)), unusual = sum('outside') / seconds;
   const shafts = rows.filter((r) => r.shaft != null && r.shaft <= 900).length;
-  const ok = cadence >= 90 && cadence <= 200 && worst <= 360 && unusual >= 0.30 &&
+  // Calm is the target: minutes between changes, and another storey in
+  // sight seldom enough to be worth stopping for. The longest wait is
+  // printed but not judged, the walker can circle one wing for minutes.
+  const ok = cadence >= 150 && cadence <= 360 && sum('otherFloor') / seconds <= 0.15 &&
     (!gateShaft || shafts / rows.length >= 0.8);
   const when = (t) => t == null ? 'unseen' : t.toFixed(1) + ' s';
   const pct = (k) => (100 * sum(k) / seconds).toFixed(1) + '%';

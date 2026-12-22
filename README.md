@@ -92,10 +92,10 @@ node tools/level0/world-solid.js             # no floor above its ceiling, no pa
 node tools/level0/world-seams.js             # tiles and districts agree along shared edges
 node tools/level0/world-walk.js              # the roam body up and down every stair, ladder, drop and chute
 node tools/level0/world-scale.js             # room sizes, ceiling bands, solid share
-node tools/level0/world-eye.js               # what the eye sees changes every 90–200 s
+node tools/level0/world-eye.js               # what the eye sees changes every 150–360 s, another floor in sight at most 15% of the time
 node tools/level0/world-reveal.js            # small rooms that open into deep ones
 node tools/level0/world-views.js             # seeing a room again from above
-node tools/level0/world-variety.js           # neighbouring districts differ by eye
+node tools/level0/world-variety.js           # at most 2% of neighbouring districts look alike
 node tools/level0/world-pacing.js            # time between structures
 node tools/level0/world-light.js             # fixtures on the grid, no light through walls
 node tools/level0/world-fixtures.js          # doors, rails, ladders and signs fit
@@ -104,7 +104,7 @@ node tools/level0/world-budget.js            # ok world-budget: 20k tris, 24k ve
 node tools/level0/world-changes.js           # rooms change only out of sight and stay walkable
 node tools/level0/world-people.js            # WORLD people ok
 node tools/level0/world-map.js               # world-map ok: sketch map sheets in ~/.cache/level0/world-map
-node tools/level0/world-looks.js             # world-looks ok: classic 75–85% by walking time and by room count
+node tools/level0/world-looks.js             # world-looks ok: classic 100% while the other looks are off
 node tools/level0/world-sheet.js --seed 42 --out DIR  # plan, sections and eye views as PNGs
 
 # The WebGL2 renderer (headless Chromium)

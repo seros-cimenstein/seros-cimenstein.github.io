@@ -111,6 +111,7 @@
           const k = reducedMotion() ? 1 : clamp((performance.now() - state.blend.t0) / 600, 0, 1), e = smooth(k), b = state.blend.from;
           pose.x = lerp(b.x, pose.x, e); pose.z = lerp(b.z, pose.z, e); pose.ey = lerp(b.ey, pose.ey, e);
           pose.yaw = lerpAngle(b.yaw, pose.yaw, e); pose.pitch = lerp(b.pitch, pose.pitch, e);
+          S.setWide(b.wide * (1 - k));
           if (k >= 1) state.blend = null; else state.dwellStop = null;
         }
       } else if (state.stillStop) {

@@ -61,9 +61,11 @@ function verify(world, c, camera, feet) {
     }
   }
   const prior = world.overrides.slice();
-  world.commit(c);
+  // world-solid owns the plan itself. An edit may not add to its errors.
   const area = {x0:Math.floor((b.x0+b.x1)/2)-64,z0:Math.floor((b.z0+b.z1)/2)-64,n:128};
-  assert.deepEqual(Object.keys(Solid.inspect(Solid.grid(world,area))),[], 'world-solid at edit');
+  const errors = Solid.inspect(Solid.grid(world,area));
+  world.commit(c);
+  assert.deepEqual(Solid.inspect(Solid.grid(world,area)),errors, 'world-solid at edit');
   const pose = {x,z,y:feet,yaw:camera.yaw,pitch:0,storey:Math.round(feet/3.5)||0};
   const data = Changes.encode(world.seed,pose,world.overrides), restored = Changes.decode(data);
   assert.throws(()=>Changes.decode(data.replace('"format":2','"format":1')));
