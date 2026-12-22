@@ -56,11 +56,20 @@
       if (n < 3 || n === limit || c[end + dv] || !c[end - dv] || c[end + du]) return;
       visit(x, z, k, du, dv, n);
     }
-    for (let z = z0 + 1; z < z1 - 1; z++) for (let x = x0 + 1, k = (z - z0) * w + 1; x < x1 - 1; x++, k++) {
-      if (!c[k]) continue;
-      if (!c[k - w]) face(x, z, k, w, 1, z1 - z);
-      if (!c[k - 1]) face(x, z, k, 1, w, x1 - x);
+    // One call per row. V8 enters a long inner loop half-way through the
+    // function, and drops that compiled code again at the end of each row.
+    function row(c, w, z) {
+      const start = (z - z0) * w, end = start + w - 1;
+      for (let k = start + 1, before = c[start]; k < end; k++) {
+        const here = c[k];
+        if (here) {
+          if (!c[k - w]) face(x0 + k - start, z, k, w, 1, z1 - z);
+          if (!before) face(x0 + k - start, z, k, 1, w, w - k + start);
+        }
+        before = here;
+      }
     }
+    for (let z = z0 + 1; z < z1 - 1; z++) row(c, w, z);
   }
 
   // Run the room's ceiling out past its jambs. Test the neighbouring
@@ -152,7 +161,7 @@
         setbacks.add(k);
       }
     });
-    for (const { start, du, dv, n } of faces) {
+    function cross({ start, du, dv, n }) {
       const deep = !columns[start - du + 3 * dv] && !columns[start + n * du + 3 * dv];
       for (let u = 0; u < n; u++) {
         const k = start + u * du, id = columns[k];
@@ -181,6 +190,7 @@
         }
       }
     }
+    for (const f of faces) cross(f);
     // Give a landing up to a metre of depth, stopping at another opening,
     // a stair or the next storey. Never cut into a slab to gain height.
     for (const { k, i, y, dv } of aprons) {
@@ -204,9 +214,9 @@
       const head = group(k, i, false)?.head ?? elevation(k, t.ceiling[i]);
       return { k, i, head };
     }
-    for (const entry of stack) {
+    function shoulder(entry) {
       const { k, i } = entry, a = root(entry);
-      if (a.plane === t.ceiling[i]) continue;
+      if (a.plane === t.ceiling[i]) return;
       const old = elevation(k, t.ceiling[i]);
       const y = elevation(k, t.floor[i]);
       for (const step of [1, w]) {
@@ -242,18 +252,17 @@
         }
       }
     }
+    for (const entry of stack) shoulder(entry);
     for (const entry of stack) {
       const { k, i } = entry, { head: target, plane } = root(entry), old = height(t.ceiling[i]);
       if (plane === t.ceiling[i] || target === old && flat(t.ceiling[i])) continue;
-      const x = px(k), z = pz(k);
-      const patch = rect(x, z, x + 1, z + 1);
       if (!flat(t.ceiling[i])) {
+        const x = px(k), z = pz(k), patch = rect(x, z, x + 1, z + 1);
         const base = Math.ceil(elevation(k, t.floor[i])) + 500;
         const oldRoof = Array.from(t.planes.subarray(6 * t.ceiling[i], 6 * t.ceiling[i] + 6));
         b.solid(patch, base, oldRoof);
         b.carve(patch, base, target, t.zone[i]);
-      } else if (target > old) b.carve(patch, old, target, t.zone[i]);
-      else b.solid(patch, target, old);
+      } else b.lid(k, old, target, t.zone[i]);
     }
   }
 
@@ -458,7 +467,7 @@
         const end = Math.min(bounds[axis + '1'], r[axis + '1']);
         const step = axis === 'x' ? width(bounds) : 1;
         const origin = bounds[u + '0'], base = bounds[axis + '0'];
-        for (let v = begin; v < end; v++) {
+        function slot(v) {
           const i = (v - base) * (axis === 'x' ? 1 : width(bounds));
           let start;
           for (let q = lo; q <= hi; q++) {
@@ -472,6 +481,7 @@
             }
           }
         }
+        for (let v = begin; v < end; v++) slot(v);
       }
     }
     function build(band) {
@@ -482,7 +492,7 @@
       if (home) b.solid(home.bounds);
       if (region.vistas.some(v => overlap(v.rect, bounds))) windows(b, b.pack());
       for (const op of upper) op(b, band);
-      landings(b, b.pack(), info);
+      landings(b, b.view(), info);
       if (wings.length) {
         // Align the ground-floor mouths before adding distant wings.
         // Then pick up all newly exposed faces, including the shaft
@@ -490,10 +500,10 @@
         // must come out alike in every band, so add the same wings first
         // and let those of another band move only the storeys they are on.
         for (const op of wings) op(b, 0);
-        landings(b, b.pack(), info);
+        landings(b, b.view(), info);
         if (band) {
           for (const op of wings) op(b, band);
-          landings(b, b.pack(), info, 14000);
+          landings(b, b.view(), info, 14000);
         }
       }
       return b.pack(region, cell);
@@ -519,32 +529,28 @@
     }
     for (const [r, value] of mask) paint(r, value);
     if (home) paint(home.bounds, 0);
-    let count = 0, first;
-    for (let i = w; i < grid.length - w - 1; i++) {
-      grid[i] &= grid[i + 1] & grid[i + w] & grid[i + w + 1];
-      if (grid[i]) { first = i; count++; }
-    }
-    if (!count || !gates.length) return false;
-    // Flood whole horizontal runs. Each reachable run has a column in
-    // common with its neighbour above or below; the solid border stops it.
-    const queue = [];
-    let reached = 0;
-    function visit(i) {
-      let left = i, right = i + 1;
-      while (grid[left - 1]) left--;
-      while (grid[right]) right++;
-      grid.fill(0, left, right);
-      queue.push(left, right);
-      reached += right - left;
-    }
-    visit(first);
-    for (let k = 0; k < queue.length; k += 2) {
-      for (let i = queue[k]; i < queue[k + 1]; i++) {
-        if (grid[i - w]) visit(i - w);
-        if (grid[i + w]) visit(i + w);
+    // Join whole horizontal runs, not cells. Two runs in successive rows
+    // are one floor where they share a column.
+    const roots = [];
+    const root = a => { while (roots[a] !== a) a = roots[a] = roots[roots[a]]; return a; };
+    let previous = [], runs = [], floors = 0;
+    function row(z) {
+      let j = 0;
+      for (let i = z * w + 1, end = (z + 1) * w - 1; i < end; i++) {
+        if (!(grid[i] & grid[i + 1] & grid[i + w] & grid[i + w + 1])) continue;
+        const start = i, id = roots.push(roots.length) - 1;
+        do i++; while (grid[i] & grid[i + 1] & grid[i + w] & grid[i + w + 1]);
+        runs.push(start, i, id); floors++;
+        while (j < previous.length && previous[j + 1] + w <= start) j += 3;
+        for (let k = j; k < previous.length && previous[k] + w < i; k += 3) {
+          const a = root(previous[k + 2]), b = root(id);
+          if (a !== b) { roots[a] = b; floors--; }
+        }
       }
+      [previous, runs] = [runs, previous]; runs.length = 0;
     }
-    return reached === count;
+    for (let z = 1; z < d - 1; z++) row(z);
+    return floors === 1 && gates.length > 0;
   }
   return { rect, width, depth, area, grow, overlap, contains, middle, even, frame, opposite, sides, kinds, start, connected };
 });

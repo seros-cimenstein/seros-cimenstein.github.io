@@ -161,7 +161,7 @@
       if (lo > hi) continue;
       const v = lo + 2 * draw(0, (hi - lo) / 2);
       const a = b[u + '0'] + 2 * draw(4, (b[u + '1'] - b[u + '0'] - len) / 2 - 4);
-      const r = { [axis + '0']: v, [axis + '1']: v + thick, [u + '0']: a, [u + '1']: a + len };
+      const r = axis === 'x' ? D.rect(v, a, v + thick, a + len) : D.rect(a, v, a + len, v + thick);
       if (!p.fits(r, 5)) continue;
       const t = Passages.through(p, draw, side, r, len, thick, 'spine');
       if (!t) continue;

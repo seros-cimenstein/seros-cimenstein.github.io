@@ -90,13 +90,14 @@
 
   // Only one word per column, even in a district with many storeys. The
   // mutable palettes disappear on pack; a tile needs no district references.
-  function storage({ x0, z0, x1, z1 }) {
+  function storage({ x0, z0, x1, z1 }, Columns) {
     [x0, z0, x1, z1].forEach(integer);
     if (x1 < x0 || z1 < z0) throw new RangeError('inverted bounds');
-    const columns = new Uint32Array((x1 - x0) * (z1 - z0));
+    const columns = new Columns((x1 - x0) * (z1 - z0));
     const stacks = palette(), planes = palette(), finishes = palette(), zones = [], parts = [];
     stacks.add([]); finishes.add([-1, -1, -1]);
     function pack() {
+      if (stacks.rows.length > 2 ** (8 * columns.BYTES_PER_ELEMENT)) throw new RangeError('too many different stacks');
       const offsets = new Uint32Array(stacks.rows.length + 1);
       for (let k = 0; k < stacks.rows.length; k++) offsets[k + 1] = offsets[k] + stacks.rows[k].length / 4;
       const size = offsets[stacks.rows.length], floor = new Uint32Array(size), ceiling = new Uint32Array(size);
@@ -114,7 +115,8 @@
 
   function build(bounds = empty) {
     const { x0, z0, x1, z1 } = bounds, width = x1 - x0;
-    const store = storage(bounds), { columns, stacks, planes, zones, finishes, parts } = store;
+    // Few of these stacks differ. Half the bytes keep twice the districts.
+    const store = storage(bounds, Uint16Array), { columns, stacks, planes, zones, finishes, parts } = store;
     // Many single-column landing repairs share the same two heights.
     // Intern each flat plane once per builder, in the usual palette order.
     const flat = new Map();
@@ -166,7 +168,7 @@
         return;
       }
       stamp++;
-      let x, z, uniform;
+      let x, z, uniform, same = true;
       function compare(a, b) {
         const r = order(a, b, ax, az, bx - ax, bz - az);
         if (!Number.isNaN(r)) return r;
@@ -183,7 +185,7 @@
             x = ax + i - start;
             uniform = true;
             const next = stacks.add(transform(stacks.rows[old], compare));
-            if (!uniform) { columns[i++] = next; continue; }
+            if (!uniform) { same = false; columns[i++] = next; continue; }
             stamps[old] = stamp; transformed[old] = next;
           }
           // Large carved floors contain long runs of the same stack.
@@ -192,6 +194,7 @@
           do { columns[i++] = next; } while (i < end && columns[i] === old);
         }
       }
+      return same;
     }
 
     // Opening an overlapping/touching interval joins the air. The new zone
@@ -199,7 +202,7 @@
     function carve(rect, floor, ceiling, zone) {
       if (!zones[integer(zone)]) throw new RangeError('unknown zone');
       const bottom = surface(floor), top = surface(ceiling);
-      change(rect, (row, cmp) => {
+      return change(rect, (row, cmp) => {
         let a = bottom, b = top;
         if (cmp(a, b) >= 0) throw new RangeError('empty carve');
         const result = [];
@@ -220,7 +223,7 @@
     function solid(rect, floor = -Infinity, ceiling = Infinity) {
       const a = surface(floor), b = surface(ceiling);
       if (floor === -Infinity && ceiling === Infinity) return change(rect, null);
-      change(rect, (row, cmp) => {
+      return change(rect, (row, cmp) => {
         if (cmp(a, b) >= 0) throw new RangeError('empty solid');
         const result = [];
         for (let i = 0; i < row.length; i += 4) {
@@ -233,6 +236,18 @@
         }
         return result;
       });
+    }
+
+    // Move the ceiling of one column (local index): carve up to a higher
+    // one, fill down to a lower one. Landings repeat a few such changes
+    // along thousands of columns. Only a uniform result may be reused.
+    const lids = new Map();
+    function lid(k, from, to, zone) {
+      const key = `${columns[k]},${from},${to},${zone}`, known = lids.get(key);
+      if (known !== undefined) { columns[k] = known; return; }
+      const x = x0 + k % width, z = z0 + Math.floor(k / width);
+      const rect = { x0: x, z0: z, x1: x + 1, z1: z + 1 };
+      if (to > from ? carve(rect, from, to, zone) : solid(rect, to, from)) lids.set(key, columns[k]);
     }
 
     function finish(rect, { floor, wall, ceiling }, zone) {
@@ -301,7 +316,9 @@
       }
       return { ...store.pack(), columns: out };
     }
-    return { zone, carve, solid, finish, part, stairs, pack };
+    // The same tables over the live columns, for a reader that is done with
+    // a column before it changes it.
+    return { zone, carve, solid, lid, finish, part, stairs, pack, view: store.pack };
   }
 
   // Distance to the nearest different wing, including jogs and projecting
@@ -414,7 +431,7 @@
   function cut(region, getDistrict, tx, tz, band = 0, revision = 0) {
     const x0 = tx * TILE, z0 = tz * TILE, x1 = x0 + TILE, z1 = z0 + TILE;
     const low = band * BAND * SNAP * 1000, high = low + BAND * SNAP * 1000;
-    const dst = storage({ x0, z0, x1, z1 }), owners = new Uint16Array(TILE * TILE);
+    const dst = storage({ x0, z0, x1, z1 }, Uint32Array), owners = new Uint16Array(TILE * TILE);
     const districts = [], volumes = [], copy = [];
     let i = 0;
     // Consume the district mask in runs instead of searching all the

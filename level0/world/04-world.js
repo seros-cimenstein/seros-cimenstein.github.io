@@ -35,7 +35,7 @@
   // planDistrict(seed, region, index, band) must be pure and return a packed
   // volume in absolute coordinates. Only unbounded floors depend on band;
   // the cutter still owns the region mask and the exact vertical clipping.
-  function create(seed, { planRegion = Regions.region, planDistrict = () => empty, maxRegions = 9, maxDistricts = 8,
+  function create(seed, { planRegion = Regions.region, planDistrict = () => empty, maxRegions = 9, maxDistricts = 16,
     maxTiles = 64, revision = 0, districtBand, overrides = [], parentRevisions } = {}) {
     const regions = cache(maxRegions), districts = cache(maxDistricts), tiles = cache(maxTiles);
     const edits = [], revisions = new Map(parentRevisions), darkLamps = new Set();

@@ -216,6 +216,7 @@
     const line = Math.floor((across + row) / pitch);
     const phase = lighting.stagger && mod(line, 2) ? Math.floor(step / 2) : 0;
     const regular = !mod(across + row, pitch) && !mod(along + phase, step);
+    if (!regular && kind !== 'line' && kind !== 'renovation') return;
     const group = `${wing.id}:${branch}`;
     if (kind === 'line') {
       if (centre && !mod(along, step)) return [group + ':lane', on, kind, 1.15];
@@ -320,11 +321,36 @@
       }
       return true;
     }
+    // Most grids hang over a single small room. Only visit the sockets
+    // centred on a column that has its grid.
+    const areas = new Map(), above = [];
+    for (const grid of grids.values()) areas.set(grid, { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity });
+    for (let k = 0; k + 1 < t.offsets.length; k++) {
+      above[k] = [...new Set(phase.length ? Array.from(t.zone.subarray(t.offsets[k], t.offsets[k + 1]), id => areas.get(phase[id])) : [])];
+    }
+    function survey(columns, z) {
+      const row = (z - t.z0) * width, end = row + width, left = t.x0 - row;
+      for (let p = row; p < end;) {
+        const start = p, k = columns[p++];
+        while (p < end && columns[p] === k) p++;
+        for (const r of above[k]) if (r) {
+          if (start + left < r.x0) r.x0 = start + left; if (p + left > r.x1) r.x1 = p + left;
+          if (z < r.z0) r.z0 = z; if (z >= r.z1) r.z1 = z + 1;
+        }
+      }
+    }
+    for (let z = t.z0; z < t.z1; z++) survey(t.columns, z);
     const relays = new Map();
-    for (const grid of grids.values()) {
+    for (const [grid, r] of areas) {
       const [w, h, ox, oz] = grid;
-      const u0 = Math.ceil((t.x0 * 250 - ox) / w), v0 = Math.ceil((t.z0 * 250 - oz) / h);
-      for (let v = v0; oz + (v + 1) * h <= t.z1 * 250; v++) for (let u = u0; ox + (u + 1) * w <= t.x1 * 250; u++) {
+      const u0 = Math.ceil(Math.max(t.x0 * 250 - ox, r.x0 * 250 - ox - w / 2) / w);
+      const v0 = Math.ceil(Math.max(t.z0 * 250 - oz, r.z0 * 250 - oz - h / 2) / h);
+      const right = Math.min(t.x1 * 250 - w / 2, r.x1 * 250), bottom = Math.min(t.z1 * 250 - h / 2, r.z1 * 250);
+      for (let v = v0; oz + v * h + h / 2 <= bottom; v++) row(grid, v, u0, right);
+    }
+    function row(grid, v, u0, right) {
+      const [w, h, ox, oz] = grid;
+      for (let u = u0; ox + u * w + w / 2 <= right; u++) {
         const x0 = ox + u * w, z0 = oz + v * h, x = x0 + w / 2, z = z0 + h / 2;
         const k = t.columns[(Math.floor(z / 250) - t.z0) * (t.x1 - t.x0) + Math.floor(x / 250) - t.x0];
         for (let i = t.offsets[k]; i < t.offsets[k + 1]; i++) {
@@ -368,8 +394,11 @@
     return result;
   }
 
-  // Clip the same district masks the span cutter uses. The baker needs the
-  // uncut stacks in a halo, including lamps just across a height-band cut.
+  function sources(world, region, index, band) {
+    return district(world, region, index, band).concat(wall(world.district(region, index, band)));
+  }
+  // Clip the same district masks the span cutter uses, over uncut stacks
+  // and including lamps just across a height-band cut.
   function visit(world, x0, z0, x1, z1, band, fn) {
     for (let rz = Regions.regionIndex(z0); rz <= Regions.regionIndex(z1 - 1); rz++) {
       for (let rx = Regions.regionIndex(x0); rx <= Regions.regionIndex(x1 - 1); rx++) {
@@ -379,7 +408,7 @@
           const t = world.district(r, e.index, band);
           // A tiny district cache can evict and reconstruct a volume
           // between two disjoint runs. Count its lamps once by plan ID.
-          fn(t, e, seen.has(e.index) ? [] : district(world, r, e.index, band).concat(wall(t)));
+          fn(t, e, seen.has(e.index) ? [] : sources(world, r, e.index, band));
           seen.add(e.index);
         }
       }
@@ -410,5 +439,5 @@
     for (let i = 0; i < t.floor.length; i++) keys.add(level(t, i));
     return [...keys].sort((a, b) => a - b);
   }
-  return { plan, district, visit, tile, levels, level, wall, wingAt };
+  return { plan, district, sources, visit, tile, levels, level, wall, wingAt };
 });

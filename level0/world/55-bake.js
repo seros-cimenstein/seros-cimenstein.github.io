@@ -19,10 +19,11 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(node ? require('./17-lights.js') : root.WorldLights,
-    node ? require('./03-spans.js') : root.WorldSpans);
+    node ? require('./03-spans.js') : root.WorldSpans,
+    node ? require('./02-regions.js') : root.WorldRegions);
   root.WorldBake = api;
   if (node) module.exports = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Lights, S) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Lights, S, Regions) {
   // Bounced light in a pale room crosses the whole room. Hop two metres,
   // then one, then half a metre, only along unbroken runs of open probes:
   // 2.1 m deviation, 7.5 m reach. A full stencil apron (not a sampled
@@ -47,23 +48,33 @@
 
   // A compact index into the actual quarter-metre stacks. Fast-path a flat
   // first span, but clip rays against both ends of every sloping interval.
+  // Bounce and rays cross only open columns, so spread out from under the
+  // texels and plan a district when open air reaches it. Most neighbours in
+  // range stand behind a solid wall, and planning one costs more than the
+  // bake. `open` marks what the light can use; other cells may be missing.
   function field(world, band, x0, z0, width, depth, killed) {
-    const cells = new Array(width * depth), lamps = [];
+    const cells = new Array(width * depth), open = new Uint8Array(width * depth), lamps = [];
     const x1 = x0 + width, z1 = z0 + depth;
-    Lights.visit(world, x0, z0, x1, z1, band, (t, r, sources) => {
-      for (const l of sources) {
+    function load(k) {
+      const x = x0 + k % width, z = z0 + Math.floor(k / width);
+      const region = world.region(Regions.regionIndex(x), Regions.regionIndex(z));
+      const at = region.edges.find(e => x >= e.x0 && x < e.x1 && z >= e.z0 && z < e.z1);
+      if (!at) { cells[k] = null; return; }
+      const t = world.district(region, at.index, band), stacks = [null];
+      for (const l of Lights.sources(world, region, at.index, band)) {
         if (!l.intensity || killed?.has(l.id) || l.x < x0 * 250 || l.x >= x1 * 250 || l.z < z0 * 250 || l.z >= z1 * 250) continue;
         lamps.push(l);
       }
-      const stacks = [null];
+      for (const e of region.edges) if (e.index === at.index) copy(t, e, stacks);
+    }
+    function copy(t, r, stacks) {
       const ax = Math.max(x0, r.x0, t.x0), az = Math.max(z0, r.z0, t.z0);
       const bx = Math.min(x1, r.x1, t.x1), bz = Math.min(z1, r.z1, t.z1);
       for (let z = az; z < bz; z++) {
         let dest = (z - z0) * width + ax - x0, src = (z - t.z0) * (t.x1 - t.x0) + ax - t.x0;
         for (let x = ax; x < bx; x++, src++, dest++) {
           const k = t.columns[src];
-          if (!k) continue;
-          if (!stacks[k]) {
+          if (k && !stacks[k]) {
             let row = null;
             for (let i = t.offsets[k + 1] - 1; i >= t.offsets[k]; i--) {
               const f = t.floor[i] * 6, c = t.ceiling[i] * 6, p = t.planes;
@@ -76,7 +87,34 @@
           cells[dest] = stacks[k];
         }
       }
-    });
+    }
+    // Whole runs at a time, corners included: a ray may pass between two
+    // columns that only touch diagonally.
+    const queue = [];
+    function scan(from, to) {
+      for (let k = from, air = false; k <= to; k++) {
+        if (cells[k] === undefined) load(k);
+        if (!cells[k]) air = false;
+        else if (!air) { air = true; if (!open[k]) queue.push(k); }
+      }
+    }
+    // The texels and their one-texel extension, in probe positions.
+    const edge = 32 + 2 * (pad - 1);
+    for (let z = edge; z <= depth - edge - 2; z += 2) {
+      for (let x = edge; x <= width - edge - 2; x += 2) scan(z * width + x, z * width + x);
+    }
+    while (queue.length) {
+      const k = queue.pop();
+      if (open[k]) continue;
+      const row = Math.floor(k / width) * width, last = row + width - 1;
+      let a = k, b = k;
+      while (a > row) { if (cells[a - 1] === undefined) load(a - 1); if (!cells[a - 1]) break; a--; }
+      while (b < last) { if (cells[b + 1] === undefined) load(b + 1); if (!cells[b + 1]) break; b++; }
+      open.fill(1, a, b + 1);
+      const from = Math.max(row, a - 1), to = Math.min(last, b + 1);
+      if (row) scan(from - width, to - width);
+      if (last + 1 < cells.length) scan(from + width, to + width);
+    }
     // Canonical addition order, independent of tile and clipped patch size.
     lamps.sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
     // Run-length the occlusion grid in two dimensions. A ray then visits
@@ -87,7 +125,7 @@
       const row = z * width;
       for (let x = 0; x < width;) {
         const k = row + x, s = cells[k];
-        if (!s) { x++; continue; }
+        if (!open[k]) { x++; continue; }
         let end = x + 1;
         while (end < width && cells[row + end] === s) end++;
         let block = z && blocks[k - width];
@@ -96,7 +134,15 @@
         for (; x < end; x++) blocks[row + x] = block;
       }
     }
-    return { cells, blocks, width, x0, z0, lamps };
+    // A lamp hangs where a ray would end. Skip it if no light gets there.
+    const lit = lamps.filter(({ x, z }) => {
+      const u = x / 250 - x0, v = z / 250 - z0, d = 1e-4;
+      for (const j of [v - d, v + d]) for (const i of [u - d, u + d]) {
+        if (open[Math.floor(j) * width + Math.floor(i)]) return true;
+      }
+      return false;
+    });
+    return { cells, open, blocks, width, x0, z0, lamps: lit };
   }
   function through(s, x, z, y, dx, dz, dy, lo, hi) {
     const low = y + dy * lo, high = y + dy * hi;
@@ -139,9 +185,10 @@
 
   function probes(g, band, width, depth) {
     const head = new Int32Array(width * depth), samples = [null];
-    const cells = g.cells, step = g.width;
+    const { cells, open } = g, step = g.width;
     for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
       const u = 32 + i * 2, v = 32 + j * 2, k = v * step + u;
+      if (!open[k]) continue;
       const x = (u + g.x0) / 4, z = (v + g.z0) / 4, p = j * width + i;
       for (let s = cells[k]; s; s = s.next) {
         const floor = s.slope ? S.floor(s.t, s.i, x, z) : s.f;

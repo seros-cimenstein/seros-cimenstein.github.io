@@ -221,24 +221,27 @@
         if (t.planes[f+2] <= 2500 && t.planes[c+2] >= 0) { face[k] = i+1; break; }
       }
     }
-    const open = k => face[t.columns[k]];
+    const { columns } = t, open = k => face[columns[k]];
     const crossAisles = info.typology === 'comb' || info.typology === 'lanes';
     for (const v of ['x','z']) {
       const u = across(v), dv = v === 'x' ? 1 : stride, du = v === 'x' ? stride : 1;
       const start = t[v+'0'], end = t[v+'1'];
-      for (let line=t[u+'0']+draw(3,14); line<t[u+'1']-3; line+=12) {
+      // A call per line lets V8 keep the compiled loop for the next one.
+      function survey(line) {
         // One side of a metre-wide run can take a sconce where an
         // uncut grid panel won't fit. Check every third bay (9 m).
-        const survey = Math.floor(line / 12) % 3 === 0;
+        const wide = Math.floor(line / 12) % 3 === 0;
         const row = (line-t[u+'0'])*du;
+        let before, here = open(row), after = open(row+dv);
         for (let b=start+1, cell=row+dv; b<end-1; b++, cell+=dv) {
-          if (!open(cell) || open(cell-dv) && open(cell+dv)) continue;
+          before = here; here = after; after = open(cell+dv);
+          if (!here || before && after) continue;
           // Shaft bands expose different numbers of wall edges. Never
           // advance the district's stream in response to a band-local cut.
           const roll = Base.hash(seed, 'parts.fitting', v === 'x' ? b : line, v === 'x' ? line : b, dv) % 144;
-          const junction = !survey && roll >= 9;
+          const junction = !wide && roll >= 9;
           if (junction && !crossAisles) continue;
-          const side = open(cell-dv) ? -1 : 1;
+          const side = before ? -1 : 1;
           let a = line, k = cell;
           // In combs and parallel lanes a low cross-aisle or a large
           // ceiling grid can lose every socket at a T. Use spare survey
@@ -266,9 +269,9 @@
           if (junction && (!info.lighting.wings.some(w => w.kind === 'working' && inside(w.rect)) ||
               info.lighting.runs.some(w => inside(w.rect)) || info.structures.some(s => inside(s.rect)) ||
               info.lesser && inside(info.lesser.rect))) continue;
-          const dark = survey && blackouts.find(inside);
+          const dark = wide && blackouts.find(inside);
           let width = 0;
-          if (survey || junction) {
+          if (wide || junction) {
             while (width < 9 && b+side*width >= start && b+side*width < end && open(k+side*width*dv)) width++;
             if (junction && width < 9) continue;
           }
@@ -314,6 +317,7 @@
           if (fits(q)) boxes.push(q);
         }
       }
+      for (let line=t[u+'0']+draw(3,14); line<t[u+'1']-3; line+=12) survey(line);
     }
     const packed = new Float64Array(boxes.length*7);
     packed.set(t.parts);
