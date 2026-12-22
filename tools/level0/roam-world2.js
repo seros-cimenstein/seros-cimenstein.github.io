@@ -45,6 +45,12 @@ function excursion(seed) {
     }
     return true;
   }
+  // The walker may brush a corner. Follow the same steps, halved, a little
+  // further off the wall, where the approach tolerance still fits.
+  function ease(p) {
+    const [x,z] = body.pushOut(p.x,p.z,BODY_R+.15,p.feet,STAND_H,STEP_UP);
+    return { ...p,x,z };
+  }
   for (const {way,index,ring} of routes.sort((a,b) => a.length-b.length)) {
     const end = way.path.at(-1), sign = way.side[0] === '+' ? 1 : -1;
     const start = { x:end.x/4, z:end.z/4, feet:way.y/1000, hx:0, hz:0 };
@@ -52,17 +58,20 @@ function excursion(seed) {
     const path = [];
     for (const p of walk(world,{start,distance:100})) {
       if (p.mode !== 'walk' || p.crouched) break;
-      path.push(p);
+      const from = path.at(-1);
+      if (from && from.feet === p.feet) path.push(ease({ ...p, x:(from.x+p.x)/2, z:(from.z+p.z)/2 }));
+      path.push(ease(p));
       if (Math.hypot(p.x-way.x/4,p.z-way.z/4) < 35) continue;
       const trail = [];
       for (let i=0; i<path.length-1;) {
-        let j = Math.min(i+16,path.length-1);
+        let j = Math.min(i+32,path.length-1);
         while (j>i && !clear(path[i],path[j])) j--;
         if (j === i) break;
         trail.push([path[j].x,path[j].z]);
         i = j;
       }
-      if (trail.at(-1)?.[0] === p.x && trail.at(-1)[1] === p.z) return { index,ring,trail };
+      const last = path.at(-1);
+      if (trail.at(-1)?.[0] === last.x && trail.at(-1)[1] === last.z) return { index,ring,trail };
       break;
     }
   }

@@ -18,17 +18,18 @@
   function turn(draw, origin, side, hand, depth, offset, kind, gate) {
     const { at, box } = frame(origin.x, origin.z, side, hand);
     const form = draw(0, 4), half = form === 4 ? 3 : 2;
-    const near = form === 1 || form === 3 ? 4 : half;
-    const far = form === 0 ? 4 : half;
     const gap = 2 * draw(3, 4);
-    const front = 2 * draw(7, (depth - gap) / 2 - 7), back = front + gap;
-    const a = draw(3, 4) * 2, b = draw(3, 4) * 2;
+    const front = 2 * draw(8, (depth - gap) / 2 - 8), back = front + gap;
+    // Keep the walk close and blind on both sides of the turn. A wide or
+    // short throat gives the far floor away by degrees, over several
+    // strides. This one shuts out the room behind before the next opens.
+    const a = draw(4, 6) * 2, b = draw(4, 6) * 2;
     const left = gate ? gate.width / 2 : draw(5, 9) * 2;
     const right = draw(5, 9) * 2;
     const inner = gate ? left : draw(3, 5) * 2, outer = draw(3, 5) * 2;
-    const approach = box(-near, 0, near, front);
-    const squeeze = box(-near, front, offset + far, back);
-    const reveal = box(offset - far, back, offset + far, depth);
+    const approach = box(-half, 0, half, front);
+    const squeeze = box(-half, front, offset + half, back);
+    const reveal = box(offset - half, back, offset + half, depth);
     const mouths = [box(-left, 0, inner, front - a), box(offset - outer, back + b, offset + right, depth)];
     // The last two metres hide the opposite floor. On the way in, let
     // the near cheek run on past the slot, so that a walk straight into
@@ -38,8 +39,8 @@
       mouths.push(box(-left, front - a, -6, front + gap + 4));
       mouths.push(box(-left, front - a, half, front - a + 2));
     } else if (form === 1) { // a lane which bends twice
-      mouths.push(box(-left + 4, front - a, half, front - 4));
-      mouths.push(box(offset - half, back + 4, offset + right - 4, back + b));
+      mouths.push(box(-left + 4, front - a, half, front - 6));
+      mouths.push(box(offset - half, back + 6, offset + right - 4, back + b));
     } else if (form === 2) { // low side opening in a deep return
       const apron = Math.min(10, Math.floor((offset - 8) / 2));
       low = box(apron, front, offset - apron, back);
@@ -51,7 +52,7 @@
     const span = draw(5, 7) * 2;
     const sights = [box(-span, -reach, span, 0), box(offset - span, depth, offset + span, depth + reach)];
     return { kind, core, approach, squeeze, reveal, mouths, sights, form, side, low,
-      turn: at(offset - far, (front + back) / 2), hint: false,
+      turn: at(offset - half, (front + back) / 2), hint: false,
       far: box(offset - 2, depth + reach - 6, offset + 2, depth + reach) };
   }
 
@@ -65,7 +66,7 @@
   function build(p, t, mass = t.core) {
     p.close(mass); p.mask.push([mass, 0]); p.taken.push(mass);
     const a = p.zone(t.approach), b = p.zone(t.reveal);
-    p.floor(t.approach, a, 0); p.floor(t.squeeze, p.zone(t.squeeze), 0); p.floor(t.reveal, b, 0);
+    p.floor(t.approach, a, 0); p.floor(t.squeeze, p.centre(t.squeeze, p.zone(t.squeeze)), 0); p.floor(t.reveal, b, 0);
     for (const [i, r] of t.mouths.entries()) p.floor(r, i ? b : a, 0);
     const axis = t.side[1] === 'x' ? 'z' : 'x';
     if (!t.low) Joins.record(p, 'dogleg', t.squeeze, axis, 0, 2600, a, b);
@@ -111,15 +112,15 @@
       const i = p.info.index, j = g.district;
       if (!internal(g) || j <= i) continue;
       const q = plans[j], draw = p.stream('gate.turn.' + key(g));
-      if (Math.max(p.info.crowding, q.info.crowding) < 50) {
-        chosen.add(key(g)); connect(i, j);
-        continue;
-      }
-      // Each long separating mass should have just one way across. Keep
-      // broad, straight gates as a last resort, not beside a hidden turn.
       const pair = i + ',' + j;
+      // Two quiet wings run into each other through every gate, and one
+      // of those hides a turn. Any other long separating mass should have
+      // just one way across. There, keep broad, straight gates as a last
+      // resort, not beside a hidden turn.
+      const quiet = Math.max(p.info.crowding, q.info.crowding) < 50;
+      if (quiet) { chosen.add(key(g)); connect(i, j); }
       if (linked.has(pair)) continue;
-      fallback.push({ i, j, g });
+      if (!quiet) fallback.push({ i, j, g });
       if (g.width < 16 || g.width > 40) continue;
       const first = draw(0, 1) ? p : q, sign = draw(0, 1) ? -1 : 1;
       owners: for (const host of [first, first === p ? q : p]) {

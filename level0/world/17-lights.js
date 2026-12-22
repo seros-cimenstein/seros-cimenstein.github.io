@@ -77,6 +77,11 @@
       const r = wing(reveal.sights[1], draw(0, 3) ? 'line' : 'target', reveal.side[1]);
       r.reverse = reveal.side[0] === '-'; runs.push(r);
     }
+    // The walk behind a blind corner is a small room of its own. Light most
+    // of them: a lit wall ahead looks like the end of the way, where a
+    // black slot looks like a warning.
+    for (const { squeeze, side } of p.reveals) if (squeeze && draw(0, 5))
+      runs.unshift(wing(squeeze, 'line', side[1] === 'x' ? 'z' : 'x'));
     const sites = lesser?.kind === 'blackoutHall' ? structures.concat(lesser) : structures;
     // A stair cut off from the mains gets one independent emergency
     // circuit. Prefer the way back into the district over remote stairs.

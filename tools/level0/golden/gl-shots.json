@@ -23,7 +23,7 @@
       ],
       "yaw": 0,
       "pitch": 0,
-      "sha256": "1e62c57a0633c1abb9d91e309a01cbd7cf5aa1f3cad1af09f0972c5270d57f55"
+      "sha256": "57e7738e289b52cec35af2f817a2067135e81cafe0fd4c5cd975645b8112e2d3"
     },
     {
       "id": "stair",
@@ -45,7 +45,7 @@
       ],
       "yaw": 0,
       "pitch": 0,
-      "sha256": "bdbd0b3b8503fc3667bf32d62027eeefe7fd5d9bcde52f6d3db627a2eceffd16"
+      "sha256": "49e3ba47da6d8d04646300df74457005fefad5424d15b204619574488881cfe4"
     }
   ]
 }

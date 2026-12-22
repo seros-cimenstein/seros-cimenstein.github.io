@@ -325,6 +325,14 @@
         volume: Math.round(area(r) * clear / 16000), floor });
       return id;
     }
+    // Hang the ceiling from the middle of a narrow room, so that a whole
+    // cell, and with it a light, fits between its walls.
+    function centre(r, id) {
+      const z = zones[id], shift = (a, b, tile) => ((a + b) * 125 - tile / 2) % tile;
+      z.offsetX = (shift(r.x0, r.x1, z.tileX) + z.tileX) % z.tileX;
+      z.offsetZ = (shift(r.z0, r.z1, z.tileZ) + z.tileZ) % z.tileZ;
+      return id;
+    }
     const common = zone(bounds);
     function air(r, floor = datum, ceiling = datum + 2600, id = common) {
       ops.push(b => b.carve(r, floor, ceiling, id));
@@ -485,7 +493,7 @@
       return b.pack(region, cell);
     }
     return { seed, cell, region, info, look, stream, fixed, load, home, pads, setback, taken, ops, mask, walls, upper, wings, reveals: [], crossings,
-      zone, common, air, close, wall, floor, free, indexReservations, open, clear, inside, fits, place, branch, node, link, storey, build };
+      zone, centre, common, air, close, wall, floor, free, indexReservations, open, clear, inside, fits, place, branch, node, link, storey, build };
   }
 
   // Conservative plan check: treat every structure and join as solid, so
