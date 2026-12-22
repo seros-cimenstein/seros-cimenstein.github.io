@@ -150,10 +150,13 @@
   // solid. The two ends seldom have the same amount of room to grow.
   function partitions(p, draw, units, recesses) {
     const b = p.cell.bounds;
-    const target = Math.round(units * 4);
+    // A quiet wing gets shorter ones and keeps its open floor around them.
+    // How many differs from wing to wing, so that some stay nearly empty.
+    const quiet = p.info.crowding < 50;
+    const target = Math.round(quiet ? area(b) / 200000 * draw(3, 7) : units * 4);
     for (let i = 0, n = 0; n < target && i < target * 80; i++) {
       const side = D.sides[draw(0, 3)], axis = side[1], u = axis === 'x' ? 'z' : 'x';
-      const thick = 2 * draw(20, 26), len = draw(42, 54) * 2;
+      const thick = 2 * draw(20, 26), len = 2 * (quiet ? draw(32, 42) : draw(42, 54));
       const lo = b[axis + '0'] + 130, hi = b[axis + '1'] - 130 - thick;
       if (lo > hi) continue;
       const v = lo + 2 * draw(0, (hi - lo) / 2);
@@ -163,7 +166,7 @@
       const t = Passages.through(p, draw, side, r, len, thick, 'spine');
       if (!t) continue;
       for (const sign of [-1, 1]) {
-        const key = u + (sign === 1 ? '1' : '0'), limit = draw(3, 17);
+        const key = u + (sign === 1 ? '1' : '0'), limit = quiet ? draw(0, 10) : draw(3, 17);
         for (let j = 0; j < limit; j++) {
           r[key] += sign * 6;
           if (!p.fits(r, 5)) { r[key] -= sign * 6; break; }
@@ -181,7 +184,7 @@
     const draw = p.stream('district.spines'), grain = draw(0, 1);
     const units = area(p.cell.bounds) / 200000 * p.load;
     const wide = p.info.typology === 'openField';
-    if (p.info.crowding >= 50) partitions(p, draw, units, recesses);
+    partitions(p, draw, units, recesses);
     const count = Math.round((wide ? 2 : 3) * units);
     for (let i = 0; i < count; i++) {
       const horizontal = i % 3 === 0 ? grain : draw(0, 1);

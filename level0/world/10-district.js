@@ -66,7 +66,7 @@
   // Run the room's ceiling out past its jambs. Test the neighbouring
   // stack before cutting: a deck takes precedence over an upward step.
   // Preserve the floor, room and other storeys under each changed tile.
-  function landings(b, t, { openings, gates, section }) {
+  function landings(b, t, { openings, gates, section }, settled = -1) {
     const { columns, offsets, planes } = t, w = width(t);
     const height = i => planes[6 * i + 2];
     const levels = new Float64Array(planes.length / 6);
@@ -158,7 +158,7 @@
         const k = start + u * du, id = columns[k];
         for (let i = offsets[id]; i < offsets[id + 1]; i++) {
           const y = elevation(k, t.floor[i]), head = elevation(k, t.ceiling[i]);
-          if (head - y < 1150) continue;
+          if (head - y < 1150 || Math.abs(y) < settled) continue;
           // Identical flat stacks share both the level and the ceiling.
           const uniform = flat(t.floor[i]) && flat(t.ceiling[i]);
           if (!(uniform && columns[k + dv] === id) && level(k + dv, y) == null) continue;
@@ -486,9 +486,15 @@
       if (wings.length) {
         // Align the ground-floor mouths before adding distant wings.
         // Then pick up all newly exposed faces, including the shaft
-        // doorways, against the finished stack on both sides of zero.
-        for (const op of wings) op(b, band);
+        // doorways, against the finished stack. The faces near the ground
+        // must come out alike in every band, so add the same wings first
+        // and let those of another band move only the storeys they are on.
+        for (const op of wings) op(b, 0);
         landings(b, b.pack(), info);
+        if (band) {
+          for (const op of wings) op(b, band);
+          landings(b, b.pack(), info, 14000);
+        }
       }
       return b.pack(region, cell);
     }

@@ -28,9 +28,12 @@
     const right = draw(5, 9) * 2;
     const inner = gate ? left : draw(3, 5) * 2, outer = draw(3, 5) * 2;
     const approach = box(-half, 0, half, front);
-    const squeeze = box(-half, front, offset + half, back);
+    const squeeze = box(-half - 2, front, offset + half + 2, back);
     const reveal = box(offset - half, back, offset + half, depth);
     const mouths = [box(-left, 0, inner, front - a), box(offset - outer, back + b, offset + right, depth)];
+    // Cut back the far corner of each slot where it meets the lane. Seen
+    // along the wall from the other end, a plain slot looks like a notch.
+    const cuts = [box(-half - 2, front - 2, -half, front), box(offset + half, back, offset + half + 2, back + 2)];
     // The last two metres hide the opposite floor. On the way in, let
     // the near cheek run on past the slot, so that a walk straight into
     // the room finds an opening, not the face of another solid block.
@@ -51,7 +54,7 @@
     const core = box(-left - 4, 0, offset + right + 4, depth);
     const span = draw(5, 7) * 2;
     const sights = [box(-span, -reach, span, 0), box(offset - span, depth, offset + span, depth + reach)];
-    return { kind, core, approach, squeeze, reveal, mouths, sights, form, side, low,
+    return { kind, core, approach, squeeze, reveal, mouths, cuts, sights, form, side, low,
       turn: at(offset - half, (front + back) / 2), hint: false,
       far: box(offset - 2, depth + reach - 6, offset + 2, depth + reach) };
   }
@@ -67,6 +70,7 @@
     p.close(mass); p.mask.push([mass, 0]); p.taken.push(mass);
     const a = p.zone(t.approach), b = p.zone(t.reveal);
     p.floor(t.approach, a, 0); p.floor(t.squeeze, p.centre(t.squeeze, p.zone(t.squeeze)), 0); p.floor(t.reveal, b, 0);
+    p.floor(t.cuts[0], a, 0); p.floor(t.cuts[1], b, 0);
     for (const [i, r] of t.mouths.entries()) p.floor(r, i ? b : a, 0);
     const axis = t.side[1] === 'x' ? 'z' : 'x';
     if (!t.low) Joins.record(p, 'dogleg', t.squeeze, axis, 0, 2600, a, b);
