@@ -25,16 +25,21 @@
     var calm = matchMedia('(prefers-reduced-motion: reduce)').matches ||
       !!(navigator.connection && navigator.connection.saveData);
     d.classList.add(saved === 'world' ? 'world' : saved === 'still' || calm ? 'still' : 'world');
-    // Safety net: if world.js never takes over, fall back to the CSS room. At 4 s, judge
-    // only after the driver loads or fails. A request that never settles falls back at 15 s.
-    var driverSettled = false, waited = false;
+    // Safety net: if world.js never takes over, fall back to the CSS room. At 4 s, judge only
+    // after the driver has started or failed: loading it is not enough, because it waits for
+    // the saved walk first. A request that never settles falls back at 15 s.
+    var driverLoaded = false, driverSettled = false, waited = false;
     var judge = function () { if (!d.classList.contains('scene-ready')) d.classList.remove('world', 'still'); };
     setTimeout(function () { waited = true; if (driverSettled) judge(); }, 4000);
-    setTimeout(judge, 15000);
+    setTimeout(function () { if (!driverLoaded) judge(); }, 15000);
+    function settle() { driverSettled = true; if (waited) judge(); }
     document.addEventListener('DOMContentLoaded', function () {
       function load(f) {
         var s = document.createElement('script'); s.src = f; s.async = false;
-        if (f === 'level0/app/world.js') s.onload = s.onerror = function () { driverSettled = true; if (waited) judge(); };
+        if (f === 'level0/app/world.js') {
+          s.onload = function () { driverLoaded = true; Promise.resolve(window.Level0Started).finally(settle); };
+          s.onerror = settle;
+        }
         document.body.appendChild(s);
       }
       // Engine scripts in load order, one line per part folder; must equal `node tools/lib/engine.js --print`.

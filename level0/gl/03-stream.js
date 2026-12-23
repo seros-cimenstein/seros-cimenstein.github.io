@@ -31,6 +31,7 @@
       S.streamState.clear();
       neighbours.clear();
       S.missing = 0;
+      S.footing = false;
     };
     S.stream = ([x,y,z], haze, camera) => {
       const full = (S.range(haze) || 64) + margin;
@@ -94,9 +95,12 @@
         pair.wanted = false;
       }
       let ready = true, missing = 0;
+      S.footing = true;
       wanted.sort((a,b) => a.d - b.d);
       for (const { i, j, b, d, lod, pair, baked } of wanted) {
-        if (!pair[lod] && jobs < queue) {
+        // The ground underfoot first: the worker is first come, first served,
+        // and one tile further out can hold up its light for seconds.
+        if (!pair[lod] && jobs < queue && (d <= core || S.footing)) {
           pair[lod] = store.request(i, j, b, lod);
           jobs++;
         }
@@ -105,6 +109,7 @@
         if (d <= full && !baked) {
           missing++;
           if (required) ready = false;
+          if (d <= core) S.footing = false;
         }
       }
       S.missing = missing;

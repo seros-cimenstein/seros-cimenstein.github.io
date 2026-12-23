@@ -10,8 +10,10 @@
    Software rasterizers can defer resize with a fourth argument of true.
    Pass the returned outputSize to frame() and wait for !pending() before
    drawing again. Standalone readback clients omit this option.
-   Start stream(eye,haze) on entering the Z's first leg. Don't switch in the
-   middle leg until it returns true. Keep streaming as you walk; clearStream()
+   Start stream(eye,haze) on the ring, 12 m before a Z's first leg, or on the
+   tour for a saved place. Don't switch in the middle leg until it returns
+   true. footing() asks less of the last stream(): mesh and light in every
+   tile within 7 m of the eye. Keep streaming as you walk; clearStream()
    drops those requests. Rendering alone never starts generation on the tour.
 
    Look checklist (sources under render/):
@@ -321,5 +323,6 @@ window.Level0GL = (function (root) {
     pending: () => !!S?.pending && !lost(), presented: now => S?.presented === now,
     generation: () => generation, distance: () => range(), setDistance,
     get figures() { return S?.figures; },
-    stream: (eye, haze, camera) => !lost() && S.stream(eye, haze, camera), clearStream: () => S?.clearStream() };
+    stream: (eye, haze, camera) => !lost() && S.stream(eye, haze, camera), clearStream: () => S?.clearStream(),
+    footing: () => !!S?.footing };
 })(window);

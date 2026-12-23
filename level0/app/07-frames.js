@@ -390,6 +390,7 @@
           if (!state.baked && L.baked(cam.eye[0], cam.eye[2], cam.eye[1])) {
             state.baked = true;
             drawStill();
+            S.prepareResume();
           } else if (state.baked) lightChanged = true;
         }
         if (r & 1) pumping = setTimeout(step, 0);

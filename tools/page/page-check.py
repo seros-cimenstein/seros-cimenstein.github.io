@@ -166,8 +166,8 @@ async def checkpoint(browser, url):
           req.onsuccess=()=>{
             const tx=req.result.transaction('checkpoint','readwrite'), store=tx.objectStore('checkpoint');
             tx.oncomplete=ok;tx.onabort=fail;
-            const read=store.get('active');
-            read.onsuccess=()=>store.put(bad==='seed'?JSON.stringify({...JSON.parse(read.result),seed:-1}):'{','active');
+            const read=store.get('world2');
+            read.onsuccess=()=>store.put(bad==='seed'?JSON.stringify({...JSON.parse(read.result),seed:-1}):'{','world2');
           };
         })''', bad)
         await page.reload()

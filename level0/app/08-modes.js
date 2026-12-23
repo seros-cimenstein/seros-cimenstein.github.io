@@ -137,6 +137,7 @@
       // A new building: the trail, the sketch and whoever was walking in it belonged to the old one.
       resetTrail();
       S.clearPeople();
+      S.prepareResume();
     }
     seedBtn.addEventListener('click', () => {
       useCollar(!!state.glCanvas, Math.floor(Math.random() * 4294967296));

@@ -264,6 +264,9 @@
     const classic = win.BodyWorld.raycaster(L);
     const GL = win.Level0GL, seam = win.Level0Seam, tiles = win.WorldTiles;
     let ways, way, worldSeed, streaming = false, walking = 0, lossTimer, retryTimer;
+    // prepared: the saved place is ready on the tour. resumeTimer runs while Roam waits for
+    // it. heldAt: since when the switch has been holding the walker back.
+    let prepared = false, resumeTimer = 0, heldAt = 0;
     {
       const screen = document.createElement('canvas');
       const open = !!(GL && win.Worker && GL.attach(screen));
@@ -297,15 +300,17 @@
           extension = screen.getContext('webgl2').getExtension('WEBGL_lose_context');
           clearTimeout(lossTimer); clearTimeout(retryTimer);
           dismissNotice();
+          S.prepareResume();
           requestFrame();
         });
         tiles.onError(error => { console.error('WorldTiles:', error.message); closeWays(); });
         // A stopped walker has no frame loop. Refill the streamer's short
         // queue on arrivals and sharpen the view once that batch completes.
         function refresh() {
-          if (!streaming || state.raf || !state.visible || GL.lost()) return;
+          S.prepareResume();
+          if (!state.roam || !streaming || state.raf || !state.visible || GL.lost()) return;
           if (state.resume) { requestFrame(); return; }
-          stream(state.roam);
+          if (stream(state.roam)) freeSwitch();
           if (state.inWorld2) scheduleStill(100);
         }
         tiles.onTile(refresh);
@@ -319,6 +324,7 @@
     // solvers own the flat middle leg. Reject only the crossing step until
     // its tiles arrive: backing out and walking along the wall still work.
     const inside = (p, r) => p.x0 <= r.x * 4 && r.x * 4 < p.x1 && p.z0 <= r.z * 4 && r.z * 4 < p.z1;
+    const LEAD = 48; // quarter-metres
     function stream(r) {
       streaming = true;
       return GL.stream([r.x, r.ey, r.z]);
@@ -328,15 +334,80 @@
         tiles.discard();
         GL.clearStream();
       }
-      streaming = false;
+      streaming = prepared = false;
       way = null;
     }
+    // The walker waits at the cut: put back after crossing it, or already
+    // stopped there by a tile that has not arrived (missing tiles are solid).
     function holdSwitch(r, x, z, ey) {
-      if (state.inWorld2 || seam.side(r.x, r.ey - r.eyeH, r.z) === 'old') return;
-      if (worldSeed !== L.seed() || !stream(r)) {
+      const crossed = seam.side(r.x, r.ey - r.eyeH, r.z) === 'new';
+      const atCut = way && Math.abs(r[way.switch.axis] * 4 - way.switch[way.switch.axis]) < 2;
+      if (state.inWorld2 || !crossed && !atCut ||
+          worldSeed === L.seed() && stream(r)) { freeSwitch(); return; }
+      if (crossed) {
         r.x = x; r.z = z;
         if (state.noclip) r.ey = ey;
       }
+      const now = performance.now();
+      if (!heldAt) heldAt = now;
+      else if (now - heldAt > 300) caption('Loading the way ahead\u2026');
+    }
+    function freeSwitch() {
+      if (!heldAt) return;
+      heldAt = 0;
+      hideRoamHint();
+    }
+    // One worker per seed. False if it could not start: the ways out are closed by then.
+    function openWorld(r) {
+      if (worldSeed === L.seed()) return true;
+      if (r && (state.inWorld2 || way)) returnToRing(r);
+      stopStream();
+      worldSeed = L.seed();
+      ways = state.ways = seam.waysOut(worldSeed);
+      try {
+        tiles.init(worldSeed, 0, { overrides: state.overrides, url: new URL('level0/world/60-worker.js', document.baseURI) });
+        tiles.warm(0, 0); // plan the home region while the worker is idle
+      } catch (error) {
+        console.warn('WorldTiles:', error.message);
+        closeWays();
+        return false;
+      }
+      return true;
+    }
+    const savedEye = p => ({ x: p.x, z: p.z, ey: p.y + Body.STAND_EYE });
+    // On the tour, load the place the last walk ended, so Roam can start there at once.
+    // Called after the first still and on every arrival, until its first view is ready.
+    S.prepareResume = () => {
+      if (!state.glCanvas || state.roam || state.mode !== 'world' || !state.baked) return;
+      const p = state.savedPose;
+      if (!p || seam.side(p.x, p.y, p.z) === 'old') { stopStream(); return; }
+      if (!prepared && openWorld()) prepared = stream(savedEye(p));
+    };
+    // Roam waits this long for the saved place, not counting time in a hidden tab.
+    const RESUME_WAIT = 8000, RESUME_TICK = 500;
+    function awaitResume(p) {
+      let left = RESUME_WAIT;
+      state.resume = p;
+      resumeTimer = setInterval(() => {
+        if (state.visible && (left -= RESUME_TICK) <= 0) startHere();
+      }, RESUME_TICK);
+    }
+    function endResume() { clearInterval(resumeTimer); resumeTimer = 0; }
+    // The opening glide from the tour stop, and the keys.
+    function glideIn(r) {
+      r.intro = roamIntro(r);
+      if (r.intro && reducedMotion()) stepIntro();
+      showControls();
+    }
+    // Give up waiting and walk from the tour. The next Roam of this visit tries the place again.
+    function startHere() {
+      if (!state.resume) return;
+      endResume();
+      state.savedPose = state.resume;
+      state.resume = null;
+      glideIn(state.roam);
+      notice('The place you left is not loaded yet, so this walk starts here.');
+      requestFrame();
     }
     function returnToRing(r) {
       // Sealing makes even the entry leg solid. Its first path point
@@ -350,6 +421,7 @@
     }
     function closeWays() {
       if (!state.glCanvas) return;
+      startHere();
       const r = state.roam;
       const outside = state.inWorld2 || way;
       clearTimeout(lossTimer); clearTimeout(retryTimer);
@@ -384,38 +456,38 @@
       return true;
     };
     S.routeRoam = r => {
-      if (GL.lost()) return;
-      if (worldSeed !== L.seed()) {
-        if (state.inWorld2 || way) returnToRing(r);
-        stopStream();
-        worldSeed = L.seed();
-        ways = state.ways = seam.waysOut(worldSeed);
-        try {
-          tiles.init(worldSeed, 0, { overrides: state.overrides, url: new URL('level0/world/60-worker.js', document.baseURI) });
-        } catch (error) {
-          console.warn('WorldTiles:', error.message);
-          closeWays();
-          return;
-        }
-      }
+      if (GL.lost() || !openWorld(r)) return;
       // Resume only once the worker has supplied collision, light and
-      // geometry at the saved feet. Until then keep the tour picture.
+      // geometry around the saved feet. Until then keep the tour picture.
+      // The rest of the view arrives nearest first, as on any walk.
       if (state.resume) {
         const p = state.resume;
-        if (!stream({x:p.x,z:p.z,ey:p.y+Body.STAND_EYE})) return;
+        stream(savedEye(p));
+        if (!GL.footing()) { caption('Loading the place you left\u2026'); return; }
+        endResume();
         state.resume = null;
         if (S.validSavedPose(p)) {
           body.place(r,p.x,p.z,p.y);
           Object.assign(r,{yaw:p.yaw,pitch:p.pitch});
           Gait.reset(gait);
-        } else state.checkpoint = 'invalid';
+          showControls();
+        } else {
+          state.checkpoint = 'invalid';
+          glideIn(r);
+        }
+      } else if (resumeTimer) { // a new seed dropped the saved place
+        endResume();
+        glideIn(r);
       }
       const outside = seam.side(r.x, r.ey - r.eyeH, r.z) === 'new';
       const passage = ways.find(g => inside(g.entry, r) || inside(g.middle, r));
       if (passage) way = passage;
-      // Keep the tiles through the return bend too, in case the walker
-      // turns around again. The ring is the end of this stream.
-      if (outside || passage) stream(r);
+      else if (!outside) way = null;
+      // Start on the ring, 12 m before a way out: about 4 s at a run. Keep
+      // the tiles as far on the return too, in case the walker turns around.
+      const near = ways.some(({ entry: b }) => Math.hypot(
+        Math.max(b.x0 - r.x * 4, 0, r.x * 4 - b.x1), Math.max(b.z0 - r.z * 4, 0, r.z * 4 - b.z1)) < LEAD);
+      if (outside || near) stream(r);
       else if (streaming) stopStream();
       if (!!state.inWorld2 === outside) return;
       S.clearPeople();
@@ -506,7 +578,7 @@
     function stepRoam(dt) {
       if (state.wide < 1) S.setWide(Math.min(1, state.wide + dt));
       if (state.resume || state.glCanvas && GL.lost()) return;
-      if ((held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
+      if (!heldAt && (held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
       // The opening glide plays out; a fresh key press or touch cuts it (keydown, touch pad).
       if (state.roam.intro) { stepIntro(); return; }
       // The loop sleeps at rest, so the body is told how long it stood (a fresh walk re-phases).
@@ -562,8 +634,20 @@
       }
     }
 
+    // Keyboard extensions such as Vimium read keys like D as page scrolling, and a scroll
+    // leaves roam. They keep off a field one types in, so the room is one while roaming.
+    // They look on focus, hence the blur. Nothing can be typed into it.
+    canvas.inputMode = 'none';
+    canvas.addEventListener('beforeinput', (e) => e.preventDefault());
+    function syncKeys() {
+      if (touchUi) return;
+      canvas.contentEditable = state.roam ? 'true' : 'inherit';
+      if (document.activeElement === canvas) { canvas.blur(); canvas.focus({ preventScroll: true }); }
+    }
+
     function syncRoamUi() {
       root.classList.toggle('roaming', !!state.roam);
+      syncKeys();
       if (camOverlay) camOverlay.hidden = !state.roam;
       if (roamBar) roamBar.hidden = !state.roam;
       for (const b of roamBtns) {
@@ -594,20 +678,21 @@
       setRoamHud(false);
       state.roam = {
         x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0,
-        eyeH: Body.STAND_EYE, crouch: 0, air: false, climb: false, intro: null,
+        eyeH: Body.STAND_EYE, crouch: 0, air: false, climb: false, intro: null, scrollY: window.scrollY,
       };
       jumpQueued = false;
       state.roam.audio = sound ? window.BackroomsAudio : null;
       if (state.roam.audio && state.visible) state.roam.audio.start(); // Keep Web Audio inside the entry gesture.
       const saved = state.savedPose;
       state.savedPose = null;
+      heldAt = 0;
       if (saved && sound && state.glCanvas && seam.side(saved.x,saved.y,saved.z) === 'new') {
-        state.resume = saved;
+        awaitResume(saved);
       } else if (saved && sound && S.validSavedPose(saved)) {
         body.place(state.roam,saved.x,saved.z,saved.y);
         Object.assign(state.roam,{yaw:saved.yaw,pitch:saved.pitch});
-      } else state.roam.intro = roamIntro(state.roam);
-      if (state.roam.intro && reducedMotion()) stepIntro();
+        showControls();
+      } else glideIn(state.roam);
       if (bench || reducedMotion()) S.setWide(1);
       look.yaw = look.pitch = 0;
       syncRoamUi();
@@ -617,23 +702,29 @@
       canvas.classList.remove('arrive');
       if (state.fastCanvas) state.fastCanvas.classList.remove('arrive');
       if (sound) canvas.focus({ preventScroll: true });
-      if (!roamHinted) {
-        roamHinted = true;
-        const movementHint = touchUi
-          ? 'Left thumb walks, push past the ring to hurry, hold it far forward to auto-run · drag the right side or Jump/Crouch to look · Tour to leave.'
-          : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for HUD · M to mute · V for VHS · Esc for tour.';
-        const toolsHint = touchUi ? ' Tap the map to unfold it · HUD has the settings: look speed, noclip.'
-          : ' P shows the sketch map · N for noclip · H for settings.';
-        const text = movementHint + toolsHint;
-        // Announced through the status region, shown as a caption until the first step.
-        clearTimeout(notice.t);
-        status.textContent = text;
-        status.dataset.kind = 'roam-hint';
-        status.hidden = false;
-        // The caption shows only the keys; the status region keeps the full text.
-        if (camCaption) { camCaption.textContent = movementHint; camCaption.hidden = false; }
-      }
       requestFrame();
+    }
+
+    // A line on the tape, announced through the status region (full: what is announced).
+    function caption(text, full = text) {
+      if (status.dataset.kind === 'roam-hint' && !status.hidden && status.textContent === full) return;
+      clearTimeout(notice.t);
+      status.textContent = full;
+      status.dataset.kind = 'roam-hint';
+      status.hidden = false;
+      if (camCaption) { camCaption.textContent = text; camCaption.hidden = false; }
+    }
+    // The controls, once a visit, until the first step. The caption shows only the keys.
+    function showControls() {
+      hideRoamHint();
+      if (roamHinted) return;
+      roamHinted = true;
+      const movementHint = touchUi
+        ? 'Left thumb walks, push past the ring to hurry, hold it far forward to auto-run · drag the right side or Jump/Crouch to look · Tour to leave.'
+        : 'W A S D to walk · Shift to hurry · Space to jump · C to crouch · H for HUD · M to mute · V for VHS · Esc for tour.';
+      const toolsHint = touchUi ? ' Tap the map to unfold it · HUD has the settings: look speed, noclip.'
+        : ' P shows the sketch map · N for noclip · H for settings.';
+      caption(movementHint, movementHint + toolsHint);
     }
 
     // The idle grain: one seeded 96 x 96 grey tile, built on the first roam that shows it and
@@ -658,7 +749,9 @@
     function exitRoam(instant) {
       if (!state.roam) return;
       S.saveWorldCheckpoint('exit');
-      if (state.resume) { state.savedPose = state.resume; state.resume = null; }
+      const waiting = state.resume;
+      if (waiting) { state.savedPose = waiting; state.resume = null; }
+      endResume();
       state.diagnosticPose = false;
       held.clear();
       Gait.reset(gait);
@@ -680,7 +773,7 @@
       }
       state.roam = null;
       if (state.glCanvas) {
-        stopStream();
+        if (!waiting) stopStream(); // else the saved place goes on loading
         state.inWorld2 = false;
         state.glCanvas.style.display = 'none';
         state.fast = null;
@@ -708,6 +801,7 @@
           }
         } else state.blend = { from, t0: performance.now() };
       }
+      S.prepareResume();
       requestFrame();
     }
 
@@ -781,6 +875,17 @@
       if (held.delete(e.code)) requestFrame();
     });
     window.addEventListener('blur', () => { held.clear(); });
+    // A keyboard extension such as Vimium keeps Esc to itself and only takes the focus off the
+    // room, so that is Esc too. A click also can, but not between its press and release; a
+    // window in the background keeps its active element.
+    let pressing = false;
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+      window.addEventListener(type, () => { pressing = type === 'pointerdown'; }, { capture: true, passive: true });
+    }
+    canvas.addEventListener('blur', () => {
+      if (!state.roam || touchUi || pressing) return;
+      setTimeout(() => { if (state.roam && document.activeElement === document.body) exitRoam(false); });
+    });
     // Roam is an explicit choice to walk, so it also leaves Still mode (a slow device's fallback).
     for (const b of roamBtns) b.addEventListener('click', () => {
       if (state.roam) { exitRoam(false); return; }

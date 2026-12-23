@@ -10,7 +10,8 @@
  */
 'use strict';
 
-(async function () {
+// index.html waits for this promise before it judges whether the start failed.
+window.Level0Started = (async function () {
   const root = document.documentElement;
   if (!root.classList.contains('world') && !root.classList.contains('still')) return;
 

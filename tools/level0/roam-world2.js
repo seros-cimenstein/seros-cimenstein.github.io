@@ -115,7 +115,10 @@ async function start({ index,ring,trail }) {
   const inBox = (r, b) => r.x * 4 >= b.x0 && r.x * 4 < b.x1 && r.z * 4 >= b.z0 && r.z * 4 < b.z1;
   const stream = Level0GL.stream, frame = Level0GL.frame;
   Level0GL.stream = (...args) => {
-    if (!streamed && !inBox(__l0.roam(), way.entry)) problems.push('Stream missed the entry leg');
+    // It starts on the ring, 12 m before the entry leg.
+    if (!streamed && !inBox(__l0.roam(), { x0: way.entry.x0 - 48, z0: way.entry.z0 - 48, x1: way.entry.x1 + 48, z1: way.entry.z1 + 48 })) {
+      problems.push('Stream started away from the way out');
+    }
     streamed = true;
     return streamReady = stream(...args);
   };

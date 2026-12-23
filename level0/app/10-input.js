@@ -21,8 +21,9 @@
       if (state.mode !== 'world') return;
       // Scrolling during free roam means "take me back to the tour". With the touch pad up no
       // finger can scroll (it covers the screen, touch-action: none), so a scroll then is the
-      // browser's toolbar or a relayout, not the player: stay in roam.
-      if (state.roam) { if (touchPad.hidden) exitRoam(false); return; }
+      // browser's toolbar or a relayout, not the player: stay in roam. So is the late event of
+      // the jump setMode() made just before Roam started from Still: the page has not moved since.
+      if (state.roam) { if (touchPad.hidden && window.scrollY !== state.roam.scrollY) exitRoam(false); return; }
       requestFrame();
     }, { passive: true });
 
