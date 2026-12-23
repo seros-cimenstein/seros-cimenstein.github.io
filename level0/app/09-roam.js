@@ -251,6 +251,7 @@
     function roamMoving() {
       const r = state.roam;
       if (!r) return false;
+      if (r.lift && !state.resume) return true;
       const c = held.has('KeyC');
       if (state.noclip) return held.size > 0 || stick.f !== 0 || stick.s !== 0 || !!r.intro;
       return held.size > (c ? 1 : 0) || stick.f !== 0 || stick.s !== 0 || jumpQueued || !!r.intro ||
@@ -468,7 +469,7 @@
         state.resume = null;
         if (S.validSavedPose(p)) {
           body.place(r,p.x,p.z,p.y);
-          Object.assign(r,{yaw:p.yaw,pitch:p.pitch});
+          Object.assign(r,{yaw:p.yaw,pitch:p.pitch,lift:0});
           Gait.reset(gait);
           showControls();
         } else {
@@ -570,7 +571,7 @@
       } else if (L.focus(+x, +z, fy0 + L.EYE) && state.glCanvas) S.pumpBake();
       jumpQueued = false;
       body.place(state.roam, +x, +z, fy0);
-      Object.assign(state.roam, { yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -60, 60), intro: null });
+      Object.assign(state.roam, { yaw: wrap(+yaw || 0), pitch: clamp(+pitch || 0, -60, 60), intro: null, lift: 0 });
       requestFrame();
       return { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch };
     }
@@ -578,6 +579,8 @@
     function stepRoam(dt) {
       if (state.wide < 1) S.setWide(Math.min(1, state.wide + dt));
       if (state.resume || state.glCanvas && GL.lost()) return;
+      const lift = state.roam.lift * Math.exp(-6 * dt);
+      state.roam.lift = Math.abs(lift) < .002 ? 0 : lift;
       if (!heldAt && (held.size || stick.id >= 0) && camCaption && !camCaption.hidden) hideRoamHint();
       // The opening glide plays out; a fresh key press or touch cuts it (keydown, touch pad).
       if (state.roam.intro) { stepIntro(); return; }
@@ -676,8 +679,10 @@
       if (camMode) camMode.textContent = 'PLAY \u25B8';
       showCounter();
       setRoamHud(false);
+      // The tour camera cranes down tall papers, but the body stands on the floor at once:
+      // feet below it count as another storey. lift eases only the picture up or down to it.
       state.roam = {
-        x: cam.eye[0], z: cam.eye[2], ey: cam.eye[1], yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0,
+        x: cam.eye[0], z: cam.eye[2], ey: Body.STAND_EYE, lift: reducedMotion() ? 0 : cam.eye[1] - Body.STAND_EYE, yaw: cam.yaw, pitch: cam.pitch, vx: 0, vz: 0, vy: 0, segOverlap: 0,
         eyeH: Body.STAND_EYE, crouch: 0, air: false, climb: false, intro: null, scrollY: window.scrollY,
       };
       jumpQueued = false;
@@ -690,7 +695,7 @@
         awaitResume(saved);
       } else if (saved && sound && S.validSavedPose(saved)) {
         body.place(state.roam,saved.x,saved.z,saved.y);
-        Object.assign(state.roam,{yaw:saved.yaw,pitch:saved.pitch});
+        Object.assign(state.roam,{yaw:saved.yaw,pitch:saved.pitch,lift:0});
         showControls();
       } else glideIn(state.roam);
       if (bench || reducedMotion()) S.setWide(1);
@@ -763,7 +768,7 @@
       hideRoamHint();
       if (state.roam.audio) state.roam.audio.stop();
       if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
-      const from = { x: state.roam.x, z: state.roam.z, ey: state.roam.ey, yaw: state.roam.yaw, pitch: state.roam.pitch, wide: state.wide };
+      const from = { x: state.roam.x, z: state.roam.z, ey: state.roam.ey + state.roam.lift, yaw: state.roam.yaw, pitch: state.roam.pitch, wide: state.wide };
       let best = null, bestD = Infinity, any = null, anyD = Infinity;
       for (const st of state.stops) {
         if (st.loop) continue;

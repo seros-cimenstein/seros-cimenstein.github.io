@@ -87,7 +87,7 @@
         // on its fast path and the panels stay exact. The collider (roam.x/z/ey) is untouched.
         const g = gait.out, yr = state.roam.yaw * DEG;
         pose.x = state.roam.x + Math.cos(yr) * g.side; pose.z = state.roam.z - Math.sin(yr) * g.side;
-        pose.ey = state.roam.ey + g.dy; pose.yaw = state.roam.yaw + g.yaw; pose.pitch = state.roam.pitch;
+        pose.ey = state.roam.ey + state.roam.lift + g.dy; pose.yaw = state.roam.yaw + g.yaw; pose.pitch = state.roam.pitch;
         shot.lens = state.view.f * Math.tan(g.nod * DEG);
         shot.roll = Math.round(g.roll * 1000) / 1000;
         shot.zoom = Math.round(g.zoom * 1e4) / 1e4;
